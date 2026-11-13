@@ -716,6 +716,13 @@ ollama_carrier_required() {
         || { echo "invalid Ollama release version: $version" >&2; exit 1; }
     command -v awk >/dev/null 2>&1 \
         || { echo "required preflight tool missing: awk" >&2; exit 1; }
+    # arm64 port: the release carrier (ollama-0.32.14-kilix-unix-vulkan-r1)
+    # contains x86-64 executables only. On any other machine the runtime is
+    # not installed and the carrier is neither required nor staged.
+    case "$(uname -m)" in
+        x86_64|amd64) ;;
+        *) return 1 ;;
+    esac
     awk -v version="$version" 'BEGIN {
         split(version, v, ".")
         exit !(v[1] + 0 > 0 || v[2] + 0 > 2 || (v[2] + 0 == 2 && v[3] + 0 >= 2))
