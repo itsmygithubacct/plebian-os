@@ -928,6 +928,18 @@ VULKAN_TTS_CONVERTER_GROUPS=(
     "Pocket TTS local converter :: python3-torch=2.6.0+dfsg-7 python3-numpy=1:2.2.4+ds-1 python3-sentencepiece=0.2.0-1+b3 python3-protobuf=3.21.12-11+deb13u1 python3-yaml=6.0.2-1+b2 python3-tqdm=4.67.1-5"
 )
 
+# arm64 port: Debian binNMU suffixes are per architecture (trixie arm64 has
+# python3-sentencepiece 0.2.0-1+b4, the same source version), and GCC ships
+# libquadmath for x86 only. Every other pin is identical on arm64.
+if [ "$(dpkg --print-architecture)" = arm64 ]; then
+    for i in "${!DEP_GROUPS[@]}"; do
+        DEP_GROUPS[$i]="${DEP_GROUPS[$i]/ libquadmath0/}"
+    done
+    for i in "${!VULKAN_TTS_CONVERTER_GROUPS[@]}"; do
+        VULKAN_TTS_CONVERTER_GROUPS[$i]="${VULKAN_TTS_CONVERTER_GROUPS[$i]/python3-sentencepiece=0.2.0-1+b3/python3-sentencepiece=0.2.0-1+b4}"
+    done
+fi
+
 # The persistent speech runtime is also built locally and published only after
 # its output closure matches exact hashes. The base toolchain already supplies
 # CMake and the compiler; these two opt-in packages provide the pinned Vulkan
