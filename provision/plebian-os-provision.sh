@@ -6696,6 +6696,15 @@ install_model_setup_software() {
     [ "$(/usr/bin/id -u)" = 0 ] || elevate=(/usr/bin/sudo)
     for helper in /usr/local/sbin/plebian-os-install-ollama-converter \
                   /usr/local/sbin/plebian-os-install-diarization-converter; do
+        # arm64 port: the pinned diarization converter release is an x86-64
+        # build only (kilix-diarization-converter-cc543b5-linux-x86_64); there
+        # is no other build to install, so diarization model setup is absent.
+        if [ "$helper" = /usr/local/sbin/plebian-os-install-diarization-converter ]; then
+            case "$(uname -m)" in
+                x86_64|amd64) ;;
+                *) warn "no diarization converter build exists for $(uname -m); skipped"; continue ;;
+            esac
+        fi
         if [ "${DRY_RUN:-0}" = 1 ]; then
             log "would install model conversion software with $helper (no model weights)"
             continue

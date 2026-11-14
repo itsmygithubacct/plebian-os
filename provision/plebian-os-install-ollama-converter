@@ -61,6 +61,10 @@ PACKAGE_VERSIONS = {
     "python3-yaml": "6.0.2-1+b2",
     "python3-tqdm": "4.67.1-5",
 }
+# arm64 port: Debian binNMU suffixes are per architecture; trixie arm64 has
+# the same source version of python3-sentencepiece as 0.2.0-1+b4.
+if os.uname().machine == "aarch64":
+    PACKAGE_VERSIONS["python3-sentencepiece"] = "0.2.0-1+b4"
 
 STUB_SOURCE = '''"""Pocket-only converter sentinel; generic Transformers loading is disabled."""
 
@@ -124,6 +128,10 @@ PACKAGE_VERSIONS = {
     "python3-yaml": "6.0.2-1+b2",
     "python3-tqdm": "4.67.1-5",
 }
+# arm64 port: Debian binNMU suffixes are per architecture; trixie arm64 has
+# the same source version of python3-sentencepiece as 0.2.0-1+b4.
+if os.uname().machine == "aarch64":
+    PACKAGE_VERSIONS["python3-sentencepiece"] = "0.2.0-1+b4"
 SOURCE_ARTIFACTS = {
     "model.safetensors": (
         219_029_196,
