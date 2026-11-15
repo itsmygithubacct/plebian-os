@@ -8827,7 +8827,17 @@ ZELL_ARCHIVE="$ZELL_CARRIER_DIR/bundles/zell-0.1.1-x86_64.tar.xz"
 if [ -f "$ZELL_CARRIER_DIR/zell-runtime.json" ]; then
     ZELL_INSTALLER="$SELF_DIR/install-zell-runtime.py"
     [ -f "$ZELL_INSTALLER" ] || ZELL_INSTALLER=/usr/local/sbin/install-zell-runtime.py
-    if [ "$DRY_RUN" = 1 ]; then
+    # arm64 port: the pinned carrier (zell-0.1.1-x86_64) contains x86-64
+    # executables only, and its installer refuses any other machine. Elsewhere
+    # the carrier stays staged but is not installed; the zell launcher above
+    # reports that Zell Neuronte is not installed.
+    case "$(uname -m)" in
+        x86_64|amd64) zell_supported=1 ;;
+        *) zell_supported=0 ;;
+    esac
+    if [ "$zell_supported" = 0 ]; then
+        warn "no Zell runtime build exists for $(uname -m); the x86-64 carrier is not installed"
+    elif [ "$DRY_RUN" = 1 ]; then
         echo "    + verify and install pinned Zell 0.1.1 runtime from $ZELL_ARCHIVE"
     else
         python3 "$ZELL_INSTALLER" --archive "$ZELL_ARCHIVE" --pin "$ZELL_CARRIER_DIR/zell-runtime.json" \
