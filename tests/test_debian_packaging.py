@@ -238,8 +238,8 @@ class DebianPackagingTests(unittest.TestCase):
                        if block.startswith("Package: pleb-desktop\n"))
         deps = re.search(r"^Depends: (.*(?:\n [^\n]*)*)", desktop, re.MULTILINE)
         self.assertEqual({item.strip() for item in deps[1].split(",")}, {
-            "kilix (>= 0.2.3+packaging14)", "kilix-95 (>= 0.2.3+packaging3)",
-            "kilix-amp (>= 0.20261029+packaging3)", "kilix-content (>= 0.4.0+packaging3)",
+            "kilix (>= 0.2.3+packaging15)", "kilix-95 (>= 0.2.3+packaging6)",
+            "kilix-amp (>= 0.20261029+packaging4)", "kilix-content (>= 0.4.0+packaging3)",
             "kilix-engine (>= 0.48.2+git20261123.c76d1297-1)", "kilix-multiplexer",
             "kilix-needle (>= 0.20261116+packaging7)", "pleb",
             "accountsservice", "lightdm", "lightdm-gtk-greeter", "pulseaudio",
