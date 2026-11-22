@@ -12,6 +12,11 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   Debian packages, 91 MB; about 435 MB installed), and OpenBLAS now provides numpy's
   BLAS and LAPACK in place of the reference libraries. Checkout installs get
   the same set in the build toolchain group.
+- EnCodec model preparation is optional on 0.2.4. Model Setup and Media
+  Player offer the model for the selected profile and show the shared
+  converter download (228.0 MiB on amd64). First boot ships the installer.
+  The OS updater refreshes the converter after an explicit request.
+  Prepared models play offline through Amp's native decoder.
 - First boot and upgrades share one EnCodec runtime between the 24 and 48 kHz
   converter commands. Upgrading the previous two-runtime installation offline
   freed 1.15 GB on amd64 and 809 MB on arm64. On a provisioned 20 GiB amd64
