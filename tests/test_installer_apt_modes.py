@@ -29,7 +29,6 @@ PACKAGES = [
     "plebian-archive-keyring",
     "pleb-desktop",
     "task-pleb-desktop",
-    "plebian-os-image-files",
 ]
 DISC_LINE = (
     "deb [signed-by=/etc/apt/keyrings/plebian-os-installer.gpg] "
@@ -42,7 +41,7 @@ LIBC_NEW = "2.41-12+deb13u5"
 
 def apt_snippet(preseed):
     late = preseed.split("d-i preseed/late_command string", 1)[1]
-    start = late.index("if [ -f /target/etc/plebian-os/offline-install ]; then")
+    start = late.index("image_profile_hash=")
     end = late.index("\n    fi;", start)
     return late[start:end] + "\n    fi"
 
@@ -164,7 +163,7 @@ class SourceSelectionTests(unittest.TestCase):
     def test_both_install_lines_list_the_same_packages_and_fail_fast(self):
         preseed = PRESEED.read_text()
         lists = install_package_lists(preseed)
-        self.assertEqual(lists, [PACKAGES, PACKAGES])
+        self.assertEqual(lists, [PACKAGES + ["$image_pkg"], PACKAGES + ["$image_pkg"]])
         late = preseed.split("d-i preseed/late_command string", 1)[1]
         offline, online = late.split("else", 1)
         self.assertIn("Dir::Etc::sourceparts=/var/empty", offline)
@@ -794,6 +793,10 @@ class SourceSelectionTests(unittest.TestCase):
             (target / "etc/plebian-os").mkdir(parents=True)
             (target / "etc/apt/sources.list.d").mkdir(parents=True)
             (target / "var/empty").mkdir(parents=True)
+            profile = target / "etc/plebian-os/identity-profile"
+            profile.write_bytes(b"interactive-v1\n")
+            exact = "plebian-os-image-files+" + hashlib.sha256(
+                profile.read_bytes()).hexdigest()
             if offline:
                 (target / "etc/plebian-os/offline-install").write_text(
                     "PLEBIAN_OS_OFFLINE_INSTALL=1\n"
@@ -836,7 +839,8 @@ class SourceSelectionTests(unittest.TestCase):
             if succeeds:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(sentinel.exists())
-                self.assertIn(" ".join(PACKAGES), recorded)
+                self.assertIn(" ".join([*PACKAGES, exact]), recorded)
+                self.assertNotRegex(recorded, r"plebian-os-image-files( |$)")
             else:
                 self.assertNotEqual(result.returncode, 0, recorded or result.stderr)
                 self.assertFalse(sentinel.exists())

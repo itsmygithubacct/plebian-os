@@ -9,6 +9,8 @@
 # version stays at the archive priority. The dpkg selection recorded here
 # is install. apt-get -y remove exits 100 when that package is held, so
 # this script does not hold it.
+# The index keeps Depends, Provides, Breaks and Replaces. An index that
+# drops Breaks makes apt upgrade this same version.
 #
 # The new deb and index are staged and checked in a private directory. The
 # deb is published first and is not rewritten when the same bytes are already
@@ -49,12 +51,14 @@ query_cmd() {
 
 # The installed name is the base name, or that name plus '+' and the
 # identity-profile sha256. A disc carries one of those packages.
-# dpkg-query also lists the Provides name, with an empty version. Keep the
-# installed package, which has a version.
-found=$(query_cmd -W -f='${Package} ${Version} ${Architecture}\n' 'plebian-os-image-files*' | while IFS= read -r line; do
+# dpkg-query also lists the Provides name, with an empty version, and a
+# removed unsuffixed package can remain as config-files after the profiled
+# package takes its paths. Keep the package whose status is installed.
+found=$(query_cmd -W -f='${Package} ${db:Status-Status} ${Version} ${Architecture}\n' 'plebian-os-image-files*' | while IFS= read -r line; do
     set -- $line
-    [ -n "${2:-}" ] || continue
-    printf '%s\n' "$line"
+    [ "${2:-}" = "installed" ] || continue
+    [ -n "${3:-}" ] || continue
+    printf '%s %s %s\n' "$1" "$3" "$4"
 done) || {
     echo "retain-image-package: image package is not installed" >&2
     exit 1
@@ -187,6 +191,13 @@ if depends:
 provides = field("Provides")
 if provides:
     rows.append("Provides: " + provides)
+# These relationships are versioned against the unsuffixed real name.
+# The index has to carry them: without Breaks, apt treats this same
+# version as an upgrade.
+for name in ("Breaks", "Replaces"):
+    value = field(name)
+    if value:
+        rows.append(name + ": " + value)
 digest = sha.hexdigest()
 rows.extend([
     "Filename: " + filename,

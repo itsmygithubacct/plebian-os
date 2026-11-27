@@ -18,6 +18,12 @@
 # plebian-os-image-files+<sha256 of that file>. dpkg-scanpackages without
 # --multiversion keeps one version of each name, so two profiles in separate
 # pool directories both stay in the index. The package Provides the base name.
+# It also Breaks and Replaces every version of the real unsuffixed package.
+# The relationships are versioned, so another profile that only Provides the
+# base name is not broken and does not lose its files. Installing this
+# package removes the unsuffixed package and takes ownership of the paths
+# they share. apt remove and apt install --reinstall of this real name keep
+# working: the selection stays install, and the package is not held.
 # /etc/apt/preferences.d/plebian-os-image-files is written after the payload
 # digest. It pins this package's exact version at priority 990, and its bytes
 # are not part of that digest: the version would otherwise name itself.
@@ -415,6 +421,8 @@ if [ -e "$profile_path" ]; then
     profile_hash=$(sha256sum -- "$profile_path" | awk '{print $1}')
     [[ "$profile_hash" =~ ^[0-9a-f]{64}$ ]] || die "identity profile hash was not computed"
     package="${PACKAGE}+${profile_hash}"
+    printf ' A profiled package replaces the unsuffixed %s package and takes its files.\n' \
+        "$PACKAGE" >> "$description"
 fi
 # python3 is not Essential. util-linux, which provides flock, is.
 dependencies=python3
@@ -423,6 +431,10 @@ manifest="$work/manifest"
     printf 'package %s\n' "$package"
     if [ "$package" != "$PACKAGE" ]; then
         printf 'provides %s\n' "$PACKAGE"
+        # Versioned, so Provides of this name are ignored. Every real
+        # unsuffixed version matches. Another profile package does not.
+        printf 'breaks %s (>= 0)\n' "$PACKAGE"
+        printf 'replaces %s (>= 0)\n' "$PACKAGE"
     fi
     printf 'base %s\n' "$base_version"
     printf 'archive-epoch %s\n' "$SOURCE_DATE_EPOCH"
@@ -485,6 +497,8 @@ chmod 0644 "$pkg/DEBIAN/md5sums"
     printf 'Maintainer: %s\n' "$MAINTAINER"
     if [ "$package" != "$PACKAGE" ]; then
         printf 'Provides: %s\n' "$PACKAGE"
+        printf 'Breaks: %s (>= 0)\n' "$PACKAGE"
+        printf 'Replaces: %s (>= 0)\n' "$PACKAGE"
     fi
     printf 'Section: misc\n'
     printf 'Depends: %s\n' "$dependencies"

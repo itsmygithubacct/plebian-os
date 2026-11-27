@@ -83,9 +83,19 @@ class InstallerPackageTests(unittest.TestCase):
         self.assertTrue(body.endswith("|| exit 1"), body)
         installed = body[: -len("|| exit 1")].split()
         declared = control_packages()
-        image_package = "plebian-os-image-files"
+        image_package = "$image_pkg"
         self.assertEqual(installed, [*declared, image_package])
-        self.assertNotIn(image_package, declared)
+        self.assertNotIn("plebian-os-image-files", declared)
+        online = re.search(
+            r"in-target apt-get install -y --no-install-recommends "
+            r"-o Dir::Etc::sourcelist=/etc/apt/sources\.list\.d/"
+            r"plebian-os-installer-online\.list "
+            r"-o Dir::Etc::sourceparts=/etc/apt/sources\.list\.d/"
+            r"plebian-os-installer-online\.parts ([^;|\\]+) \|\| exit 1;",
+            late,
+        )
+        self.assertIsNotNone(online, late)
+        self.assertEqual(online.group(1).split(), [*declared, image_package])
         self.assertEqual(
             declared,
             [

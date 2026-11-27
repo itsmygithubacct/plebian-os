@@ -166,6 +166,8 @@ class OwnedImagePackage(unittest.TestCase):
             )
             self.assertIn("Depends: python3\n", control)
             self.assertNotIn("util-linux", control)
+            self.assertNotIn("\nReplaces:", control)
+            self.assertNotIn("\nBreaks:", control)
 
             installed = root / "installed"
             for rel, body in (
@@ -533,6 +535,10 @@ class OwnedImagePackage(unittest.TestCase):
             self.assertEqual(self._field(workstation, "Package"), workstation_package)
             for deb in (minimal, workstation, revised):
                 self.assertEqual(self._field(deb, "Provides"), "plebian-os-image-files")
+                self.assertEqual(
+                    self._field(deb, "Breaks"), "plebian-os-image-files (>= 0)")
+                self.assertEqual(
+                    self._field(deb, "Replaces"), "plebian-os-image-files (>= 0)")
                 self.assertEqual(self._field(deb, "Architecture"), "amd64")
                 version = self._field(deb, "Version")
                 self.assertTrue(version.startswith(changelog_version() + "+image."))
@@ -1446,6 +1452,267 @@ class OwnedImagePackage(unittest.TestCase):
                 names.add(line.split(" ", 1)[0].split("_", 1)[0])
         return names, asked
 
+    def _status_rows(self, root):
+        result = subprocess.run(
+            ["dpkg-query", f"--root={root}", "-W",
+             "-f=${Package}\t${db:Status-Status}\n", "plebian-os-image-files*"],
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH},
+        )
+        rows = {}
+        for line in result.stdout.splitlines():
+            name, status = line.split("\t", 1)
+            rows[name] = status
+        return rows
+
+    def _legacy_unsuffixed(self, root):
+        tree = root / "legacy-root"
+        debian = tree / "DEBIAN"
+        debian.mkdir(parents=True)
+        version = "0.2.4~alpha3+ask8+image." + ("ab" * 32)
+        files = {
+            "etc/plebian-os/identity-profile": b"legacy-profile\n",
+            "etc/apt/preferences.d/plebian-os-image-files": (
+                "Package: plebian-os-image-files\n"
+                f"Pin: version {version}\n"
+                "Pin-Priority: 990\n"
+            ).encode(),
+            "etc/apt/sources.list.d/plebian-os-image-files.list": (
+                b"deb [trusted=yes] file:/var/lib/plebian-os/image-package ./\n"
+            ),
+            "usr/libexec/plebian-os/retain-image-package": b"#!/bin/sh\nexit 9\n",
+            "var/lib/plebian-os/payloads/shared.bin": b"old-bytes\n",
+            "var/lib/plebian-os/payloads/legacy-only.bin": b"legacy-only\n",
+        }
+        conffiles = []
+        md5_lines = []
+        for rel, body in files.items():
+            path = tree / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(body)
+            mode = 0o755 if rel.endswith("retain-image-package") else 0o644
+            path.chmod(mode)
+            if rel.startswith("etc/"):
+                conffiles.append("/" + rel)
+            md5_lines.append(f"{hashlib.md5(body).hexdigest()}  {rel}")
+        (debian / "control").write_text(
+            "Package: plebian-os-image-files\n"
+            f"Version: {version}\n"
+            "Architecture: amd64\n"
+            "Maintainer: itsmygithubacct <itsmygithubacct@users.noreply.github.com>\n"
+            "Depends: python3\n"
+            "Section: misc\n"
+            "Priority: optional\n"
+            "Description: legacy unsuffixed image package\n"
+            " Installed by an older image.\n"
+        )
+        (debian / "conffiles").write_text("".join(path + "\n" for path in sorted(conffiles)))
+        (debian / "md5sums").write_text("".join(line + "\n" for line in sorted(md5_lines)))
+        debian.chmod(0o755)
+        output = root / "legacy.deb"
+        built = subprocess.run(
+            ["dpkg-deb", "--root-owner-group", "--build", str(tree), str(output)],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(built.returncode, 0, built.stderr)
+        return output
+
+    def _owners(self, root, path):
+        result = subprocess.run(
+            ["dpkg-query", f"--root={root}", "-S", path],
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_unsuffixed_package_upgrades_to_the_disc_profile_name(self):
+        # Requirement 5: install, remove, and reinstall name the real package.
+        # The virtual name is not a chooser when two profiles share an index,
+        # and it is not an upgrade from the older unsuffixed package.
+        preseed = PRESEED.read_text().replace("\\\n", "\n")
+        named = re.search(
+            r"image_profile_hash=.*\n.*\n\s*image_pkg="
+            r"\"plebian-os-image-files\+\$image_profile_hash\";",
+            preseed,
+        )
+        self.assertIsNotNone(named)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profiles = {}
+            built = {}
+            for profile, payload in (
+                ("interactive-v1", b"new-bytes\n"),
+                ("automated-v1", b"other-bytes\n"),
+            ):
+                source = root / f"{profile}.profile"
+                source.write_text(profile + "\n")
+                extra = root / f"{profile}.bin"
+                extra.write_bytes(payload)
+                output = root / f"{profile}.deb"
+                completed = run([
+                    "--version", self._changelog_version(),
+                    "--output", str(output),
+                    "--record", f"{source}:/etc/plebian-os/identity-profile",
+                    "--file", f"{extra}:/var/lib/plebian-os/payloads/shared.bin",
+                ])
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                profiles[profile] = source
+                built[profile] = output
+            formula = named.group(0).replace(
+                "/target/etc/plebian-os/identity-profile",
+                str(profiles["interactive-v1"]),
+            )
+            selected = subprocess.run(
+                ["/bin/sh", "-eu", "-c", formula + "\nprintf '%s\\n' \"$image_pkg\"\n"],
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(selected.returncode, 0, selected.stderr)
+            package = selected.stdout.strip()
+            self.assertEqual(package, self._field(built["interactive-v1"], "Package"))
+            self.assertEqual(package, self._profile_package("interactive-v1"))
+            other = self._field(built["automated-v1"], "Package")
+            self.assertNotEqual(package, other)
+            for deb in built.values():
+                self.assertEqual(
+                    self._field(deb, "Breaks"), "plebian-os-image-files (>= 0)")
+                self.assertEqual(
+                    self._field(deb, "Replaces"), "plebian-os-image-files (>= 0)")
+
+            legacy = self._legacy_unsuffixed(root)
+            installed = root / "installed"
+            self._install_image(installed, legacy)
+            self.assertEqual(
+                (installed / "etc/plebian-os/identity-profile").read_bytes(),
+                b"legacy-profile\n",
+            )
+            self.assertEqual(
+                (installed / "var/lib/plebian-os/payloads/shared.bin").read_bytes(),
+                b"old-bytes\n",
+            )
+            archive = root / "both"
+            self._publish_flat(archive, list(built.values()))
+            (installed / "etc/apt/sources.list").write_text(
+                f"deb [trusted=yes] file:{archive} ./\n"
+            )
+            updated = self._apt(installed, ["apt-get", "update"])
+            self.assertEqual(updated.returncode, 0, updated.stderr + updated.stdout)
+            virtual = self._apt(
+                installed, ["apt-get", "-s", "install", "plebian-os-image-files"])
+            self.assertNotIn(package, virtual.stdout)
+            self.assertEqual(
+                self._status(installed, "plebian-os-image-files"),
+                "install ok installed",
+            )
+
+            upgrade = self._apt_change(installed, ["-y", "install", package])
+            self.assertEqual(upgrade.returncode, 0, upgrade.stderr + upgrade.stdout)
+            self.assertIn(package, upgrade.stdout)
+            self.assertIn("1 newly installed", upgrade.stdout)
+            self.assertIn("1 to remove", upgrade.stdout)
+            rows = self._status_rows(installed)
+            self.assertEqual(rows.get(package), "installed")
+            self.assertNotEqual(rows.get("plebian-os-image-files"), "installed")
+            self.assertNotIn(other, rows)
+            self.assertEqual(
+                (installed / "etc/plebian-os/identity-profile").read_bytes(),
+                b"interactive-v1\n",
+            )
+            self.assertEqual(
+                (installed / "var/lib/plebian-os/payloads/shared.bin").read_bytes(),
+                b"new-bytes\n",
+            )
+            self.assertFalse(
+                (installed / "var/lib/plebian-os/payloads/legacy-only.bin").exists()
+            )
+            retained_script = (
+                installed / "usr/libexec/plebian-os/retain-image-package"
+            )
+            self.assertIn("db:Status-Status", retained_script.read_text())
+            self.assertNotEqual(retained_script.read_text(), "#!/bin/sh\nexit 9\n")
+            preference = (
+                installed / "etc/apt/preferences.d/plebian-os-image-files"
+            ).read_text()
+            self.assertEqual(
+                preference,
+                image_pin(package, self._field(built["interactive-v1"], "Version")),
+            )
+            for path in (
+                "/etc/plebian-os/identity-profile",
+                "/var/lib/plebian-os/payloads/shared.bin",
+                "/etc/apt/preferences.d/plebian-os-image-files",
+                "/etc/apt/sources.list.d/plebian-os-image-files.list",
+                "/usr/libexec/plebian-os/retain-image-package",
+            ):
+                owned = self._owners(installed, path)
+                self.assertIn(package + ":", owned)
+                self.assertNotIn(
+                    "plebian-os-image-files:", owned.replace(package, "TAKEN"))
+            self.assertEqual(
+                self._selection(installed, package), [[package, "install"]])
+
+            disc = root / "disc"
+            for deb in built.values():
+                dest = disc / self._pool_relative(deb)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(deb.read_bytes())
+            retained = self._retain(installed, disc)
+            self.assertEqual(retained.returncode, 0, retained.stderr)
+            state = installed / "var/lib/plebian-os/image-package"
+            kept = list(state.glob("*.deb"))
+            self.assertEqual([path.name for path in kept], [
+                self._pool_relative(built["interactive-v1"]).name,
+            ])
+            packages_index = (state / "Packages").read_text()
+            self.assertIn("Package: " + package, packages_index)
+            self.assertIn("Breaks: plebian-os-image-files (>= 0)\n", packages_index)
+            self.assertIn("Replaces: plebian-os-image-files (>= 0)\n", packages_index)
+            self.assertNotIn("Package: " + other, packages_index)
+            self.assertNotIn("Package: plebian-os-image-files\n", packages_index)
+
+            reinstall = self._apt_change(
+                installed, ["-y", "install", "--reinstall", package])
+            self.assertEqual(reinstall.returncode, 0, reinstall.stderr + reinstall.stdout)
+            self.assertIn(
+                "0 upgraded, 0 newly installed, 1 reinstalled, 0 to remove and 0 not upgraded.",
+                reinstall.stdout,
+            )
+            self.assertIn(package, reinstall.stdout)
+            self.assertEqual(
+                (installed / "var/lib/plebian-os/payloads/shared.bin").read_bytes(),
+                b"new-bytes\n",
+            )
+            self.assertEqual(self._status(installed, package), "install ok installed")
+
+            copied = root / "other-profile"
+            subprocess.run(["cp", "-a", str(installed), str(copied)], check=True)
+            (copied / "etc/apt/sources.list").write_text(
+                f"deb [trusted=yes] file:{archive} ./\n"
+            )
+            hostile = self._apt_change(copied, ["-y", "install", other])
+            self.assertNotEqual(hostile.returncode, 0, hostile.stdout)
+            self.assertIn("overwrite", hostile.stderr + hostile.stdout)
+            self.assertEqual(
+                (copied / "etc/plebian-os/identity-profile").read_bytes(),
+                b"interactive-v1\n",
+            )
+            self.assertEqual(
+                (copied / "var/lib/plebian-os/payloads/shared.bin").read_bytes(),
+                b"new-bytes\n",
+            )
+            self.assertNotEqual(self._status_rows(copied).get(other), "installed")
+
+            removed = self._apt_change(installed, ["-y", "remove", package])
+            self.assertEqual(removed.returncode, 0, removed.stderr + removed.stdout)
+            self.assertIn(
+                "0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.",
+                removed.stdout,
+            )
+            self.assertNotIn("Held packages were changed", removed.stdout + removed.stderr)
+            self.assertEqual(
+                self._status(installed, package), "deinstall ok config-files")
+            self.assertFalse(retained_script.exists())
+
     def test_shipped_profiles_are_selected_and_requested_names_are_available(self):
         # Profile strings come from the remaster, not from the fixture names
         # used above. Provision and update accept that same set and no other.
@@ -1604,7 +1871,15 @@ class OwnedImagePackage(unittest.TestCase):
             (ROOT / "debian" / "control").read_text(),
             flags=re.MULTILINE,
         )
-        self.assertEqual(installed, [*declared, "plebian-os-image-files"])
+        self.assertEqual(installed, [*declared, "$image_pkg"])
+        install_lines = [
+            line for line in PRESEED.read_text().splitlines()
+            if "apt-get install -y --no-install-recommends" in line
+        ]
+        self.assertEqual(len(install_lines), 2)
+        for line in install_lines:
+            self.assertIn("$image_pkg || exit 1;", line)
+            self.assertNotIn("plebian-os-image-files ||", line)
         self.assertTrue(set(declared) <= ours)
         preseed_text = PRESEED.read_text().replace("\\\n", " ")
         pkgsel = re.search(
