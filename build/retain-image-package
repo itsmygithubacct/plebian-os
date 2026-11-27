@@ -70,13 +70,12 @@ if [ -L "$state" ]; then
 fi
 mkdir -p -- "$state"
 chmod 0755 -- "$state"
-incoming="$state/.incoming"
-install -m 0644 -- "$src" "$incoming"
-find "$state" -mindepth 1 -maxdepth 1 -type f \( -name '*.deb' -o -name 'Packages' -o -name 'Packages.gz' \) -exec rm -f -- {} +
-mv -- "$incoming" "$state/$name"
-chmod 0644 -- "$state/$name"
-
-python3 - "$state/$name" "$state/Packages" "$name" <<'PY'
+exec 9<"$state"
+flock -x 9
+stage=$(mktemp -d "$state/.stage.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+install -m 0644 -- "$src" "$stage/$name"
+python3 - "$stage/$name" "$stage/Packages" "$name" <<'PY'
 import hashlib
 import subprocess
 import sys
@@ -85,7 +84,12 @@ from pathlib import Path
 deb = Path(sys.argv[1])
 packages = Path(sys.argv[2])
 filename = sys.argv[3]
-data = deb.read_bytes()
+md5 = hashlib.md5()
+sha256 = hashlib.sha256()
+with deb.open("rb") as stream:
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        md5.update(block)
+        sha256.update(block)
 
 def field(name):
     result = subprocess.run(
@@ -103,9 +107,9 @@ text = "\n".join([
     "Architecture: " + field("Architecture"),
     "Maintainer: " + field("Maintainer"),
     "Filename: " + filename,
-    "Size: " + str(len(data)),
-    "MD5sum: " + hashlib.md5(data).hexdigest(),
-    "SHA256: " + hashlib.sha256(data).hexdigest(),
+    "Size: " + str(deb.stat().st_size),
+    "MD5sum: " + md5.hexdigest(),
+    "SHA256: " + sha256.hexdigest(),
     "Section: " + field("Section"),
     "Priority: " + field("Priority"),
     *body,
@@ -113,5 +117,15 @@ text = "\n".join([
 ])
 packages.write_text(text)
 PY
-chmod 0644 -- "$state/Packages"
+chmod 0644 -- "$stage/Packages"
+if [ -e "$state/$name" ]; then
+    cmp -s "$state/$name" "$stage/$name" || {
+        echo "retain-image-package: conflicting bytes for $name" >&2
+        exit 1
+    }
+else
+    mv -- "$stage/$name" "$state/$name"
+fi
+mv -fT -- "$stage/Packages" "$state/Packages"
+find "$state" -mindepth 1 -maxdepth 1 -type f -name '*.deb' ! -name "$name" -delete
 echo "retain-image-package: kept $name"
