@@ -1,12 +1,15 @@
 """Identity, publication path, and read-only isolation for the A3 helper."""
 
 import errno
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from qual import rootns
 
@@ -160,12 +163,75 @@ class HelperScriptTests(unittest.TestCase):
             env=env,
         )
         self.assertNotEqual(completed.returncode, 0, completed.stderr)
-        evidence = repo.parent / "qual" / "gates" / tip / "a3-helper.json"
-        payload = json.loads(evidence.read_text())
+        gate = repo.parent / "qual" / "gates" / tip
+        payload = json.loads((gate / "a3-helper.json").read_text())
         self.assertFalse(payload["passed"])
         self.assertFalse(payload["suite_ran"])
         self.assertFalse(payload["isolation_ok"])
         self.assertTrue(payload["identity_ok"])
+        self.assertFalse((gate / "suite.log").exists())
+
+    def test_suite_user_rejects_a_dirty_tree_before_the_suite(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name) / "publication"
+        tip = init_repo(repo)
+        (repo / "dirty").write_text("x\n")
+        script = ROOT / "qual" / "plebian-qual-rootns"
+        env = os.environ.copy()
+        env["PLEBIAN_QUAL_INSIDE"] = "1"
+        env["PLEBIAN_QUAL_PUBLICATION"] = str(repo)
+        completed = subprocess.run(
+            ["python3", str(script), tip],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertNotEqual(completed.returncode, 0, completed.stderr)
+        gate = repo.parent / "qual" / "gates" / tip
+        payload = json.loads((gate / "a3-helper.json").read_text())
+        self.assertFalse(payload["identity_ok"])
+        self.assertIn("not clean", payload["identity"])
+        self.assertFalse(payload["suite_ran"])
+        self.assertFalse((gate / "suite.log").exists())
+
+    def test_privileged_setup_never_runs_repository_git(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name) / "publication"
+        tip = init_repo(repo)
+        script = ROOT / "qual" / "plebian-qual-rootns"
+        loader = importlib.machinery.SourceFileLoader("plebian_qual_rootns_priv_setup", str(script))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        assert spec is not None
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        calls: list[list[str]] = []
+
+        def fake_run(argv, *args, **kwargs):
+            recorded = [str(part) for part in argv]
+            calls.append(recorded)
+            if recorded and (recorded[0] == "git" or recorded[0].endswith("/git")):
+                raise AssertionError(f"privileged setup ran repository git: {recorded}")
+            return subprocess.CompletedProcess(argv, 0)
+
+        with (
+            mock.patch.object(module.os, "geteuid", return_value=0),
+            mock.patch.object(module.rootns, "publication_path", return_value=repo),
+            mock.patch("subprocess.run", side_effect=fake_run),
+        ):
+            status = module.main(["plebian-qual-rootns", tip])
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 1)
+        argv = calls[0]
+        self.assertEqual(argv[0], "unshare")
+        self.assertNotIn("git", argv)
+        shell = argv[argv.index("-c") + 1]
+        self.assertNotIn("git ", shell)
+        self.assertIn("runuser -u pleb", shell)
+        self.assertIn("PLEBIAN_QUAL_INSIDE=1", shell)
+        self.assertIn(tip, shell)
 
 
 if __name__ == "__main__":

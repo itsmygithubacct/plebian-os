@@ -3,8 +3,9 @@
 
 The installed command is /usr/local/libexec/plebian-qual-rootns and it takes
 exactly one 40-hex commit. Root reads the publication path from
-/etc/plebian-qual/publication, builds the mount namespace, and runs the suite
-as pleb. This track does not install the helper or its sudoers line.
+/etc/plebian-qual/publication and builds the mount namespace. It does not run
+git. The suite user checks a clean tree and an exact HEAD, then runs the
+suite. This track does not install the helper or its sudoers line.
 
 Owner layout, when that install happens:
   /usr/local/libexec/plebian-qual-rootns
@@ -45,6 +46,8 @@ def _refuse_args(argv: list[str]) -> str:
 
 
 def inside(commit: str) -> int:
+    """Suite-uid entry. Validate the publication checkout before any suite."""
+
     rootns.assert_not_root_suite(os.geteuid())
     publication = rootns.publication_path(os.geteuid(), os.environ)
     ok, detail = rootns.identity(publication, commit)
@@ -95,10 +98,10 @@ def main(argv: list[str]) -> int:
         return inside(commit)
     if os.geteuid() != 0:
         raise SystemExit("refusing: namespace build requires the installed root helper")
+    # The publication checkout is maintained by the suite user. Git here would
+    # run rev-parse and status as root, including hooks. The inside command
+    # checks a clean tree and an exact HEAD as that user before any suite.
     publication = rootns.publication_path(0, {})
-    ok, detail = rootns.identity(publication, commit)
-    if not ok:
-        raise SystemExit(f"refusing: {detail}")
     script = Path(__file__).resolve()
     shell = rootns.namespace_shell(script, commit, rootns.pleb_local_mount(), publication)
     import subprocess

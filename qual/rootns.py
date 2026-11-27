@@ -5,9 +5,11 @@ sudoers line in ``qual/sudoers.d/plebian-qual``. Installing those files is an
 owner action. This module does not write to ``/usr`` or ``/etc``.
 
 Root, when the owner runs the installed copy, only builds the mount
-namespace. The suite runs as the unprivileged ``pleb`` user. A user-namespace
-probe can show the mount shape; it is not the release namespace, because that
-namespace keeps the host uid map.
+namespace. It does not run git in the publication checkout. The suite user
+checks that the tree is clean and HEAD is the requested commit before any
+suite runs. The suite itself runs as the unprivileged ``pleb`` user. A
+user-namespace probe can show the mount shape; it is not the release
+namespace, because that namespace keeps the host uid map.
 """
 
 from __future__ import annotations
