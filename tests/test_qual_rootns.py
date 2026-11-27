@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -68,6 +69,21 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("PLEBIAN_QUAL_PUBLICATION=/srv/publication", shell)
         self.assertNotIn("/tmp/from-the-user", shell)
         self.assertIn(COMMIT, shell)
+        bind = "mount --bind /srv/qual/gates /srv/qual/gates"
+        self.assertIn("/usr/sbin/runuser -u pleb -- /bin/mkdir -p /srv/qual/gates", shell)
+        self.assertIn(bind, shell)
+        self.assertLess(shell.index(bind), shell.index("mount -o remount,bind,ro /"))
+
+    def test_namespace_refuses_a_path_the_tmpfs_mounts_would_hide(self):
+        script = Path("/usr/local/libexec/plebian-qual-rootns")
+        for publication in (
+            Path("/tmp/publication"),
+            Path("/home/pleb/.local/publication"),
+            Path("/etc/pleb/publication"),
+        ):
+            with self.assertRaises(SystemExit) as raised:
+                rootns.namespace_shell(script, COMMIT, "/home/pleb/.local", publication)
+            self.assertIn("hides", str(raised.exception))
 
 
 class IdentityTests(unittest.TestCase):
@@ -218,7 +234,7 @@ class HelperScriptTests(unittest.TestCase):
 
         with (
             mock.patch.object(module.os, "geteuid", return_value=0),
-            mock.patch.object(module.rootns, "publication_path", return_value=repo),
+            mock.patch.object(module.rootns, "publication_path", return_value=Path("/srv/publication")),
             mock.patch("subprocess.run", side_effect=fake_run),
         ):
             status = module.main(["plebian-qual-rootns", tip])
@@ -232,6 +248,68 @@ class HelperScriptTests(unittest.TestCase):
         self.assertIn("runuser -u pleb", shell)
         self.assertIn("PLEBIAN_QUAL_INSIDE=1", shell)
         self.assertIn(tip, shell)
+        self.assertIn("mount --bind /srv/qual/gates /srv/qual/gates", shell)
+        self.assertLess(
+            shell.index("mount --bind /srv/qual/gates /srv/qual/gates"),
+            shell.index("mount -o remount,bind,ro /"),
+        )
+
+    def test_bound_evidence_survives_and_tmpfs_and_root_writes_do_not(self):
+        cache = Path.home() / ".cache"
+        self.assertTrue(cache.is_dir(), cache)
+        self.assertEqual(cache.stat().st_dev, Path("/").stat().st_dev)
+        tmp = tempfile.TemporaryDirectory(dir=cache, prefix="a3-evidence-")
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        publication = base / "publication"
+        publication.mkdir()
+        (publication / "tree").write_text("one\n")
+        evidence = base / "qual" / "gates"
+        marker = f"/tmp/a3-qual-vanish-{os.getpid()}"
+        script = base / "probe.py"
+        script.write_text(
+            "import pathlib\n"
+            f"evidence = pathlib.Path({str(evidence)!r})\n"
+            f"tree = pathlib.Path({str(publication / 'dirty')!r})\n"
+            "try:\n"
+            "    (evidence / 'inside.txt').write_text('survived\\n')\n"
+            "    print('EVIDENCE_OK')\n"
+            "except OSError as error:\n"
+            "    print(f'EVIDENCE_FAIL {error.errno}')\n"
+            "try:\n"
+            "    tree.write_text('x\\n')\n"
+            "    print('TREE_OK')\n"
+            "except OSError as error:\n"
+            "    print(f'TREE_FAIL {error.errno}')\n"
+            f"pathlib.Path({marker!r}).write_text('x\\n')\n"
+            "print('TMP_OK')\n"
+        )
+        ev = shlex.quote(str(evidence))
+        local = shlex.quote(str(Path.home() / ".local"))
+        shell = (
+            "set -eu\n"
+            f"mkdir -p {ev}\n"
+            f"mount --bind {ev} {ev}\n"
+            "mount --make-rslave /\n"
+            "mount -o remount,bind,ro /\n"
+            "mount -t tmpfs -o mode=1777 tmpfs /tmp\n"
+            "mount -t tmpfs tmpfs /etc/pleb\n"
+            f"mount -t tmpfs tmpfs {local}\n"
+            f"python3 {shlex.quote(str(script))}\n"
+        )
+        completed = subprocess.run(
+            ["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private", "bash", "-c", shell],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertIn("EVIDENCE_OK", completed.stdout)
+        self.assertIn(f"TREE_FAIL {errno.EROFS}", completed.stdout)
+        self.assertIn("TMP_OK", completed.stdout)
+        self.assertEqual((evidence / "inside.txt").read_text(), "survived\n")
+        self.assertFalse((publication / "dirty").exists())
+        self.assertFalse(Path(marker).exists())
 
 
 if __name__ == "__main__":

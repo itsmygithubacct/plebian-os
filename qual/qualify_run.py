@@ -2,9 +2,12 @@
 
 A fixture command list is honored only when the process environment sets
 PLEBIAN_QUAL_FIXTURE=1. The pin file is not allowed to carry that marker.
-Production A3 does not pass unless identity, read-only isolation, the suite,
-and the root-built namespace all hold. This unprivileged runner records the
-mount-recipe probe and leaves the release row failed.
+Production A3 invokes ``sudo -n /usr/local/libexec/plebian-qual-rootns``
+with the candidate commit when that helper is installed. The release row
+passes only when that command's evidence is new, names this commit, exited
+0, and records the host-uid namespace, a clean published tree and the
+suite, and the workflow rows passed. The user-namespace probe is recorded
+and is not that namespace. A missing helper leaves the release row closed.
 """
 
 from __future__ import annotations
@@ -303,6 +306,8 @@ def qualify(
     fixture_spec: dict | None = None,
     runner=None,
     probe=None,
+    helper=None,
+    publication_file: Path | None = None,
 ) -> int:
     _pin_path, values = load_candidate(root, candidate)
     fixture = os.environ.get(FIXTURE_KEY) == "1"
@@ -423,7 +428,18 @@ def qualify(
                 )
             )
 
-    rows.extend(_a3(os_clone, os_commit, evidence, fixture_spec, runner, probe))
+    rows.extend(
+        _a3(
+            os_clone,
+            os_commit,
+            evidence,
+            fixture_spec,
+            runner,
+            probe,
+            helper=helper,
+            publication_file=publication_file,
+        )
+    )
     rows.extend(_a4(os_clone, os_commit, evidence, fixture_spec, runner))
     rows.extend(_a6(clones, evidence, fixture_spec, runner))
     passed = all(row["passed"] for row in rows)
@@ -458,7 +474,113 @@ def _source_for(key: str, commit: str, sources: dict[str, Path], catalog: dict, 
     return opened
 
 
-def _a3(os_clone, os_commit, evidence, fixture_spec, runner, probe) -> list[dict]:
+def _file_stamp(path: Path):
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+
+
+def _configured_publication(publication_file: Path | None) -> Path | None:
+    file = Path(rootns.PUBLICATION_FILE) if publication_file is None else Path(publication_file)
+    try:
+        text = file.read_text()
+    except OSError:
+        return None
+    line = text.strip()
+    if not line or any(char in line for char in "\n\0"):
+        return None
+    return Path(line)
+
+
+def _load_helper_payload(path: Path) -> dict | None:
+    try:
+        payload = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return payload
+
+
+def _helper_decision(
+    commit: str,
+    exit_status: int | None,
+    before_json,
+    after_json,
+    before_suite,
+    after_suite,
+    payload: dict | None,
+    host_map: str,
+) -> tuple[bool, str]:
+    """Decide whether this helper invocation produced releasable evidence.
+
+    A file that was already there and did not change is stale, including a
+    previous pass. A changed file for another commit is not this run. A
+    nonzero exit is not overridden by a payload that claims success.
+    """
+
+    if exit_status is None:
+        return False, "root helper is not installed; release A3 stays closed"
+    if after_json is None or payload is None:
+        return False, "helper evidence is missing"
+    if before_json is not None and after_json == before_json:
+        return False, "helper evidence is stale"
+    if payload.get("commit") != commit:
+        return False, f"helper evidence commit {payload.get('commit')} != {commit}"
+    if exit_status != 0:
+        return False, f"helper exited {exit_status}"
+    if payload.get("identity_ok") is not True:
+        return False, "published tree identity failed"
+    facts = payload.get("facts")
+    if (
+        not isinstance(facts, dict)
+        or payload.get("isolation_ok") is not True
+        or not rootns.release_isolation_ok(facts, host_map)
+    ):
+        return False, "helper isolation is not the host-uid release namespace"
+    if payload.get("root_namespace") is not True:
+        return False, "helper did not record the root namespace"
+    if after_suite is None:
+        return False, "suite evidence is missing"
+    if before_suite is not None and after_suite == before_suite:
+        return False, "suite evidence is stale"
+    if payload.get("suite_ran") is not True or payload.get("suite_exit") != 0 or payload.get("passed") is not True:
+        return False, "helper suite did not pass"
+    return True, "helper evidence accepted"
+
+
+def _call_a3_helper(commit: str, log_dir: Path, runner, helper) -> tuple[int | None, str]:
+    log = log_dir / "helper.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if helper is not None:
+        status = helper(commit)
+        if not isinstance(status, int):
+            raise SystemExit("refusing: simulated helper did not return an exit status")
+        text = f"helper exit {status}\n"
+        log.write_text(text)
+        return status, text
+    installed = Path(rootns.INSTALLED)
+    if not _is_executable(installed):
+        text = "root helper is not installed; release A3 stays closed\n"
+        log.write_text(text)
+        return None, text
+    return runner(["sudo", "-n", str(installed), commit], log_dir, log, _job_env({}))
+
+
+def _a3(
+    os_clone,
+    os_commit,
+    evidence,
+    fixture_spec,
+    runner,
+    probe,
+    helper=None,
+    publication_file: Path | None = None,
+) -> list[dict]:
     log_dir = evidence / "a3"
     ok, detail = rootns.identity(os_clone, os_commit)
     ident_log = log_dir / "identity.log"
@@ -480,77 +602,190 @@ def _a3(os_clone, os_commit, evidence, fixture_spec, runner, probe) -> list[dict
         status, text = runner(command, os_clone, log_dir / "suite.log", _job_env({}))
         rows.append(gates.gate_row("A3", os_commit, status, log_dir / "suite.log", name="suite", text=text))
         return rows
-    facts = probe() if probe is not None else rootns.probe_mount_shape()
-    probe_log = log_dir / "isolation.log"
-    probe_log.write_text(json.dumps(facts, indent=2) + "\n")
-    shape = rootns.mount_shape_ok(facts)
+    probe_facts = probe() if probe is not None else rootns.probe_mount_shape()
+    probe_log = log_dir / "probe.log"
+    probe_log.write_text(json.dumps(probe_facts, indent=2) + "\n")
     host_map = rootns.host_uid_map()
-    real = rootns.real_uid_ok(facts, host_map) and facts.get("euid") != 0 and shape
-    # The user-namespace probe maps the caller to uid 0. real stays false there.
-    if facts.get("euid") == 0:
-        real = False
     try:
         rootns.assert_not_root_suite(os.geteuid())
         suite_blocked = False
+        blocked_text = ""
     except SystemExit as error:
         suite_blocked = True
-        (log_dir / "suite.log").write_text(str(error) + "\n")
+        blocked_text = str(error) + "\n"
     found, missing = lanes.workflow_commands(os_clone, lanes.OS_WORKFLOW)
-    checks = [("suite", ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"])]
-    for key, body in found.items():
-        checks.append((key, ["bash", "-e", "-c", body]))
-    suite_ok = True
+    workflow_rows: list[dict] = []
+    workflow_ok = not missing and not suite_blocked
     if suite_blocked:
-        rows.append(
-            gates.gate_row(
-                "A3",
-                os_commit,
-                1,
-                log_dir / "suite.log",
-                name="suite",
-                text=(log_dir / "suite.log").read_text(),
-                passed=False,
-                extra={"euid": os.geteuid()},
+        for key, _body in found.items():
+            workflow_rows.append(
+                _failed(
+                    "A3",
+                    os_commit,
+                    log_dir / f"{key}.log",
+                    blocked_text,
+                    name=key,
+                    extra={"euid": os.geteuid()},
+                )
             )
-        )
-        suite_ok = False
+        workflow_ok = False
     else:
-        for name, command in checks:
-            status, text = runner(command, os_clone, log_dir / f"{name}.log", _job_env({}))
-            rows.append(
+        for key, body in found.items():
+            status, text = runner(["bash", "-e", "-c", body], os_clone, log_dir / f"{key}.log", _job_env({}))
+            workflow_rows.append(
                 gates.gate_row(
                     "A3",
                     os_commit,
                     status,
-                    log_dir / f"{name}.log",
-                    name=name,
+                    log_dir / f"{key}.log",
+                    name=key,
                     text=text,
                     passed=status == 0,
                     extra={"euid": os.geteuid()},
                 )
             )
-            suite_ok = suite_ok and status == 0
+            workflow_ok = workflow_ok and status == 0
     for title in missing:
-        rows.append(
-            _failed("A3", os_commit, log_dir / f"missing-{title.replace(' ', '_')}.log", f"workflow step missing: {title}\n", name=title)
+        workflow_rows.append(
+            _failed(
+                "A3",
+                os_commit,
+                log_dir / f"missing-{title.replace(' ', '_')}.log",
+                f"workflow step missing: {title}\n",
+                name=title,
+            )
         )
-        suite_ok = False
+        workflow_ok = False
+
+    # A missing installed helper must not call sudo and must not consult the
+    # host publication file. A simulated helper supplies publication_file.
+    publication = None
+    if not suite_blocked and (helper is not None or _is_executable(Path(rootns.INSTALLED))):
+        publication = _configured_publication(publication_file)
+    json_path = None
+    suite_path = None
+    if publication is not None:
+        gates_dir = rootns.evidence_gates(publication) / os_commit
+        json_path = gates_dir / "a3-helper.json"
+        suite_path = gates_dir / "suite.log"
+    before_json = _file_stamp(json_path) if json_path is not None else None
+    before_suite = _file_stamp(suite_path) if suite_path is not None else None
+    if suite_blocked:
+        exit_status, helper_text = None, blocked_text
+        (log_dir / "helper.log").write_text(blocked_text)
+        accepted, helper_reason = False, blocked_text.strip()
+    else:
+        exit_status, helper_text = _call_a3_helper(os_commit, log_dir, runner, helper)
+        after_json = _file_stamp(json_path) if json_path is not None else None
+        after_suite = _file_stamp(suite_path) if suite_path is not None else None
+        payload = _load_helper_payload(json_path) if json_path is not None and after_json is not None else None
+        fresh_json = after_json is not None and after_json != before_json
+        accepted, helper_reason = _helper_decision(
+            os_commit,
+            exit_status,
+            before_json,
+            after_json,
+            before_suite,
+            after_suite,
+            payload,
+            host_map,
+        )
+    if suite_blocked:
+        after_json = after_suite = None
+        payload = None
+        fresh_json = False
+    published_ok = False
+    published_detail = "publication path is not configured"
+    if publication is not None:
+        published_ok, published_detail = rootns.identity(publication, os_commit)
+        if not published_ok:
+            ok = False
+            detail = published_detail
+            ident_log.write_text(detail + "\n")
+            rows[0] = gates.gate_row(
+                "A3",
+                os_commit,
+                1,
+                ident_log,
+                name="identity",
+                text=detail,
+                passed=False,
+            )
+    facts = probe_facts
+    if fresh_json and isinstance(payload, dict) and isinstance(payload.get("facts"), dict):
+        facts = payload["facts"]
+    shape = rootns.mount_shape_ok(facts)
+    real = bool(accepted and rootns.real_uid_ok(facts, host_map) and facts.get("euid") not in (None, 0) and shape)
+    if facts.get("euid") == 0:
+        real = False
+    isolation_log = log_dir / "isolation.log"
+    isolation_log.write_text(json.dumps(facts, indent=2) + "\n")
+    suite_log = log_dir / "suite.log"
+    suite_text = ""
+    suite_passed = False
+    suite_euid = facts.get("euid") if facts is not probe_facts else None
+    if accepted and suite_path is not None and after_suite is not None:
+        suite_text = suite_path.read_text(errors="replace")
+        suite_log.write_text(suite_text)
+        suite_passed = True
+        suite_euid = facts.get("euid")
+    elif fresh_json and suite_path is not None and after_suite is not None and after_suite != before_suite:
+        suite_text = suite_path.read_text(errors="replace")
+        suite_log.write_text(suite_text)
+        suite_passed = False
+        suite_euid = facts.get("euid")
+    else:
+        suite_text = helper_text if helper_text else "suite evidence is missing\n"
+        suite_log.write_text(suite_text)
+        suite_passed = False
+    suite_extra = {}
+    if suite_euid is not None:
+        suite_extra["euid"] = suite_euid
+    helper_suite_ok = suite_passed and suite_euid not in (None, 0)
     rows.insert(
         1,
         gates.gate_row(
             "A3",
             os_commit,
-            0 if shape else 1,
-            probe_log,
+            0 if shape and (real or not accepted) else 1,
+            isolation_log,
             name="isolation",
-            text=probe_log.read_text(),
-            passed=shape,
-            extra={"uid_map_is_host": real, "host_uid_map": host_map, "root_namespace": False},
+            text=isolation_log.read_text(),
+            passed=shape and (real or facts is probe_facts),
+            extra={"uid_map_is_host": real, "host_uid_map": host_map, "root_namespace": bool(accepted)},
         ),
     )
-    release = a3_release_passed(ok, shape and real, suite_ok, root_namespace=False)
+    rows.append(
+        gates.gate_row(
+            "A3",
+            os_commit,
+            0 if helper_suite_ok else 1,
+            suite_log,
+            name="suite",
+            text=suite_text,
+            passed=helper_suite_ok,
+            extra=suite_extra or None,
+        )
+    )
+    rows.extend(workflow_rows)
+    release = a3_release_passed(ok and published_ok, real, helper_suite_ok and workflow_ok, root_namespace=accepted)
+    reasons = []
+    if not ok:
+        reasons.append(detail)
+    if not accepted:
+        reasons.append(helper_reason)
+    elif not published_ok:
+        reasons.append(published_detail)
+    if not workflow_ok:
+        reasons.append("workflow evidence failed")
+    if suite_blocked:
+        reasons.append(blocked_text.strip())
     release_log = log_dir / "release-gate.log"
-    release_log.write_text("root helper is not installed; release A3 stays closed\n")
+    if release:
+        release_text = "release namespace accepted\n"
+    else:
+        release_text = "\n".join(reason for reason in reasons if reason) + "\n"
+    release_log.write_text(release_text)
     rows.append(
         gates.gate_row(
             "A3",
@@ -558,9 +793,9 @@ def _a3(os_clone, os_commit, evidence, fixture_spec, runner, probe) -> list[dict
             0 if release else 1,
             release_log,
             name="release-gate",
-            text=release_log.read_text(),
+            text=release_text,
             passed=release,
-            extra={"root_namespace": False},
+            extra={"root_namespace": bool(release)},
         )
     )
     return rows

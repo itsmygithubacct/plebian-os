@@ -1,5 +1,6 @@
 """Qualify writes GATES.json for a passing fixture and for a failed gate."""
 
+import errno
 import json
 import os
 import stat
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from qual import lanes, qualify_run
+from qual import lanes, qualify_run, rootns
 from qual.qualify_run import (
     _a6,
     _job_env,
@@ -330,6 +331,244 @@ class QualifyTests(unittest.TestCase):
         self.assertFalse(release["root_namespace"])
         self.assertFalse(payload["release_evidence"])
         self.assertFalse(payload["fixture"])
+
+    def _release_facts(self, euid=None):
+        return {
+            "root_writable": False,
+            "root_errno": errno.EROFS,
+            "tmp_writable": True,
+            "tmp_mode": "1777",
+            "session_env_exists": False,
+            "local_hidden": True,
+            "euid": os.geteuid() if euid is None else euid,
+            "uid_map": rootns.host_uid_map(),
+        }
+
+    def _write_helper_evidence(self, publication, commit, *, record_commit=None, facts=None):
+        gates_dir = rootns.evidence_gates(publication) / commit
+        gates_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        (gates_dir / "suite.log").write_text("Ran 1 test in 0.001s\nOK\n")
+        payload = {
+            "commit": commit if record_commit is None else record_commit,
+            "identity_ok": True,
+            "identity": "identity ok",
+            "isolation_ok": True,
+            "facts": facts or self._release_facts(),
+            "root_namespace": True,
+            "suite_ran": True,
+            "suite_exit": 0,
+            "passed": True,
+        }
+        (gates_dir / "a3-helper.json").write_text(json.dumps(payload) + "\n")
+        return gates_dir
+
+    def _publication_file(self, publication):
+        pointer = self.root / "publication-path"
+        pointer.write_text(str(publication) + "\n")
+        return pointer
+
+    def _ok_runner(self):
+        def runner(command, cwd, log, env):
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("Ran 1 test in 0.001s\nOK\n")
+            return 0, log.read_text()
+
+        return runner
+
+    def _user_namespace_probe(self):
+        def probe():
+            return {
+                "root_writable": False,
+                "root_errno": errno.EROFS,
+                "tmp_writable": True,
+                "tmp_mode": "1777",
+                "session_env_exists": False,
+                "local_hidden": True,
+                "euid": 0,
+                "uid_map": "0 1000 1",
+                "exit_status": 0,
+            }
+
+        return probe
+
+    def _production(self, runner, helper=None, publication=None):
+        os.environ.pop("PLEBIAN_QUAL_FIXTURE", None)
+        return qualify(
+            "fixture",
+            self.root,
+            self.evidence,
+            self.sources,
+            runner=runner,
+            probe=self._user_namespace_probe(),
+            helper=helper,
+            publication_file=None if publication is None else self._publication_file(publication),
+        )
+
+    def _release_row(self):
+        payload = json.loads((self.evidence / "GATES.json").read_text())
+        release = next(row for row in payload["gates"] if row["id"] == "A3" and row["name"] == "release-gate")
+        return payload, release
+
+    def test_fresh_helper_evidence_opens_the_release_gate(self):
+        publication = self.sources["PLEBIAN_OS_REF"]
+        commit = self.repos["PLEBIAN_OS_REF"]
+
+        def helper(requested):
+            self.assertEqual(requested, commit)
+            self._write_helper_evidence(publication, requested)
+            return 0
+
+        status = self._production(self._ok_runner(), helper, publication)
+        payload, release = self._release_row()
+        self.assertEqual(status, 0, payload)
+        self.assertTrue(release["passed"], release)
+        self.assertTrue(release["root_namespace"])
+        self.assertTrue(payload["release_evidence"])
+        self.assertFalse(payload["fixture"])
+        isolation = json.loads((self.evidence / "a3" / "isolation.log").read_text())
+        self.assertIs(isolation["root_writable"], False)
+        self.assertIs(isolation["tmp_writable"], True)
+        self.assertEqual(str(isolation["tmp_mode"]), "1777")
+        self.assertIs(isolation["session_env_exists"], False)
+        self.assertNotEqual(isolation["euid"], 0)
+        probe = json.loads((self.evidence / "a3" / "probe.log").read_text())
+        self.assertEqual(probe["euid"], 0)
+        suite = next(row for row in payload["gates"] if row["id"] == "A3" and row["name"] == "suite")
+        self.assertTrue(suite["passed"])
+        self.assertNotEqual(suite["euid"], 0)
+        self.assertIn("Ran 1 test", (self.evidence / "a3" / "suite.log").read_text())
+        for name in ("closure", "syntax", "identity"):
+            row = next(item for item in payload["gates"] if item["id"] == "A3" and item["name"] == name)
+            self.assertTrue(row["passed"], name)
+
+    def test_missing_helper_does_not_call_sudo(self):
+        calls = []
+
+        def runner(command, cwd, log, env):
+            calls.append(list(command))
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("Ran 1 test in 0.001s\nOK\n")
+            return 0, log.read_text()
+
+        self.assertFalse(Path(rootns.INSTALLED).exists())
+        status = self._production(runner)
+        payload, release = self._release_row()
+        self.assertEqual(status, 1)
+        self.assertFalse(payload["release_evidence"])
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        self.assertIn("not installed", (self.evidence / "a3" / "release-gate.log").read_text())
+        self.assertFalse(any(command and command[0] == "sudo" for command in calls))
+
+    def test_stale_helper_evidence_stays_closed(self):
+        publication = self.sources["PLEBIAN_OS_REF"]
+        commit = self.repos["PLEBIAN_OS_REF"]
+        self._write_helper_evidence(publication, commit)
+
+        def helper(requested):
+            return 0
+
+        status = self._production(self._ok_runner(), helper, publication)
+        _payload, release = self._release_row()
+        self.assertEqual(status, 1)
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        self.assertIn("stale", (self.evidence / "a3" / "release-gate.log").read_text())
+        isolation = json.loads((self.evidence / "a3" / "isolation.log").read_text())
+        self.assertEqual(isolation["euid"], 0)
+
+    def test_helper_evidence_for_another_commit_is_rejected(self):
+        publication = self.sources["PLEBIAN_OS_REF"]
+        commit = self.repos["PLEBIAN_OS_REF"]
+        other = "0123456789abcdef0123456789abcdef01234567"
+
+        def helper(requested):
+            self._write_helper_evidence(publication, requested, record_commit=other)
+            return 0
+
+        status = self._production(self._ok_runner(), helper, publication)
+        _payload, release = self._release_row()
+        self.assertEqual(status, 1)
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        text = (self.evidence / "a3" / "release-gate.log").read_text()
+        self.assertIn(other, text)
+        self.assertIn(commit, text)
+
+    def test_nonzero_helper_exit_is_rejected(self):
+        publication = self.sources["PLEBIAN_OS_REF"]
+
+        def helper(requested):
+            self._write_helper_evidence(publication, requested)
+            return 3
+
+        status = self._production(self._ok_runner(), helper, publication)
+        _payload, release = self._release_row()
+        self.assertEqual(status, 1)
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        self.assertIn("helper exited 3", (self.evidence / "a3" / "release-gate.log").read_text())
+
+    def test_dirty_published_tree_closes_the_release_gate(self):
+        publication = self.sources["PLEBIAN_OS_REF"]
+        (publication / "dirty").write_text("x\n")
+
+        def helper(requested):
+            self._write_helper_evidence(publication, requested)
+            return 0
+
+        status = self._production(self._ok_runner(), helper, publication)
+        payload, release = self._release_row()
+        self.assertEqual(status, 1)
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        self.assertIn("not clean", (self.evidence / "a3" / "release-gate.log").read_text())
+        identity = next(row for row in payload["gates"] if row["id"] == "A3" and row["name"] == "identity")
+        self.assertFalse(identity["passed"])
+
+    def test_root_euid_in_helper_evidence_is_not_the_release_namespace(self):
+        publication = self.sources["PLEBIAN_OS_REF"]
+
+        def helper(requested):
+            self._write_helper_evidence(publication, requested, facts=self._release_facts(euid=0))
+            return 0
+
+        status = self._production(self._ok_runner(), helper, publication)
+        payload, release = self._release_row()
+        self.assertEqual(status, 1)
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        self.assertIn("isolation", (self.evidence / "a3" / "release-gate.log").read_text())
+        suite = next(row for row in payload["gates"] if row["id"] == "A3" and row["name"] == "suite")
+        self.assertFalse(suite["passed"])
+        self.assertEqual(suite["euid"], 0)
+
+    def test_release_stays_closed_when_workflow_evidence_fails(self):
+        publication = self.sources["PLEBIAN_OS_REF"]
+
+        def runner(command, cwd, log, env):
+            log.parent.mkdir(parents=True, exist_ok=True)
+            if command and command[0] == "bash":
+                log.write_text("workflow failed\n")
+                return 1, log.read_text()
+            log.write_text("Ran 1 test in 0.001s\nOK\n")
+            return 0, log.read_text()
+
+        def helper(requested):
+            self._write_helper_evidence(publication, requested)
+            return 0
+
+        status = self._production(runner, helper, publication)
+        payload, release = self._release_row()
+        self.assertEqual(status, 1)
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        self.assertIn("workflow evidence failed", (self.evidence / "a3" / "release-gate.log").read_text())
+        suite = next(row for row in payload["gates"] if row["id"] == "A3" and row["name"] == "suite")
+        self.assertTrue(suite["passed"])
+        for name in ("closure", "syntax"):
+            row = next(item for item in payload["gates"] if item["id"] == "A3" and item["name"] == name)
+            self.assertFalse(row["passed"], name)
 
     def test_systemd_argv_targets_one_unit(self):
         cwd = self.root / "service-cwd"

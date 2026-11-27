@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Qualify one candidate from the pin file. Evidence is not a release receipt
-unless GATES.json says release_evidence true, which this unprivileged run does
-not claim.
+unless GATES.json says release_evidence true. That requires the installed
+root helper's fresh evidence for this commit. An unprivileged run without
+the helper does not claim it.
 """
 
 from __future__ import annotations

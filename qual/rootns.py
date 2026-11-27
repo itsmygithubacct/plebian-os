@@ -10,6 +10,12 @@ checks that the tree is clean and HEAD is the requested commit before any
 suite runs. The suite itself runs as the unprivileged ``pleb`` user. A
 user-namespace probe can show the mount shape; it is not the release
 namespace, because that namespace keeps the host uid map.
+
+Evidence is written beside the publication clone. The read-only remount of
+``/`` would reject that write, and a tmpfs over ``/tmp``, ``/etc/pleb`` or
+``~/.local`` would discard it when the namespace exits. The namespace
+therefore bind-mounts the evidence directory onto itself first, and refuses
+a publication path those tmpfs mounts would hide.
 """
 
 from __future__ import annotations
@@ -64,21 +70,63 @@ def mount_lines(local_mount: str) -> list[str]:
     ]
 
 
+def evidence_gates(publication: Path) -> Path:
+    """Directory that holds one commit's helper evidence, beside the clone."""
+
+    path = Path(publication).parent / "qual" / "gates"
+    if path.is_relative_to(Path(publication)):
+        raise SystemExit("refusing: evidence would land inside the publication clone")
+    return path
+
+
+def hidden_mount(path: Path, local_mount: str) -> str | None:
+    """Return the namespace tmpfs that would hide ``path``, if one would.
+
+    ``/tmp``, ``/etc/pleb`` and the suite user's ``~/.local`` are covered by
+    fresh tmpfs mounts. A file written there is gone when the namespace
+    exits, so it cannot be the release evidence.
+    """
+
+    try:
+        resolved = Path(path).resolve()
+    except OSError:
+        resolved = Path(path)
+    for raw in ("/tmp", "/etc/pleb", local_mount):
+        root = Path(raw).resolve()
+        if resolved == root or root in resolved.parents:
+            return raw
+    return None
+
+
 def namespace_shell(script: Path, commit: str, local_mount: str, publication: Path) -> str:
     """Root builds this command. The publication path is the one root read.
 
     The caller's environment is not copied into the command. ``runuser`` then
     starts the suite as ``pleb``.
+
+    The evidence directory is created by that user and bind-mounted onto
+    itself before ``/`` is remounted read-only. The bind keeps its own
+    read-write mount flag, and the write lands on the host filesystem, so
+    the evidence is still there after the namespace exits. The publication
+    tree stays on the read-only root.
     """
 
     import shlex
 
+    evidence = evidence_gates(publication)
+    for label, path in (("publication", Path(publication)), ("evidence", evidence)):
+        hidden = hidden_mount(path, local_mount)
+        if hidden:
+            raise SystemExit(f"refusing: {label} {path} is under {hidden}, which the namespace hides")
     mounts = "\n".join(mount_lines(local_mount))
     pub = shlex.quote(str(publication))
     script_q = shlex.quote(str(script))
     commit_q = shlex.quote(commit)
+    evidence_q = shlex.quote(str(evidence))
     return (
         "set -euo pipefail\n"
+        f"/usr/sbin/runuser -u pleb -- /bin/mkdir -p {evidence_q}\n"
+        f"mount --bind {evidence_q} {evidence_q}\n"
         f"{mounts}\n"
         "exec /usr/sbin/runuser -u pleb -- /usr/bin/env "
         f"{INSIDE}=1 PLEBIAN_QUAL_PUBLICATION={pub} "
@@ -248,9 +296,7 @@ def installed_invocation_uses_env(euid: int) -> bool:
 def evidence_dir(publication: Path, commit: str) -> Path:
     """Pleb-owned gate directory beside the publication clone, not inside it."""
 
-    path = publication.parent / "qual" / "gates" / commit
-    if path.is_relative_to(publication):
-        raise SystemExit("refusing: evidence would land inside the publication clone")
+    path = evidence_gates(publication) / commit
     path.mkdir(parents=True, mode=0o700, exist_ok=True)
     return path
 

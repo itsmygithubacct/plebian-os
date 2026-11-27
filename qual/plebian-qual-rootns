@@ -5,7 +5,12 @@ The installed command is /usr/local/libexec/plebian-qual-rootns and it takes
 exactly one 40-hex commit. Root reads the publication path from
 /etc/plebian-qual/publication and builds the mount namespace. It does not run
 git. The suite user checks a clean tree and an exact HEAD, then runs the
-suite. This track does not install the helper or its sudoers line.
+suite. Evidence is written beside the publication clone. The namespace
+bind-mounts that directory before remounting ``/`` read-only, so the write
+is still on the host filesystem after the namespace exits. A publication
+path under ``/tmp``, ``/etc/pleb`` or ``~/.local`` is refused because those
+tmpfs mounts would hide it. This track does not install the helper or its
+sudoers line.
 
 Owner layout, when that install happens:
   /usr/local/libexec/plebian-qual-rootns
