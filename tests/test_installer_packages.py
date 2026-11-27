@@ -35,8 +35,10 @@ PROJECT_POOL = "https://itsmygithubacct.github.io/plebian-apt/pool/main/"
 FETCH = ROOT / "build" / "fetch-disc-closure.sh"
 REMOVE = (
     "rm -f /target/etc/apt/sources.list.d/plebian-os-installer.list "
+    "/target/etc/apt/sources.list.d/plebian-os-installer-online.list "
     "/target/etc/apt/keyrings/plebian-os-installer.gpg"
 )
+PARTS_REMOVE = "rm -rf /target/etc/apt/sources.list.d/plebian-os-installer-online.parts"
 ENABLE = "in-target systemctl enable plebian-os-firstboot.service"
 
 
@@ -77,7 +79,9 @@ class InstallerPackageTests(unittest.TestCase):
             late,
         )
         self.assertIsNotNone(match)
-        installed = match.group(1).split()
+        body = match.group(1).strip()
+        self.assertTrue(body.endswith("|| exit 1"), body)
+        installed = body[: -len("|| exit 1")].split()
         declared = control_packages()
         image_package = "plebian-os-image-files"
         self.assertEqual(installed, [*declared, image_package])
@@ -125,10 +129,13 @@ class InstallerPackageTests(unittest.TestCase):
             preseed,
         )
         self.assertIn(REMOVE, preseed)
+        self.assertIn(PARTS_REMOVE, preseed)
         install_at = preseed.index(INSTALL)
+        parts_at = preseed.index(PARTS_REMOVE)
         remove_at = preseed.index(REMOVE)
         enable_at = preseed.index(ENABLE)
-        self.assertLess(install_at, remove_at)
+        self.assertLess(install_at, parts_at)
+        self.assertLess(parts_at, remove_at)
         self.assertLess(remove_at, enable_at)
         self.assertLess(preseed.index("umount /target/mnt/cdrom"), enable_at)
         after = preseed[remove_at + len(REMOVE):]

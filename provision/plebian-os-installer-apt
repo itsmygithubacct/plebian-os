@@ -1,0 +1,265 @@
+#!/bin/sh
+# plebian-os-installer-apt — online apt sources for the installer late command.
+#
+# prepare  Write the network-install source list: the signed disc repository
+#          plus active network entries already configured on the target.
+#          Pkgsel accepts an enabled http, https, or ftp archive, including an
+#          operator mirror such as ftp://. This script keeps those entries. A
+#          one-line file is read per deb entry. A deb822 file is read per
+#          stanza. One cdrom entry does not drop a sibling network line, and a
+#          network entry does not copy a cdrom, file, or production entry from
+#          the same file. signed-by and snapshot options are copied as written.
+#          A disabled entry, including Enabled: no with optional spaces around
+#          the colon, is not kept and does not count as updates or security.
+#          When the kept entries do not include updates, security, or an
+#          operator mirror, add trixie, trixie-updates, and trixie-security.
+#          A configured operator mirror is used as written, so an offline LAN
+#          mirror does not gain public Debian hosts. Do not add the production
+#          project suite. The offline late_command path does not call this
+#          script; it keeps the pinned disc list and sourceparts=/var/empty.
+#
+# TARGET, DISC_APT_URI, DEBIAN_MIRROR_URI, and DEBIAN_SECURITY_URI are test
+# seams. The installer leaves them unset.
+set -eu
+
+target="${TARGET:-/target}"
+disc_uri="${DISC_APT_URI:-file:/mnt/cdrom/plebian-os/apt}"
+mirror_uri="${DEBIAN_MIRROR_URI:-http://deb.debian.org/debian}"
+security_uri="${DEBIAN_SECURITY_URI:-http://security.debian.org/debian-security}"
+mode="${1:-prepare}"
+production=itsmygithubacct.github.io/plebian-apt
+
+[ "$mode" = prepare ]
+
+disc_line="deb [signed-by=/etc/apt/keyrings/plebian-os-installer.gpg] ${disc_uri} trixie main"
+list="$target/etc/apt/sources.list.d/plebian-os-installer-online.list"
+parts="$target/etc/apt/sources.list.d/plebian-os-installer-online.parts"
+sources="$target/etc/apt/sources.list.d"
+key=/usr/share/keyrings/debian-archive-keyring.gpg
+
+mkdir -p "$sources"
+rm -rf "$parts"
+mkdir -p "$parts"
+: > "$list"
+printf '%s\n' "$disc_line" >> "$list"
+
+# First URI token of an active one-line entry. Empty when the line is a
+# comment, a blank line, or not a deb/deb-src entry.
+oneline_uri() {
+    value=$1
+    while :; do
+        case "$value" in
+            [[:space:]]*) value=${value#?} ;;
+            *) break ;;
+        esac
+    done
+    case "$value" in
+        deb\ *) value=${value#deb } ;;
+        deb-src\ *) value=${value#deb-src } ;;
+        *) return 0 ;;
+    esac
+    case "$value" in
+        \[*)
+            value=${value#\[}
+            value=${value#*\]}
+            ;;
+    esac
+    while :; do
+        case "$value" in
+            [[:space:]]*) value=${value#?} ;;
+            *) break ;;
+        esac
+    done
+    printf '%s\n' "${value%%[[:space:]]*}"
+}
+
+# True when pkgsel would treat the URI as a network archive: http, https, or
+# ftp, and not the production project suite. The host may be a Debian mirror
+# or an operator mirror.
+network_uri() {
+    uri=$1
+    [ -n "$uri" ] || return 1
+    case "$uri" in
+        *"$production"*) return 1 ;;
+        [Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*|[Ff][Tt][Pp]://*) return 0 ;;
+    esac
+    return 1
+}
+
+# True when the URI host is deb.debian.org, security.debian.org,
+# snapshot.debian.org, or a subdomain of one of those.
+debian_archive_host() {
+    uri=$1
+    rest=${uri#*://}
+    case "$rest" in
+        *@*) rest=${rest#*@} ;;
+    esac
+    host=${rest%%/*}
+    host=${host%%:*}
+    host=${host%%\?*}
+    host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+    case "$host" in
+        deb.debian.org|*.deb.debian.org) return 0 ;;
+        security.debian.org|*.security.debian.org) return 0 ;;
+        snapshot.debian.org|*.snapshot.debian.org) return 0 ;;
+    esac
+    return 1
+}
+
+# Exit 0 when the stanza is an enabled Debian archive. Exit 2 when it is an
+# enabled operator mirror. Exit 1 when it is disabled or not a network archive.
+# Continuation lines stay with the field they follow. Spaces around the field
+# colon are optional, so Enabled:no and Enabled : no are disabled too.
+stanza_network() {
+    printf '%s\n' "$1" | awk -v production="$production" '
+        function trim(s) {
+            sub(/\r$/, "", s)
+            sub(/^[[:space:]]+/, "", s)
+            sub(/[[:space:]]+$/, "", s)
+            return s
+        }
+        function network_uri(uri,    rest, host) {
+            if (index(uri, production)) return 0
+            if (uri !~ /^(https?|ftp):\/\//) return 0
+            rest = uri
+            sub(/^[^:]+:\/\//, "", rest)
+            sub(/^[^@]+@/, "", rest)
+            sub(/[\/:?].*/, "", rest)
+            host = rest
+            if (host ~ /(^|\.)deb\.debian\.org$/) return 1
+            if (host ~ /(^|\.)security\.debian\.org$/) return 1
+            if (host ~ /(^|\.)snapshot\.debian\.org$/) return 1
+            operator = 1
+            return 1
+        }
+        function handle(name, value) {
+            value = tolower(trim(value))
+            if (value == "") return
+            if (name == "uris") {
+                saw = 1
+                if (!network_uri(value)) bad = 1
+            }
+            if (name == "enabled" && value == "no") enabled = 0
+        }
+        BEGIN { enabled = 1; saw = 0; bad = 0; operator = 0; field = "" }
+        /^[[:space:]]*#/ { next }
+        /^[[:space:]]/ {
+            for (i = 1; i <= NF; i++) handle(field, $i)
+            next
+        }
+        {
+            colon = index($0, ":")
+            if (colon == 0) next
+            field = tolower(trim(substr($0, 1, colon - 1)))
+            rest = trim(substr($0, colon + 1))
+            if (rest == "") next
+            count = split(rest, values, /[[:space:]]+/)
+            for (i = 1; i <= count; i++) handle(field, values[i])
+        }
+        END {
+            if (enabled && saw && !bad) {
+                if (operator) exit 2
+                exit 0
+            }
+            exit 1
+        }
+    '
+}
+
+copy_oneline() {
+    while IFS= read -r line || [ -n "$line" ]; do
+        uri=$(oneline_uri "$line") || return 1
+        [ -n "$uri" ] || continue
+        if network_uri "$uri"; then
+            printf '%s\n' "$line" >> "$list"
+            if ! debian_archive_host "$uri"; then
+                operator_mirror=1
+            fi
+        fi
+    done < "$1"
+}
+
+commit_stanza() {
+    [ -n "$stanza" ] || return 0
+    rc=0
+    stanza_network "$stanza" || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+        if [ "$wrote" -eq 1 ]; then
+            printf '\n' >> "$dest"
+        fi
+        printf '%s\n' "$stanza" >> "$dest"
+        wrote=1
+        if [ "$rc" -eq 2 ]; then
+            operator_mirror=1
+        fi
+    fi
+}
+
+copy_stanzas() {
+    src=$1
+    dest=$parts/${src##*/}
+    wrote=0
+    stanza=
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ -z "$line" ]; then
+            commit_stanza
+            stanza=
+            continue
+        fi
+        if [ -n "$stanza" ]; then
+            stanza=$(printf '%s\n%s' "$stanza" "$line")
+        else
+            stanza=$line
+        fi
+    done < "$src"
+    commit_stanza
+    if [ "$wrote" -eq 0 ]; then
+        rm -f "$dest"
+    else
+        chmod 0644 "$dest"
+    fi
+}
+
+operator_mirror=0
+for f in "$target/etc/apt/sources.list" "$sources"/*; do
+    [ -f "$f" ] || continue
+    case "$f" in
+        "$list"|*/plebian-os-installer.list|*/plebian-os-installer-online.list) continue ;;
+    esac
+    name=${f##*/}
+    case "$name" in
+        *.sources) copy_stanzas "$f" ;;
+        *) copy_oneline "$f" ;;
+    esac
+done
+
+has_updates() {
+    pattern='trixie-updates|trixie-security|debian-security|snapshot\.debian\.org'
+    if grep -E -q "$pattern" "$list"; then
+        return 0
+    fi
+    if grep -R -E -q "$pattern" "$parts"; then
+        return 0
+    fi
+    return 1
+}
+
+# An operator mirror is the archive for this install. Do not add public
+# Debian hosts beside it: apt-get update with Error-Mode=any would require
+# public egress. Debian hosts that lack updates or security still get the
+# three supported suites.
+if ! has_updates && [ "$operator_mirror" -eq 0 ]; then
+    printf '%s\n' \
+        "deb [signed-by=${key}] ${mirror_uri} trixie main contrib non-free non-free-firmware" \
+        "deb [signed-by=${key}] ${mirror_uri} trixie-updates main contrib non-free non-free-firmware" \
+        "deb [signed-by=${key}] ${security_uri} trixie-security main contrib non-free non-free-firmware" \
+        >> "$list"
+fi
+
+if grep -F -q -- "$production" "$list"; then
+    exit 1
+fi
+if grep -R -F -q -- "$production" "$parts"; then
+    exit 1
+fi
+chmod 0644 "$list"

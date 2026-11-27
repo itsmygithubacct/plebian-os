@@ -2474,6 +2474,7 @@ cp "$HERE/provision/plebian-os-record-installed-user" "$EXTRACT/plebian-os/"
 cp "$HERE/provision/plebian-os-apt-snapshot-generator" "$EXTRACT/plebian-os/"
 cp "$HERE/provision/plebian-os-installer-sources-digest" "$EXTRACT/plebian-os/"
 cp "$HERE/provision/plebian-os-offline-install" "$EXTRACT/plebian-os/"
+cp "$HERE/provision/plebian-os-installer-apt" "$EXTRACT/plebian-os/"
 if [ -n "${PLEBIAN_OS_APT_SNAPSHOT:-}" ]; then
     install -m 0644 "$INSTALLER_APT_SNAPSHOT" "$EXTRACT/plebian-os/apt-snapshot"
 fi
