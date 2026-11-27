@@ -39,8 +39,34 @@ query_cmd() {
     fi
 }
 
-version=$(query_cmd -W -f='${Version}' plebian-os-image-files)
-arch=$(query_cmd -W -f='${Architecture}' plebian-os-image-files)
+# The installed name is the base name, or that name plus '+' and the
+# identity-profile sha256. A disc carries one of those packages.
+# dpkg-query also lists the Provides name, with an empty version. Keep the
+# installed package, which has a version.
+found=$(query_cmd -W -f='${Package} ${Version} ${Architecture}\n' 'plebian-os-image-files*' | while IFS= read -r line; do
+    set -- $line
+    [ -n "${2:-}" ] || continue
+    printf '%s\n' "$line"
+done) || {
+    echo "retain-image-package: image package is not installed" >&2
+    exit 1
+}
+count=$(printf '%s\n' "$found" | grep -c .)
+if [ "$count" -ne 1 ]; then
+    echo "retain-image-package: expected one image package" >&2
+    exit 1
+fi
+package=${found%% *}
+rest=${found#* }
+version=${rest%% *}
+arch=${rest#* }
+case "$package" in
+    plebian-os-image-files|plebian-os-image-files+*) ;;
+    *) echo "retain-image-package: refusing package" >&2; exit 1 ;;
+esac
+case "$package" in
+    *[!a-z0-9+.-]*) echo "retain-image-package: refusing package" >&2; exit 1 ;;
+esac
 case "$version" in
     [0-9]*) ;;
     *) echo "retain-image-package: refusing version" >&2; exit 1 ;;
@@ -56,8 +82,9 @@ case "$arch" in
     *[!a-z0-9]*) echo "retain-image-package: refusing architecture" >&2; exit 1 ;;
 esac
 
-name="plebian-os-image-files_${version}_${arch}.deb"
-src="$disc/pool/main/p/plebian-os-image-files/$name"
+letter=$(printf '%.1s' "$package")
+name="${package}_${version}_${arch}.deb"
+src="$disc/pool/main/${letter}/${package}/$name"
 if [ -L "$src" ] || [ ! -f "$src" ]; then
     echo "retain-image-package: disc package is missing: $name" >&2
     exit 1
@@ -97,11 +124,16 @@ description = field("Description")
 lines = description.split("\n")
 body = ["Description: " + lines[0]]
 body.extend(lines[1:])
-text = "\n".join([
+rows = [
     "Package: " + field("Package"),
     "Version: " + field("Version"),
     "Architecture: " + field("Architecture"),
     "Maintainer: " + field("Maintainer"),
+]
+provides = field("Provides")
+if provides:
+    rows.append("Provides: " + provides)
+rows.extend([
     "Filename: " + filename,
     "Size: " + str(len(data)),
     "MD5sum: " + hashlib.md5(data).hexdigest(),
@@ -111,6 +143,7 @@ text = "\n".join([
     *body,
     "",
 ])
+text = "\n".join(rows)
 packages.write_text(text)
 PY
 chmod 0644 -- "$state/Packages"
