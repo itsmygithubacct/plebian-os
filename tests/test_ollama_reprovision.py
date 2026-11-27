@@ -778,7 +778,11 @@ def updater_provision_reconcile_harness(source: str, marker: Path) -> str:
         "fi\n"
     )
     handler_start = source.index(handler)
-    installer_call = source.index("\ninstall_ollama_runtime_from_carrier\n\n# The first-run wizard")
+    # The first-boot call sits immediately before on-demand EnCodec setup.
+    installer_call = source.index(
+        "\ninstall_ollama_runtime_from_carrier\n\n"
+        "# Model Setup invokes this helper after the user chooses an EnCodec model."
+    )
     if handler_start >= installer_call:
         raise AssertionError("apt reconciliation moved after Ollama installation")
     return "\n".join((
