@@ -146,7 +146,7 @@ copy_tree() {
     local src="$1" name="$2" dest_root path rel target added=0
     require_dir "$src"
     case "$name" in
-        ""|/*|..|../*|*/..|*/../*|*"/../"*) die "refusing payload name: $name" ;;
+        ""|/*|..|../*|*/..|*/../*) die "refusing payload name: $name" ;;
     esac
     dest_root="$pkg/var/lib/plebian-os/payloads/$name"
     mkdir -p "$dest_root"
@@ -242,7 +242,7 @@ copy_owned_tree() {
         if [ -L "$path" ]; then
             link="$(readlink -- "$path")"
             case "$link" in
-                ""|..|../*|*/..|*/../*|*"/../"*) die "refusing symlink target: $rel -> $link" ;;
+                ""|..|../*|*/..|*/../*) die "refusing symlink target: $rel -> $link" ;;
             esac
             case "$link" in
                 /*)
@@ -354,7 +354,7 @@ done
 
 [ "$file_count" -ge 1 ] || die "package would contain no files"
 
-retain_src="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/retain-image-package"
+retain_src="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/retain-image-package"
 [ -f "$retain_src" ] && [ ! -L "$retain_src" ] || die "retain-image-package is missing"
 claim /usr/libexec/plebian-os/retain-image-package
 install -D -m 0755 -- "$retain_src" "$pkg/usr/libexec/plebian-os/retain-image-package"
