@@ -11,7 +11,7 @@ Vcs-Browser: https://github.com/itsmygithubacct/plebian-os
 
 Package: plebian-os-release
 Architecture: all
-Depends: ${misc:Depends}
+Depends: plebian-archive-keyring, ${misc:Depends}
 Description: Plebian-OS release identity
  The installed Plebian-OS version and the release manifest that pins the
  runtime components of that release.

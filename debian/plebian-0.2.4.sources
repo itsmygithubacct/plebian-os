@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://itsmygithubacct.github.io/plebian-apt
+Suites: 0.2.4
+Components: main
+Signed-By: /usr/share/keyrings/plebian-archive-keyring.gpg

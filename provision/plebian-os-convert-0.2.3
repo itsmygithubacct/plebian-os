@@ -17,7 +17,7 @@ ARCHIVE = "https://itsmygithubacct.github.io/plebian-apt"
 KEY = Path("usr/share/keyrings/plebian-archive-keyring.gpg")
 KEY_SHA256 = "d03801e1d0eb12c4b810e124481b8b1be40e9920a2abebab738b04826d668bd1"
 SOURCE = Path("etc/apt/sources.list.d/plebian.sources")
-SOURCE_BYTES = f"Types: deb\nURIs: {ARCHIVE}\nSuites: trixie\nComponents: main\nSigned-By: /{KEY}\n".encode()
+SOURCE_BYTES = f"Types: deb\nURIs: {ARCHIVE}\nSuites: 0.2.4\nComponents: main\nSigned-By: /{KEY}\n".encode()
 VERSION = Path("usr/local/share/plebian-os/VERSION")
 
 # From the 0.2.3 updater's ROOT_DEPLOY and the installer's late_command.

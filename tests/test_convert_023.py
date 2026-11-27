@@ -53,7 +53,10 @@ class Convert023Tests(unittest.TestCase):
             self.assertEqual((self.root / converter.KEY).read_bytes(), KEY)
             source = (self.root / SOURCE).read_text().splitlines()
             self.assertIn("URIs: https://itsmygithubacct.github.io/plebian-apt", source)
-            self.assertIn("Suites: trixie", source)
+            release = (SCRIPT.parents[1] / "VERSION").read_text().strip()
+            packaged_source = SCRIPT.parents[1] / "debian" / f"plebian-{release}.sources"
+            self.assertEqual(source, packaged_source.read_text().splitlines())
+            self.assertIn(f"Suites: {release}", source)
             self.assertIn("Components: main", source)
             self.assertIn("Signed-By: /usr/share/keyrings/plebian-archive-keyring.gpg", source)
             if self.fail in argv:

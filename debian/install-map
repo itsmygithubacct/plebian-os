@@ -4,6 +4,7 @@
 # @VERSION@ is the content of the top-level VERSION file.
 
 plebian-os-release   0644 VERSION                                             /usr/share/plebian-os/VERSION
+plebian-os-release   0644 debian/plebian-@VERSION@.sources                    /etc/apt/sources.list.d/plebian.sources
 plebian-os-release   0644 releases/@VERSION@.env                              /usr/share/plebian-os/ollama-release.env
 
 plebian-os-tools     0755 provision/plebian-os-convert-0.2.3                  /usr/sbin/plebian-os-convert-0.2.3

@@ -94,14 +94,14 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual([row for row in rows if row[3] == converter], [
             ("plebian-os-tools", "0755", "provision/plebian-os-convert-0.2.3", converter),
         ])
-        extra = {QT_PIN, TASKSEL_DESC, converter, *DROPINS}
+        extra = {"/etc/apt/sources.list.d/plebian.sources", QT_PIN, TASKSEL_DESC, converter, *DROPINS}
         core = [row for row in rows
                 if row[0] != KEYRING and row[3] not in extra]
         packaged = {(destination, mode) for _, mode, _, destination in core}
         self.assertEqual(packaged, updater_deploy_set())
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 31)
-        self.assertEqual(len(rows), 42)
+        self.assertEqual(len(rows), 43)
 
     def test_desktop_base_records_the_qualified_qt_pin(self):
         rows = [row for row in install_map() if row[3] == QT_PIN]
