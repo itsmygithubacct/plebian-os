@@ -2466,7 +2466,9 @@ for native_module in native_package.py native_state.py native_process.py native_
     install -m 0644 "$HERE/provision/$native_module" "$EXTRACT/plebian-os/$native_module"
 done
 cp "$HERE/provision/plebian-os-update.sh"        "$EXTRACT/plebian-os/"
-cp "$HERE/provision/plebian-os-select-closure.sh" "$EXTRACT/plebian-os/"
+# The installer image does not carry the closure selector. The tools package
+# does not install it either. Checkout provisioning installs it from the
+# source tree when pleb and kilix are not both installed from apt.
 cp "$HERE/provision/plebian-os-nvidia-driver" "$EXTRACT/plebian-os/"
 cp "$HERE/provision/plebian-os-record-installed-user" "$EXTRACT/plebian-os/"
 cp "$HERE/provision/plebian-os-apt-snapshot-generator" "$EXTRACT/plebian-os/"

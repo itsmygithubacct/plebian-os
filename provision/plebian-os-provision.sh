@@ -8486,6 +8486,34 @@ install_ollama_runtime_from_carrier() {
     log "Ollama runtime installed offline; carrier retained at $archive; receipt: $receipt"
 }
 
+# A packaged machine updates with apt and has no closure selector. A checkout
+# install still puts the selector on PATH from the source tree beside this
+# script, which is how a development machine moves between releases.
+install_closure_selector() {
+    if package_is_installed pleb && package_is_installed kilix; then
+        log "packaged install does not install the closure selector"
+        return 0
+    fi
+    local SELECTOR_SRC="" cand
+    for cand in \
+        "$SELF_DIR/plebian-os-select-closure.sh" \
+        "$SELF_DIR/plebian-os-select-closure"; do
+        [ -r "$cand" ] && SELECTOR_SRC="$cand" && break
+    done
+    if [ -n "$SELECTOR_SRC" ]; then
+        log "installing closure selector -> $PLEBIAN_OS_BINDIR/plebian-os-select-closure"
+        if [ "$DRY_RUN" = 1 ]; then
+            echo "    + install -m 0755 $SELECTOR_SRC $PLEBIAN_OS_BINDIR/plebian-os-select-closure"
+        else
+            install -m 0755 "$SELECTOR_SRC" "$PLEBIAN_OS_BINDIR/plebian-os-select-closure"
+        fi
+    elif [ -x "$PLEBIAN_OS_BINDIR/plebian-os-select-closure" ]; then
+        log "closure selector already present at $PLEBIAN_OS_BINDIR/plebian-os-select-closure"
+    else
+        warn "closure selector not found; continuing without plebian-os-select-closure"
+    fi
+}
+
 # Tests source the path-agnostic transaction/version helpers without running the
 # root provisioning workflow. Normal execution never sets this internal flag.
 if [ "${PLEBIAN_OS_PROVISION_LIB_ONLY:-0}" = 1 ]; then
@@ -8969,27 +8997,9 @@ else
     warn "update helper not found; continuing without plebian-os-update"
 fi
 
-# Starting with 0.1.9 the target-release closure selector is part of the
-# installed OS layer too. This makes every later adjacent release hop available
-# from PATH while retaining the target tag as the authority for its manifest.
-SELECTOR_SRC=""
-for cand in \
-    "$SELF_DIR/plebian-os-select-closure.sh" \
-    "$SELF_DIR/plebian-os-select-closure"; do
-    [ -r "$cand" ] && SELECTOR_SRC="$cand" && break
-done
-if [ -n "$SELECTOR_SRC" ]; then
-    log "installing closure selector -> $PLEBIAN_OS_BINDIR/plebian-os-select-closure"
-    if [ "$DRY_RUN" = 1 ]; then
-        echo "    + install -m 0755 $SELECTOR_SRC $PLEBIAN_OS_BINDIR/plebian-os-select-closure"
-    else
-        install -m 0755 "$SELECTOR_SRC" $PLEBIAN_OS_BINDIR/plebian-os-select-closure
-    fi
-elif [ -x $PLEBIAN_OS_BINDIR/plebian-os-select-closure ]; then
-    log "closure selector already present at $PLEBIAN_OS_BINDIR/plebian-os-select-closure"
-else
-    warn "closure selector not found; continuing without plebian-os-select-closure"
-fi
+# Checkout installs the selector from the source tree. Both packages installed
+# means apt owns the stack, so this call leaves the selector absent.
+install_closure_selector
 
 # Optional NVIDIA driver helper. Installed onto PATH so it is discoverable, and
 # never run: the image ships nouveau, which drives a display on any supported

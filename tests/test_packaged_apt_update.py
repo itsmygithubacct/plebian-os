@@ -47,6 +47,9 @@ def install_stubs(directory):
         path = directory / command
         path.write_text(STUB)
         path.chmod(0o755)
+    selector = directory / "plebian-os-select-closure"
+    selector.write_text('#!/bin/sh\necho "selector $*" >> "$CALLS"\nexit 0\n')
+    selector.chmod(0o755)
 
 
 class PackagedAptUpdateTests(unittest.TestCase):
@@ -168,6 +171,41 @@ class PackagedAptUpdateTests(unittest.TestCase):
         dispatch = source.index('packaged_os_update "$@"')
         self.assertLess(dispatch, source.index('require_unprivileged_updater "$EUID"'))
         self.assertLess(dispatch, source.index("\nupdate_pleb_checkout\n"))
+
+    def test_packaged_update_does_not_hop_or_roll_back(self):
+        hop = self.data / "pleb/state/release-hop/active"
+        forbidden = ("frozen suite", "rolled back", "roll back", "release-hop", "select-closure")
+        cases = (
+            ((), 0),
+            (("--help",), 0),
+            (("--rollback",), 2),
+            (("--latest",), 2),
+            (("--to", "0.2.4"), 2),
+            (("--recover-interrupted",), 1),
+        )
+        for args, status in cases:
+            with self.subTest(args=args):
+                self.calls.unlink(missing_ok=True)
+                result = self.update(*args)
+                self.assertEqual(result.returncode, status, result.stderr)
+                text = result.stdout + result.stderr
+                for needle in forbidden:
+                    self.assertNotIn(needle, text)
+                calls = self.recorded_calls()
+                self.assertNotIn("selector ", "\n".join(calls))
+                if args == ():
+                    self.assertTrue(any(call.startswith("apt-get ") or " apt-get " in call for call in calls))
+                else:
+                    self.assertEqual(calls, [])
+                self.assertFalse(hop.exists())
+                self.assertFalse((self.home / ".local/gpu_terminal/pleb/state/release-hop").exists())
+        source = UPDATER.read_text()
+        packaged = source.split("packaged_os_update() {", 1)[1].split(
+            "\nrequire_unprivileged_updater()", 1)[0]
+        self.assertNotIn("plebian-os-select-closure", packaged)
+        self.assertNotIn("release-hop", packaged)
+        self.assertIn("select_latest_release_if_needed", source)
+        self.assertIn("plebian-os-select-closure --rollback", source)
 
 
 if __name__ == "__main__":

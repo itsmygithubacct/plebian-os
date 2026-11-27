@@ -2572,15 +2572,18 @@ class ClosureSelectionContractTests(unittest.TestCase):
         self.assertIn("plebian-os-select-closure", text)
         self.assertIn("provision/plebian-os-select-closure.sh", text)
 
-    def test_selector_is_installed_by_every_os_delivery_path(self):
+    def test_selector_stays_on_the_checkout_path_and_off_the_package_and_iso(self):
         update = UPDATE.read_text()
         provision = (ROOT / "provision" / "plebian-os-provision.sh").read_text()
         remaster = (ROOT / "build" / "remaster-iso.sh").read_text()
         preseed = (ROOT / "preseed" / "preseed.cfg").read_text()
         self.assertIn("$PLEBIAN_OS_BINDIR/plebian-os-select-closure", update)
+        self.assertIn("install_closure_selector", provision)
+        self.assertIn("packaged install does not install the closure selector", provision)
         self.assertIn("$PLEBIAN_OS_BINDIR/plebian-os-select-closure", provision)
-        self.assertIn("plebian-os-select-closure.sh", remaster)
-        # The installer no longer copies this file. plebian-os-tools owns it.
+        self.assertNotIn("plebian-os-select-closure.sh", remaster)
+        self.assertNotIn(
+            'cp "$HERE/provision/plebian-os-select-closure.sh"', remaster)
         self.assertNotIn(
             "cp /cdrom/plebian-os/plebian-os-select-closure.sh", preseed)
         installed = preseed.split(
@@ -2592,7 +2595,7 @@ class ClosureSelectionContractTests(unittest.TestCase):
             for line in (ROOT / "debian" / "install-map").read_text().splitlines()
             if line and not line.startswith("#")
         ]
-        self.assertIn(
+        self.assertNotIn(
             ["plebian-os-tools", "0755",
              "provision/plebian-os-select-closure.sh",
              "/usr/bin/plebian-os-select-closure"],
