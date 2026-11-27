@@ -10,6 +10,7 @@ from pathlib import Path
 from qual.gitutil import rev_parse
 from qual.pins import (
     BEGIN,
+    SHA,
     Decision,
     PinSpec,
     attach_submodule,
@@ -123,15 +124,21 @@ def generate(
     scratch: Path,
     overrides: dict[str, str] | None = None,
 ) -> tuple[int, dict]:
-    overrides = overrides or {}
+    overrides = dict(overrides or {})
     specs = load_catalog(catalog_path)
+    base = base_path.read_text()
+    base_values = parse_env(base)
+    for spec in specs:
+        if spec.from_base:
+            chosen = overrides.setdefault(spec.key, base_values.get(spec.key, ""))
+            if not SHA.fullmatch(chosen):
+                raise SystemExit(f"refusing: expected an exact commit for {spec.key} in the base manifest")
     decisions = [
         classify_tree(spec, locals_by_url.get(spec.url), scratch, overrides) for spec in specs
     ]
-    base = base_path.read_text()
     checked_keys = {item.key for item in decisions}
     omitted_refs = {
-        key: value for key, value in parse_env(base).items()
+        key: value for key, value in base_values.items()
         if key.endswith("_REF") and key not in checked_keys
     }
     accepted = all(item.accepted for item in decisions)

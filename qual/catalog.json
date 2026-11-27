@@ -4,6 +4,21 @@
   "release_refs": ["refs/heads/main", "refs/heads/master"],
   "pins": [
     {
+      "key": "NEURONTE_REF",
+      "url": "https://github.com/itsmygithubacct/neuronte-v2.git",
+      "from_base": true
+    },
+    {
+      "key": "PLEBIAN_OS_MPV_SOURCE_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-mpv.git",
+      "from_base": true
+    },
+    {
+      "key": "PLEBIAN_OS_MPV_LAUNCHER_REF",
+      "url": "https://github.com/itsmygithubacct/kilix.git",
+      "from_base": true
+    },
+    {
       "key": "PLEBIAN_OS_REF",
       "url": "https://github.com/itsmygithubacct/plebian-os.git",
       "fallback": "none"

@@ -116,6 +116,23 @@ class GenerateTests(unittest.TestCase):
         path.write_text(json.dumps({"pins": rows}))
         return path
 
+    def test_base_pin_is_checked_even_when_an_allowed_branch_has_a_newer_tip(self):
+        repo = self.root / "component"
+        pinned = init_repo(repo)
+        commit_file(repo, "later.txt", "later\n", "later")
+        bare = self.root / "component.git"
+        bare_clone(repo, bare)
+        self.base.write_text(f"COMPONENT_REF={pinned}\n")
+        catalog = self.catalog([{"key": "COMPONENT_REF", "url": file_url(bare),
+                                 "from_base": True}])
+        status, report = generate("rc1", catalog, self.base, self.out, {}, self.scratch)
+        self.assertEqual(status, 0, report)
+        self.assertIn(f"COMPONENT_REF={pinned}\n", self.out.read_text())
+        self.assertEqual(report["omitted_base_refs"], {})
+        self.base.write_text("COMPONENT_REF=main\n")
+        with self.assertRaisesRegex(SystemExit, "exact commit"):
+            generate("rc1", catalog, self.base, self.out, {}, self.scratch)
+
     def test_release_tip_is_written_and_unchecked_refs_are_dropped(self):
         repo = self.root / "widget"
         tip = init_repo(repo)

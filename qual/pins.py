@@ -32,6 +32,7 @@ class PinSpec:
     submodules: bool = False
     commit: str | None = None
     integration_branch: str | None = None
+    from_base: bool = False
 
 
 @dataclass
@@ -69,6 +70,7 @@ def load_catalog(path: Path) -> list[PinSpec]:
                 contains=row.get("contains"),
                 submodules=bool(row.get("submodules")),
                 commit=row.get("commit"),
+                from_base=row.get("from_base", False),
                 integration_branch=row.get("integration_branch", phase),
             )
         )
