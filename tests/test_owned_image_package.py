@@ -36,6 +36,13 @@ def run(args, **kwargs):
     )
 
 
+PYTHON_STATUS = (
+    "Package: python3\nStatus: install ok installed\nArchitecture: all\n"
+    "Version: 3.13\nMaintainer: Fixture <fixture@example.invalid>\n"
+    "Description: Installed interpreter in the target fixture\n\n"
+)
+
+
 class OwnedImagePackage(unittest.TestCase):
     def test_builder_is_executable(self):
         self.assertTrue(BUILDER.is_file())
@@ -119,6 +126,7 @@ class OwnedImagePackage(unittest.TestCase):
                 check=True, capture_output=True, text=True,
             ).stdout
             self.assertIn("Package: plebian-os-image-files\n", control)
+            self.assertIn("Depends: python3\n", control)
             self.assertRegex(
                 control,
                 r"(?m)^Version: 0\.2\.4~test\+image\.[0-9a-f]{64}\n",
@@ -140,7 +148,7 @@ class OwnedImagePackage(unittest.TestCase):
             admin = installed / "var/lib/dpkg"
             (admin / "updates").mkdir(parents=True)
             (admin / "info").mkdir()
-            (admin / "status").write_text("")
+            (admin / "status").write_text(PYTHON_STATUS)
             (admin / "available").write_text("")
             install = subprocess.run(
                 ["dpkg", f"--root={installed}", "--force-not-root",
@@ -298,7 +306,7 @@ class OwnedImagePackage(unittest.TestCase):
             admin = installed / "var/lib/dpkg"
             (admin / "updates").mkdir(parents=True)
             (admin / "info").mkdir()
-            (admin / "status").write_text("")
+            (admin / "status").write_text(PYTHON_STATUS)
             (admin / "available").write_text("")
             install = subprocess.run(
                 ["dpkg", f"--root={installed}", "--force-not-root",
@@ -477,7 +485,7 @@ class OwnedImagePackage(unittest.TestCase):
             admin = installed / "var/lib/dpkg"
             (admin / "updates").mkdir(parents=True)
             (admin / "info").mkdir()
-            (admin / "status").write_text("")
+            (admin / "status").write_text(PYTHON_STATUS)
             (admin / "available").write_text("")
 
             def install(deb):
@@ -530,6 +538,7 @@ class OwnedImagePackage(unittest.TestCase):
             kept = state / pooled.name
             self.assertEqual(kept.read_bytes(), higher_deb.read_bytes())
             packages = (state / "Packages").read_text()
+            self.assertIn("Depends: python3\n", packages)
             self.assertIn("Version: " + higher_version, packages)
             self.assertIn("Filename: " + pooled.name, packages)
             self.assertNotIn(lower_version, packages)
@@ -554,7 +563,7 @@ class OwnedImagePackage(unittest.TestCase):
             apt_admin = apt_root / "var/lib/dpkg"
             (apt_admin / "updates").mkdir(parents=True)
             (apt_admin / "info").mkdir()
-            (apt_admin / "status").write_text("")
+            (apt_admin / "status").write_text(PYTHON_STATUS)
             (apt_admin / "available").write_text("")
             apt_install = subprocess.run(
                 ["dpkg", f"--root={apt_root}", "--force-not-root",

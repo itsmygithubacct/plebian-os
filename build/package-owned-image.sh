@@ -383,6 +383,7 @@ fi
 ) > "$pkg/DEBIAN/md5sums"
 chmod 0644 "$pkg/DEBIAN/md5sums"
 
+dependencies=python3
 arch="$(dpkg --print-architecture)"
 description="$work/description"
 cat > "$description" <<'EOF'
@@ -408,6 +409,7 @@ manifest="$work/manifest"
     printf 'architecture %s\n' "$arch"
     printf 'maintainer %s\n' "$MAINTAINER"
     printf 'section misc\n'
+    printf 'depends %s\n' "$dependencies"
     printf 'priority optional\n'
     printf 'description\n'
     cat "$description"
@@ -442,6 +444,7 @@ version="${base_version}+image.${digest}"
     printf 'Architecture: %s\n' "$arch"
     printf 'Maintainer: %s\n' "$MAINTAINER"
     printf 'Section: misc\n'
+    printf 'Depends: %s\n' "$dependencies"
     printf 'Priority: optional\n'
     printf 'Description: %s\n' "$(head -n 1 -- "$description")"
     tail -n +2 -- "$description"

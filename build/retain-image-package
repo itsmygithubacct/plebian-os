@@ -91,28 +91,15 @@ with deb.open("rb") as stream:
         md5.update(block)
         sha256.update(block)
 
-def field(name):
-    result = subprocess.run(
-        ["dpkg-deb", "-f", str(deb), name],
-        check=True, capture_output=True, text=True)
-    return result.stdout.strip("\n")
-
-description = field("Description")
-lines = description.split("\n")
-body = ["Description: " + lines[0]]
-body.extend(lines[1:])
+control = subprocess.run(
+    ["dpkg-deb", "-f", str(deb)], check=True, capture_output=True, text=True
+).stdout.rstrip("\n")
 text = "\n".join([
-    "Package: " + field("Package"),
-    "Version: " + field("Version"),
-    "Architecture: " + field("Architecture"),
-    "Maintainer: " + field("Maintainer"),
+    control,
     "Filename: " + filename,
     "Size: " + str(deb.stat().st_size),
     "MD5sum: " + md5.hexdigest(),
     "SHA256: " + sha256.hexdigest(),
-    "Section: " + field("Section"),
-    "Priority: " + field("Priority"),
-    *body,
     "",
 ])
 packages.write_text(text)
