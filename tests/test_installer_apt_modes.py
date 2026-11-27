@@ -176,7 +176,7 @@ class SourceSelectionTests(unittest.TestCase):
         self.assertIn("trixie-security", HELPER.read_text())
         self.assertNotIn("Dir::Etc::sourceparts=/var/empty", online.split("fi", 1)[0])
         self.assertNotIn("|| true", late)
-        self.assertEqual(late.count("-o APT::Update::Error-Mode=any || exit 1"), 2)
+        self.assertEqual(late.count("-o APT::Update::Error-Mode=any || exit 1"), 3)
         self.assertEqual(late.count("apt-get install -y --no-install-recommends"), 2)
         self.assertEqual(late.count("prepare || exit 1"), 1)
 

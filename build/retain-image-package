@@ -1,12 +1,20 @@
 #!/bin/sh
 # retain-image-package DISC_APT
 #
-# Copy the installed plebian-os-image-files deb out of the disc apt repository
-# and write a flat Packages index next to that copy. Apt can reinstall this
-# exact version after the disc source is removed. The packaged preference
-# refuses the same package from the 0.2.4 archive. This script does not hold
-# the package: a hold still lets apt-get install --reinstall select a higher
-# version from that archive.
+# Copy the installed image deb out of the disc apt repository and write a
+# flat Packages index next to that copy. The installed name is
+# plebian-os-image-files, or that name plus the identity-profile sha256.
+# Apt can reinstall this exact version after the disc source is removed.
+# The packaged preference pins that version at priority 990, so another
+# version stays at the archive priority. The dpkg selection recorded here
+# is install. apt-get -y remove exits 100 when that package is held, so
+# this script does not hold it.
+#
+# The new deb and index are staged and checked in a private directory. The
+# deb is published first and is not rewritten when the same bytes are already
+# there. Packages is then replaced by rename. Older debs and Packages.gz are
+# removed only after that rename. A failed index build leaves the previous
+# index in place. Concurrent calls take the same lock.
 #
 # PLEBIAN_OS_IMAGE_ROOT, when set, is the filesystem root to update. The
 # installer calls this with the variable unset, inside the target.
@@ -39,8 +47,34 @@ query_cmd() {
     fi
 }
 
-version=$(query_cmd -W -f='${Version}' plebian-os-image-files)
-arch=$(query_cmd -W -f='${Architecture}' plebian-os-image-files)
+# The installed name is the base name, or that name plus '+' and the
+# identity-profile sha256. A disc carries one of those packages.
+# dpkg-query also lists the Provides name, with an empty version. Keep the
+# installed package, which has a version.
+found=$(query_cmd -W -f='${Package} ${Version} ${Architecture}\n' 'plebian-os-image-files*' | while IFS= read -r line; do
+    set -- $line
+    [ -n "${2:-}" ] || continue
+    printf '%s\n' "$line"
+done) || {
+    echo "retain-image-package: image package is not installed" >&2
+    exit 1
+}
+count=$(printf '%s\n' "$found" | grep -c .)
+if [ "$count" -ne 1 ]; then
+    echo "retain-image-package: expected one image package" >&2
+    exit 1
+fi
+package=${found%% *}
+rest=${found#* }
+version=${rest%% *}
+arch=${rest#* }
+case "$package" in
+    plebian-os-image-files|plebian-os-image-files+*) ;;
+    *) echo "retain-image-package: refusing package" >&2; exit 1 ;;
+esac
+case "$package" in
+    *[!a-z0-9+.-]*) echo "retain-image-package: refusing package" >&2; exit 1 ;;
+esac
 case "$version" in
     [0-9]*) ;;
     *) echo "retain-image-package: refusing version" >&2; exit 1 ;;
@@ -56,8 +90,9 @@ case "$arch" in
     *[!a-z0-9]*) echo "retain-image-package: refusing architecture" >&2; exit 1 ;;
 esac
 
-name="plebian-os-image-files_${version}_${arch}.deb"
-src="$disc/pool/main/p/plebian-os-image-files/$name"
+letter=$(printf '%.1s' "$package")
+name="${package}_${version}_${arch}.deb"
+src="$disc/pool/main/${letter}/${package}/$name"
 if [ -L "$src" ] || [ ! -f "$src" ]; then
     echo "retain-image-package: disc package is missing: $name" >&2
     exit 1
@@ -70,13 +105,28 @@ if [ -L "$state" ]; then
 fi
 mkdir -p -- "$state"
 chmod 0755 -- "$state"
-exec 9<"$state"
-flock -x 9
-stage=$(mktemp -d "$state/.stage.XXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
-install -m 0644 -- "$src" "$stage/$name"
-python3 - "$stage/$name" "$stage/Packages" "$name" <<'PY'
+lock="$state/.lock"
+if [ -L "$lock" ]; then
+    echo "retain-image-package: lock is a symlink" >&2
+    exit 1
+fi
+exec 9>"$lock"
+# python3 is a Depends of this package. flock is Essential util-linux.
+flock 9
+
+find "$state" -mindepth 1 -maxdepth 1 -type d -name '.stage.*' -exec rm -rf -- {} +
+stage=$(mktemp -d -- "$state/.stage.XXXXXX")
+cleanup() {
+    if [ -n "${stage:-}" ] && [ -d "$stage" ] && [ ! -L "$stage" ]; then
+        rm -rf -- "$stage"
+    fi
+}
+trap cleanup EXIT
+
+install -m 0644 -- "$src" "$stage/payload"
+python3 - "$stage/payload" "$stage/Packages" "$name" "$package" "$version" "$arch" <<'PY'
 import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -84,35 +134,132 @@ from pathlib import Path
 deb = Path(sys.argv[1])
 packages = Path(sys.argv[2])
 filename = sys.argv[3]
-md5 = hashlib.md5()
-sha256 = hashlib.sha256()
-with deb.open("rb") as stream:
-    for block in iter(lambda: stream.read(1024 * 1024), b""):
-        md5.update(block)
-        sha256.update(block)
+expect_package, expect_version, expect_arch = sys.argv[4:7]
 
-control = subprocess.run(
-    ["dpkg-deb", "-f", str(deb)], check=True, capture_output=True, text=True
-).stdout.rstrip("\n")
-text = "\n".join([
-    control,
+def fail(message):
+    sys.stderr.write("retain-image-package: " + message + "\n")
+    raise SystemExit(1)
+
+def field(name):
+    result = subprocess.run(
+        ["dpkg-deb", "-f", str(deb), name],
+        check=True, capture_output=True, text=True)
+    return result.stdout.strip("\n")
+
+if "/" in filename or filename.startswith("."):
+    fail("refusing index filename")
+got_package = field("Package")
+got_version = field("Version")
+got_arch = field("Architecture")
+if (got_package, got_version, got_arch) != (expect_package, expect_version, expect_arch):
+    fail("disc package does not match the installed package")
+
+md5 = hashlib.md5()
+sha = hashlib.sha256()
+size = 0
+# One megabyte at a time. The image deb is hundreds of megabytes.
+with deb.open("rb") as handle:
+    while True:
+        chunk = handle.read(1024 * 1024)
+        if not chunk:
+            break
+        md5.update(chunk)
+        sha.update(chunk)
+        size += len(chunk)
+if size <= 0:
+    fail("disc package is empty")
+
+description = field("Description")
+if not description:
+    fail("disc package has no description")
+lines = description.split("\n")
+body = ["Description: " + lines[0]]
+body.extend(lines[1:])
+rows = [
+    "Package: " + got_package,
+    "Version: " + got_version,
+    "Architecture: " + got_arch,
+    "Maintainer: " + field("Maintainer"),
+]
+depends = field("Depends")
+if depends:
+    rows.append("Depends: " + depends)
+provides = field("Provides")
+if provides:
+    rows.append("Provides: " + provides)
+digest = sha.hexdigest()
+rows.extend([
     "Filename: " + filename,
-    "Size: " + str(deb.stat().st_size),
+    "Size: " + str(size),
     "MD5sum: " + md5.hexdigest(),
-    "SHA256: " + sha256.hexdigest(),
+    "SHA256: " + digest,
+    "Section: " + field("Section"),
+    "Priority: " + field("Priority"),
+    *body,
     "",
 ])
-packages.write_text(text)
+text = "\n".join(rows)
+required = {
+    "Package: " + got_package,
+    "Version: " + got_version,
+    "Architecture: " + got_arch,
+    "Filename: " + filename,
+    "Size: " + str(size),
+    "SHA256: " + digest,
+}
+if not text.endswith("\n") or not required.issubset(text.split("\n")):
+    fail("index failed validation")
+temporary = packages.with_name(".Packages.tmp")
+with temporary.open("w", encoding="utf-8") as handle:
+    handle.write(text)
+    handle.flush()
+    os.fsync(handle.fileno())
+os.replace(temporary, packages)
 PY
-chmod 0644 -- "$stage/Packages"
-if [ -e "$state/$name" ]; then
-    cmp -s "$state/$name" "$stage/$name" || {
-        echo "retain-image-package: conflicting bytes for $name" >&2
-        exit 1
-    }
-else
-    mv -- "$stage/$name" "$state/$name"
+grep -F -x "Package: $package" -- "$stage/Packages" >/dev/null
+grep -F -x "Version: $version" -- "$stage/Packages" >/dev/null
+grep -F -x "Architecture: $arch" -- "$stage/Packages" >/dev/null
+grep -F -x "Filename: $name" -- "$stage/Packages" >/dev/null
+
+published="$state/$name"
+if [ -L "$published" ] || [ -L "$state/Packages" ]; then
+    echo "retain-image-package: published repository entry is a symlink" >&2
+    exit 1
 fi
-mv -fT -- "$stage/Packages" "$state/Packages"
-find "$state" -mindepth 1 -maxdepth 1 -type f -name '*.deb' ! -name "$name" -delete
+if [ -e "$state/Packages" ] && [ ! -f "$state/Packages" ]; then
+    echo "retain-image-package: Packages is not a regular file" >&2
+    exit 1
+fi
+if [ -e "$published" ]; then
+    if [ ! -f "$published" ]; then
+        echo "retain-image-package: published deb is not a regular file" >&2
+        exit 1
+    fi
+    if ! cmp -s -- "$stage/payload" "$published"; then
+        echo "retain-image-package: published deb differs: $name" >&2
+        exit 1
+    fi
+else
+    mv -- "$stage/payload" "$published"
+    chmod 0644 -- "$published"
+fi
+mv -f -- "$stage/Packages" "$state/Packages"
+chmod 0644 -- "$state/Packages"
+
+# The repository is in place. Record install now, including when an earlier
+# copy of this script had set hold. apt-get -y remove exits 100 for a hold.
+selection_file="$stage/selection"
+printf '%s install\n' "$package" > "$selection_file"
+if [ -n "$root" ]; then
+    dpkg --root="$root" --force-not-root --set-selections < "$selection_file"
+else
+    dpkg --set-selections < "$selection_file"
+fi
+
+# The new deb and index are visible. Only then drop the previous repository
+# files. A retry finds them still present when this step was not reached.
+find "$state" -mindepth 1 -maxdepth 1 -type f \
+    ! -name "$name" ! -name Packages ! -name .lock \
+    \( -name '*.deb' -o -name 'Packages.gz' -o -name '.incoming' \) \
+    -exec rm -f -- {} +
 echo "retain-image-package: kept $name"
