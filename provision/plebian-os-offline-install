@@ -52,12 +52,21 @@ has_network_source() {
     for sources in "$target"/etc/apt/sources.list.d/*.sources; do
         [ -f "$sources" ] || continue
         if awk '
-            function flush() { if (net && enabled) found = 1; net = 0; enabled = 1 }
+            function flush() { if (net && enabled) found = 1; net = 0; enabled = 1; field = "" }
             BEGIN { net = 0; enabled = 1; found = 0 }
             /^[[:space:]]*#/ { next }
             /^[[:space:]]*$/ { flush(); next }
-            tolower($1) == "uris:" { for (i = 2; i <= NF; i++) if ($i ~ /^(https?|ftp):\/\//) net = 1 }
-            tolower($1) == "enabled:" { if (tolower($2) == "no") enabled = 0 }
+            {
+                first = 1
+                if ($0 !~ /^[[:space:]]/) {
+                    field = tolower($1)
+                    first = 2
+                }
+                for (i = first; i <= NF; i++) {
+                    if (field == "uris:" && $i ~ /^(https?|ftp):\/\//) net = 1
+                    if (field == "enabled:" && tolower($i) == "no") enabled = 0
+                }
+            }
             END { flush(); exit found ? 0 : 1 }
         ' "$sources"; then
             return 0

@@ -154,7 +154,12 @@ class PkgselHook(unittest.TestCase):
             Suites: trixie
             Components: main
             """)
-        for name, text, network in (("disabled", disabled, False), ("enabled", enabled, True)):
+        folded = enabled.replace("URIs: https:", "URIs:\n https:")
+        folded_disabled = folded + "Enabled:\n no\n"
+        for name, text, network in (
+            ("disabled", disabled, False), ("enabled", enabled, True),
+            ("folded URI", folded, True), ("folded disabled", folded_disabled, False),
+        ):
             with self.subTest(name), tempfile.TemporaryDirectory() as td:
                 fx = Fixture(Path(td))
                 fx.sources_list(OFFLINE_SOURCES_LIST)
