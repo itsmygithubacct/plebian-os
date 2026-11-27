@@ -1532,11 +1532,14 @@ class OwnedImagePackage(unittest.TestCase):
         # and it is not an upgrade from the older unsuffixed package.
         preseed = PRESEED.read_text().replace("\\\n", "\n")
         named = re.search(
-            r"image_profile_hash=.*\n.*\n\s*image_pkg="
+            r"image_profile_hash=.*\n(?:.*\n)*?\s*image_pkg="
             r"\"plebian-os-image-files\+\$image_profile_hash\";",
             preseed,
         )
         self.assertIsNotNone(named)
+        self.assertIn("/cdrom/plebian-os/identity-profile", named.group(0))
+        self.assertIn(
+            '[ "$image_profile_hash" = "$target_profile_hash" ]', named.group(0))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             profiles = {}
@@ -1560,6 +1563,9 @@ class OwnedImagePackage(unittest.TestCase):
                 profiles[profile] = source
                 built[profile] = output
             formula = named.group(0).replace(
+                "/cdrom/plebian-os/identity-profile",
+                str(profiles["interactive-v1"]),
+            ).replace(
                 "/target/etc/plebian-os/identity-profile",
                 str(profiles["interactive-v1"]),
             )
@@ -1975,7 +1981,8 @@ class OwnedImagePackage(unittest.TestCase):
             preseed,
         )
         self.assertIn(
-            "cp /cdrom/plebian-os/identity-profile /target/etc/plebian-os/identity-profile",
+            "cp /cdrom/plebian-os/identity-profile "
+            "/target/etc/plebian-os/identity-profile || exit 1",
             preseed,
         )
 

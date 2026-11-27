@@ -185,6 +185,36 @@ class SourceSelectionTests(unittest.TestCase):
         update_failed = self._run_branch(offline=True, update_rc=100, install_rc=0, succeeds=False)
         self.assertNotIn("apt-get install", update_failed["log"])
 
+    def test_disc_profile_mismatch_exits_before_apt(self):
+        preseed = PRESEED.read_text()
+        late = preseed.split("d-i preseed/late_command string", 1)[1]
+        copied = (
+            "cp /cdrom/plebian-os/identity-profile "
+            "/target/etc/plebian-os/identity-profile || exit 1"
+        )
+        hashed = "sha256sum -- /cdrom/plebian-os/identity-profile | awk '{print $1}'"
+        compared = '[ "$image_profile_hash" = "$target_profile_hash" ] || exit 1'
+        self.assertLess(late.index(copied), late.index(hashed))
+        self.assertLess(late.index(hashed), late.index(compared))
+        self.assertLess(late.index(compared), late.index("apt-get install -y"))
+        missing = self._run_branch(
+            offline=True, update_rc=0, install_rc=0, succeeds=False, disc_bytes=None,
+        )
+        self.assertNotIn("apt-get", missing["log"])
+        self.assertEqual(missing["online"], "")
+        stale = self._run_branch(
+            offline=True, update_rc=0, install_rc=0, succeeds=False,
+            target_bytes=b"stale-profile\n",
+        )
+        self.assertNotIn("apt-get", stale["log"])
+        self.assertEqual(stale["online"], "")
+        online_stale = self._run_branch(
+            offline=False, update_rc=0, install_rc=0, succeeds=False,
+            target_bytes=b"stale-profile\n",
+        )
+        self.assertNotIn("apt-get", online_stale["log"])
+        self.assertEqual(online_stale["online"], "")
+
     def test_online_branch_adds_debian_updates_and_stops_on_apt_failure(self):
         ok = self._run_branch(offline=False, update_rc=0, install_rc=0, succeeds=True)
         self.assertIn("deb.debian.org/debian trixie-updates", ok["online"])
@@ -786,17 +816,23 @@ class SourceSelectionTests(unittest.TestCase):
             package_stanza("libc6-dev", LIBC_NEW, f"libc6 (= {LIBC_NEW})"),
         ])
 
-    def _run_branch(self, *, offline, update_rc, install_rc, succeeds, prepare_rc=0):
+    def _run_branch(
+        self, *, offline, update_rc, install_rc, succeeds, prepare_rc=0,
+        disc_bytes=b"interactive-v1\n", target_bytes=b"interactive-v1\n",
+    ):
         with tempfile.TemporaryDirectory(prefix="installer-branch-") as td:
             base = Path(td)
             target = base / "target"
             (target / "etc/plebian-os").mkdir(parents=True)
             (target / "etc/apt/sources.list.d").mkdir(parents=True)
             (target / "var/empty").mkdir(parents=True)
-            profile = target / "etc/plebian-os/identity-profile"
-            profile.write_bytes(b"interactive-v1\n")
+            disc_profile = base / "disc-identity-profile"
+            if disc_bytes is not None:
+                disc_profile.write_bytes(disc_bytes)
+            if target_bytes is not None:
+                (target / "etc/plebian-os/identity-profile").write_bytes(target_bytes)
             exact = "plebian-os-image-files+" + hashlib.sha256(
-                profile.read_bytes()).hexdigest()
+                disc_bytes if disc_bytes is not None else b"").hexdigest()
             if offline:
                 (target / "etc/plebian-os/offline-install").write_text(
                     "PLEBIAN_OS_OFFLINE_INSTALL=1\n"
@@ -822,6 +858,9 @@ class SourceSelectionTests(unittest.TestCase):
                 helper.write_text("#!/bin/sh\nexit 1\n")
                 helper.chmod(0o755)
             snippet = apt_snippet(PRESEED.read_text())
+            snippet = snippet.replace(
+                "/cdrom/plebian-os/identity-profile", str(disc_profile),
+            )
             snippet = snippet.replace(
                 "/cdrom/plebian-os/plebian-os-installer-apt", str(helper),
             )
