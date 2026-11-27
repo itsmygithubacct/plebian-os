@@ -6541,10 +6541,17 @@ install_passwd_nag() {
     if has_fresh_identity_profile; then
         log "fresh identity profile has no legacy password transition"
         if [ "$DRY_RUN" = 1 ]; then
-            echo "    + remove any legacy password helper/grant"
-        else
-            rm -f -- "$rule" "$dst"
+            echo "    + remove the legacy password grant and any unpackaged helper"
+            return 0
         fi
+        rm -f -- "$rule"
+        local ownership_status=0
+        /usr/bin/dpkg-query --search -- "$dst" >/dev/null 2>&1 || ownership_status=$?
+        case "$ownership_status" in
+            0) ;;
+            1) rm -f -- "$dst" ;;
+            *) warn "could not verify package ownership; leaving $dst in place" ;;
+        esac
         return 0
     fi
     for cand in "$SELF_DIR/plebian-os-passwd" "$dst"; do

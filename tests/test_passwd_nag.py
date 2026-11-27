@@ -5,6 +5,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -355,12 +356,54 @@ class ProvisioningPlumbingTests(unittest.TestCase):
         self.assertIn("install_passwd_nag", p)
         self.assertIn("has_fresh_identity_profile", p)
         self.assertIn("fresh identity profile has no legacy password transition", p)
-        self.assertIn('rm -f -- "$rule" "$dst"', p)
         self.assertIn("$PLEBIAN_OS_SBINDIR/plebian-os-passwd", p)
         self.assertIn("/etc/sudoers.d/plebian-os-passwd", p)
         # scoped to exactly the one command, not general passwordless sudo
         self.assertIn("NOPASSWD: %s", p)
         self.assertIn("visudo -cf", p)
+
+    def test_fresh_identity_keeps_packaged_helper_and_removes_legacy_grant(self):
+        provision = _read("provision", "plebian-os-provision.sh")
+        start = provision.index("install_passwd_nag() {")
+        end = provision.index("\n}\n", start) + 3
+        function = provision[start:end].replace(
+            "local rule=/etc/sudoers.d/plebian-os-passwd", 'local rule="$2"'
+        )
+        for owner in ("packaged", "unpackaged", "database-error"):
+            with self.subTest(owner=owner), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                helper = root / "plebian-os-passwd"
+                grant = root / "sudoers"
+                helper.write_text("packaged helper\n")
+                grant.write_text("legacy grant\n")
+                admindir = root / "dpkg"
+                info = admindir / "info"
+                info.mkdir(parents=True)
+                status = admindir / "status"
+                if owner == "database-error":
+                    status.write_text("invalid package database\n")
+                elif owner == "packaged":
+                    status.write_text(
+                        "Package: plebian-os-tools\nStatus: install ok installed\n"
+                        "Maintainer: Plebian OS\nArchitecture: all\n"
+                        "Version: 1\nDescription: Tools\n"
+                    )
+                    (info / "plebian-os-tools.list").write_text(f"{helper}\n")
+                else:
+                    status.touch()
+                command = (
+                    'set -eu; PLEBIAN_OS_SBINDIR="$1"; DRY_RUN=0\n'
+                    'has_fresh_identity_profile() { return 0; }\n'
+                    'log() { :; }\nwarn() { :; }\n'
+                    + function + '\ninstall_passwd_nag "$@"\n'
+                )
+                subprocess.run(
+                    ["/bin/bash", "-c", command, "_", str(root), str(grant)],
+                    env={**os.environ, "DPKG_ADMINDIR": str(admindir)},
+                    check=True,
+                )
+                self.assertFalse(grant.exists())
+                self.assertEqual(helper.exists(), owner != "unpackaged")
 
     def test_reprovision_does_not_recreate_grant_after_password_change(self):
         p = _read("provision", "plebian-os-provision.sh")
