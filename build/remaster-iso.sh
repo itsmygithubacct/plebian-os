@@ -2383,12 +2383,11 @@ if [ -n "${KILIX_SOURCE_CARRIER_MANIFEST:-}${KILIX_SOURCE_CARRIER_SHA256:-}" ]; 
 fi
 cp "$HERE/provision/plebian-os-source-carrier" "$EXTRACT/plebian-os/"
 
-# RC9 carries a complete, digest-pinned Zell runtime for offline installation.
-python3 "$HERE/provision/install-zell-runtime.py" --verify-only \
-    --archive "$HERE/provision/bundles/zell-0.1.1-x86_64.tar.xz" --pin "$HERE/provision/zell-runtime.json"
-install -m 0644 "$HERE/provision/bundles/zell-0.1.1-x86_64.tar.xz" "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz"
-install -m 0644 "$HERE/provision/zell-runtime.json" "$EXTRACT/plebian-os/zell-runtime.json"
-install -m 0755 "$HERE/provision/install-zell-runtime.py" "$EXTRACT/plebian-os/install-zell-runtime.py"
+# Zell is not a default image carrier. The archive stays in the source tree
+# for a supported upgrade. A build that has already staged
+# plebian-os/zell-0.1.1-x86_64.tar.xz still gives that file to the image
+# package through --payload-if. Nothing here copies it onto the disc, and
+# the image package does not claim /usr/libexec/kilix-zell.
 
 # The Neuronte faces Kilix 95 reads, for an installation without network: the
 # files provision/neuronte-payload.json pins at NEURONTE_REF, as one xz tar that
@@ -2551,7 +2550,7 @@ image_cmd=(
     --payload "$EXTRACT/plebian-os/en-core-web-sm-3.8.0.tar:en-core-web-sm-3.8.0.tar"
     --payload "$EXTRACT/plebian-os/pp-ocrv6-small-det.tar:pp-ocrv6-small-det.tar"
     --payload "$EXTRACT/plebian-os/pp-ocrv6-small-rec.tar:pp-ocrv6-small-rec.tar"
-    --payload "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz:zell-0.1.1-x86_64.tar.xz"
+    --payload-if "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz:zell-0.1.1-x86_64.tar.xz"
     --payload-dir "$EXTRACT/plebian-os/paradee-wheels:paradee-wheels"
     --payload-dir-if "$EXTRACT/plebian-os/source-carrier:source-carrier"
     --payload-if "$EXTRACT/plebian-os/ollama-runtime-carrier.tar.xz:ollama-runtime-carrier.tar.xz"

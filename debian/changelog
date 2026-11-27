@@ -1,3 +1,11 @@
+plebian-os (0.2.4~alpha3+ask15) UNRELEASED; urgency=medium
+
+  * Leave the Zell 0.1.1 archive off a fresh image. The Kilix package
+    provides the zell command. Supported upgrades still install the runtime,
+    and a staged archive stays owned by the image package.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 13:40:13 -0000
+
 plebian-os (0.2.4~alpha3+ask14) UNRELEASED; urgency=medium
 
   * Include unzip for first-use speech model installation.

@@ -1299,7 +1299,13 @@ class OwnedImagePackage(unittest.TestCase):
             recorded_policy = self._apt(
                 installed, ["apt-cache", "policy", recorded_package])
             self.assertEqual(recorded_policy.returncode, 0, recorded_policy.stderr)
-            self.assertIn("Candidate: " + recorded_version, recorded_policy.stdout)
+            # Priority 990 selects the recorded build after removal. While a
+            # newer build is installed, APT will not automatically downgrade.
+            newer_installed = subprocess.run(
+                ["dpkg", "--compare-versions", other_version, "gt", recorded_version],
+            ).returncode == 0
+            expected_candidate = other_version if newer_installed else recorded_version
+            self.assertIn("Candidate: " + expected_candidate, recorded_policy.stdout)
             self.assertIn(recorded_version + " 990", recorded_policy.stdout)
             self.assertIn(other_version + " 500", recorded_policy.stdout)
             self.assertNotIn(other_version + " 990", recorded_policy.stdout)
@@ -1643,7 +1649,7 @@ class OwnedImagePackage(unittest.TestCase):
             '--record "$EXTRACT/plebian-os/firstboot.env:/etc/default/plebian-os"',
             '--payload "$EXTRACT/plebian-os/default-models.tar.xz:default-models.tar.xz"',
             '--payload "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:paradee-8m-v1.2.tar"',
-            '--payload "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz:zell-0.1.1-x86_64.tar.xz"',
+            '--payload-if "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz:zell-0.1.1-x86_64.tar.xz"',
             '--payload-dir "$EXTRACT/plebian-os/paradee-wheels:paradee-wheels"',
             '--payload-dir-if "$EXTRACT/plebian-os/source-carrier:source-carrier"',
             '--payload-if "$EXTRACT/plebian-os/ollama-runtime-carrier.tar.xz:ollama-runtime-carrier.tar.xz"',

@@ -8917,6 +8917,20 @@ if [ -f "$SELF_DIR/plebian-os-source-carrier" ]; then
     fi
 fi
 
+# Zell is not a default carrier. The Kilix package installs scripts/zell as
+# the zell command, and that command offers the pinned install on first use.
+# A supported upgrade still installs the 0.1.1 runtime from the release
+# source. PLEBIAN_OS_ZELL_CARRIER=1 is the explicit offline carrier: a payload
+# left in place does not install /usr/local/bin/zell over the package command.
+# This step never writes /usr/libexec/kilix-zell. That path belongs to the
+# optional kilix-zell package.
+if [ "${PLEBIAN_OS_ZELL_CARRIER:-}" != 1 ]; then
+    if [ "$DRY_RUN" = 1 ]; then
+        echo "    + Zell is a first-use command from the Kilix package; no default carrier"
+    else
+        log "Zell is not installed by default; the Kilix package provides the zell command"
+    fi
+else
 # RC9 and later: keep the user-facing command independent of the legacy raster
 # executable. A missing desktop payload produces an actionable error.
 if [ "$DRY_RUN" = 1 ]; then
@@ -8972,6 +8986,7 @@ if [ -f "$ZELL_PIN_DIR/zell-runtime.json" ]; then
     fi
 else
     die "RC9 Zell runtime pin is missing"
+fi
 fi
 
 # The ISO path stages plebian-os-update via preseed late_command. The bootstrap

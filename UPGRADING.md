@@ -363,6 +363,17 @@ foreground step that does not use sudo, such as the Kilix engine rebuild,
 reaches that process, and the updater waits for it to end; SIGKILL or power
 loss does not run rollback.
 
+### Zell on a fresh 0.2.4 installation
+
+A fresh installation does not carry `zell-0.1.1-x86_64.tar.xz` and does not
+install `/usr/local/bin/zell`. The Kilix package provides `zell`. That command
+offers the install on first use. An upgrade from an older release still
+installs the 0.1.1 runtime, `/usr/local/bin/zell`, the helper, the pin and
+the archive, and a failed upgrade restores the previous installation or its
+absence. The optional `kilix-zell` package owns `/usr/libexec/kilix-zell`.
+The image package does not claim that path. A build that stages the archive
+still gives that one payload to the image package.
+
 ### The 0.2.3 Kilix Ask command model
 
 - **LFM2 is a first-use download from this candidate.** RC1 through RC9 put the
