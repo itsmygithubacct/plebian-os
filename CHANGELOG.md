@@ -41,6 +41,10 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 - `releases/0.2.4-notes.md` records the unpublished kilix-llm stack (llama.cpp
   v1.0.0, draft-and-judge, and the model catalogue) and the PuzzLLM harness
   choice. Kilix's install pin does not move to those branches in this tree.
+- The desktop image pins neuronte-v2 2.5.0
+  (`94224536fe80c8ef2b2a215132047b7370298415`). Installer splash, banners and
+  the desktop wallpaper are the drawings made from that face. `0.2.3.env`
+  keeps the commit 0.2.3 published.
 
 ## [0.2.3] — 2026-11-16
 

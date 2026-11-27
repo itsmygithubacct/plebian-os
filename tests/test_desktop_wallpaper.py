@@ -22,6 +22,12 @@ PROVISION = ROOT / "provision" / "plebian-os-provision.sh"
 UPDATE = ROOT / "provision" / "plebian-os-update.sh"
 
 
+def _readme_and_docs():
+    """README.md plus the docs/*.md explainers it links to."""
+    paths = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
+    return "\n".join(path.read_text() for path in paths)
+
+
 def wallpaper_destination_ancestors_are_root_owned() -> bool:
     """Mirror the provisioner's own precondition for installing the wallpaper.
 
@@ -211,7 +217,7 @@ seed_desktop_wallpaper_state_if_absent "$DESKTOP_DIR" "$WALLPAPER"
         data = ASSET.read_bytes()
         self.assertEqual(
             hashlib.sha256(data).hexdigest(),
-            "60f63c37f054f7ffd061b47e09a3c22fbf595eec6f161c13e95344ca1a724778",
+            "8291496ec91ba107537a2649458bc167e2a6c8700504a1e019ae4563ae5625da",
         )
         self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(data[12:16], b"IHDR")
@@ -734,7 +740,7 @@ desktop_wallpaper_matches_expected_hash \
             self.assertIn(directory, restore)
 
     def test_upgrade_baseline_preserves_existing_desktop_state(self):
-        readme = (ROOT / "README.md").read_text()
+        readme = _readme_and_docs()
         asset_docs = (ROOT / "assets" / "desktop" / "README.md").read_text()
         upgrading = (ROOT / "UPGRADING.md").read_text()
         self.assertIn("0.1.7 fresh", " ".join(readme.split()))
