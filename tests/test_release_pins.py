@@ -135,6 +135,9 @@ class GenerateTests(unittest.TestCase):
         self.assertIn("PLEBIAN_OS_RELEASE_MODE=0\n", text)
         self.assertIn("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256=47cdb94a", text)
         self.assertNotIn("PLEBIAN_OS_MPV_SOURCE_REF", text)
+        self.assertEqual(report["omitted_base_refs"], {
+            "PLEBIAN_OS_MPV_SOURCE_REF": "af73e2f4a6eb0676fe20c628efaa83ed2229323c",
+        })
         self.assertIn(f"WIDGET_REF={tip}\n", text)
         self.assertIn("PLEBIAN_OS_CANDIDATE=0.2.4~rc1\n", text)
         self.assertNotIn("PLEBIAN_QUAL_FIXTURE", text)

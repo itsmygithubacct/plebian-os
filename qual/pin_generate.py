@@ -14,6 +14,7 @@ from qual.pins import (
     PinSpec,
     attach_submodule,
     load_catalog,
+    parse_env,
     render_env,
     resolve_spec,
 )
@@ -127,17 +128,24 @@ def generate(
     decisions = [
         classify_tree(spec, locals_by_url.get(spec.url), scratch, overrides) for spec in specs
     ]
+    base = base_path.read_text()
+    checked_keys = {item.key for item in decisions}
+    omitted_refs = {
+        key: value for key, value in parse_env(base).items()
+        if key.endswith("_REF") and key not in checked_keys
+    }
     accepted = all(item.accepted for item in decisions)
     report = {
         "candidate": candidate,
         "wrote": None,
         "accepted": accepted,
         "decisions": [decision_dict(item) for item in decisions],
+        "omitted_base_refs": omitted_refs,
     }
     if not accepted:
         return 1, report
     text = render_env(
-        base_path.read_text(),
+        base,
         candidate,
         [(item.key, item.commit or "") for item in decisions],
     )
