@@ -47,7 +47,7 @@ def runner_env(root, **extra):
         'PLEBIAN_OS_PROVISION_LOG': str(root / 'provision.log'),
         'PLEBIAN_OS_DPKG_ADMINDIR': str(root / 'dpkg'),
         # Hermetic: only this fixture's dpkg counts as a package process.
-        'PLEBIAN_OS_FIRSTBOOT_PACKAGE_COMMS': 'dpkg',
+        'PLEBIAN_OS_FIRSTBOOT_PACKAGE_COMMS': root.name,
         'MARKS': str(root),
         'PATH': f"{root / 'bin'}:{os.environ['PATH']}",
     })
@@ -59,7 +59,12 @@ def make_fixture(root):
     (root / 'dpkg/updates').mkdir(parents=True)
     (root / 'bin').mkdir()
     dpkg = root / 'bin/dpkg'
-    dpkg.write_text(FAKE_DPKG)
+    # exec gives this fixture's package process a distinct /proc comm.
+    # TemporaryDirectory uses an 11-character basename, below Linux's limit.
+    stub = root / 'bin' / root.name
+    stub.write_text(FAKE_DPKG)
+    stub.chmod(0o755)
+    dpkg.write_text('#!/bin/sh\nexec "$MARKS/bin/${MARKS##*/}" "$@"\n')
     dpkg.chmod(0o755)
 
 
