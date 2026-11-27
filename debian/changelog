@@ -1,3 +1,10 @@
+plebian-os (0.2.4~rc1~dev4) UNRELEASED; urgency=medium
+
+  * Preserve the packaged password helper during first boot.
+  * Package the Debian backports source policy.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 23:56:32 +0000
+
 plebian-os (0.2.4~rc1~dev3) UNRELEASED; urgency=medium
 
   * Package the Ollama runtime and model conversion tools on the installer.
