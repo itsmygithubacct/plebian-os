@@ -2,6 +2,7 @@
 
 import io
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -106,7 +107,13 @@ class ReleaseA4RunnerTests(unittest.TestCase):
         self.assertTrue(os.access(scratch, os.W_OK))
 
     def test_scratch_selection_when_the_private_worker_path_is_absent(self):
-        evidence = Path(self.tmp.name) / "evidence"
+        # The namespace hides /home, which may contain both the checkout and TMPDIR.
+        visible = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp")))
+        (visible / "tests").mkdir()
+        runner_path = Path("tests/run_current_a4_mutations.py")
+        shutil.copyfile(ROOT / runner_path, visible / runner_path)
+        shutil.copytree(ROOT / "qual", visible / "qual", ignore=shutil.ignore_patterns("__pycache__"))
+        evidence = visible / "evidence"
         (evidence / "scratch").mkdir(parents=True)
         (evidence / "scratch").chmod(stat.S_IRWXU)
         script = (
@@ -143,16 +150,17 @@ class ReleaseA4RunnerTests(unittest.TestCase):
                 "--mount",
                 "bash",
                 "-c",
-                "mount -t tmpfs tmpfs /home/pleb && python3 -c \"$PY_SCRIPT\"",
+                "mount -t tmpfs tmpfs /home && python3 -c \"$PY_SCRIPT\"",
             ],
             capture_output=True,
             text=True,
             check=False,
+            cwd=visible,
             env={
                 "PATH": "/usr/local/bin:/usr/bin:/bin",
                 "HOME": "/tmp",
                 "LANG": "C.UTF-8",
-                "REPO": str(ROOT),
+                "REPO": str(visible),
                 "EVID": str(evidence),
                 "PY_SCRIPT": script,
                 "PYTHONSAFEPATH": "1",
