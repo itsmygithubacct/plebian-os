@@ -1061,6 +1061,42 @@ class ProvisionLifecycleBehaviorTests(unittest.TestCase):
             self.assertEqual(backports.read_text(), text)
             self.assertFalse((sources / "plebian-os-snapshot.sources").exists())
 
+    def test_packaged_trixie_backports_source_is_enabled_only_for_live_apt(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            etc, sources, env = self._apt_tree(base)
+            self._installer_snapshot_state(etc)
+            template = base / "usr/share/plebian-os/apt/trixie-backports.sources"
+            template.parent.mkdir(parents=True)
+            template.write_bytes((ROOT / "debian/trixie-backports.sources").read_bytes())
+            active = sources / "plebian-os-debian-backports.sources"
+            live = ("PLEBIAN_OS_RELEASE_MODE=0\nPLEBIAN_OS_APT_SNAPSHOT=\n"
+                    "configure_apt_snapshot\n")
+            pinned = ("PLEBIAN_OS_RELEASE_MODE=0\nPLEBIAN_OS_APT_SNAPSHOT=20260712T000000Z\n"
+                      "configure_apt_snapshot\n")
+
+            first = self._run_library(live, env)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertTrue(active.is_symlink())
+            self.assertEqual(active.readlink(), template)
+            updates = self._apt_updates(base)
+            again = self._run_library(live, env)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual(self._apt_updates(base), updates)
+
+            switch = self._run_library(pinned, env)
+            self.assertEqual(switch.returncode, 0, switch.stderr)
+            self.assertFalse(active.is_symlink())
+            self.assertFalse(active.exists())
+            self.assertTrue(template.is_file())
+
+            template.write_text("unrecognized source content\n")
+            invalid = self._run_library(live, env)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn("apt was not changed", invalid.stderr)
+            self.assertFalse(active.is_symlink())
+            self.assertTrue((sources / "plebian-os-snapshot.sources").is_file())
+
     def test_live_switch_refuses_when_apt_config_is_unavailable(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)

@@ -5118,6 +5118,7 @@ restore_live_apt_sources() {
     local cfg="$APT_ETC_ROOT/apt/apt.conf.d/99plebian-os-snapshot"
     local live_src="$APT_ETC_ROOT/apt/sources.list.d/plebian-os-debian.sources"
     local backports_src="$APT_ETC_ROOT/apt/sources.list.d/plebian-os-debian-backports.sources"
+    local backports_template="${APT_ETC_ROOT%/*}$PLEBIAN_OS_DATADIR/apt/trixie-backports.sources"
     local aptconf="$APT_ETC_ROOT/apt/apt.conf"
     local retired="$APT_ETC_ROOT/apt/sources.list.plebian-os-installer-snapshot"
     local marker="$state_dir/apt-snapshot" inventory="$state_dir/apt-snapshot-sources"
@@ -5217,6 +5218,15 @@ Components: main contrib non-free non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 EOF
     chmod 0644 "$live_tmp" "$backports_tmp" || staged=0
+    if [ "$codename" = trixie ] && { [ -e "$backports_template" ] || [ -L "$backports_template" ]; }; then
+        # Keep the active path conditional while dpkg owns the stable source.
+        if [ -f "$backports_template" ] && [ ! -L "$backports_template" ] \
+            && cmp -s "$backports_template" "$backports_tmp"; then
+            ln -sfT -- "$backports_template" "$backports_tmp" || staged=0
+        else
+            staged=0
+        fi
+    fi
     if [ -e "$src" ] || [ -L "$src" ]; then src_old=1; cp -a "$src" "$txn/src" || staged=0; fi
     if [ -e "$cfg" ] || [ -L "$cfg" ]; then cfg_old=1; cp -a "$cfg" "$txn/cfg" || staged=0; fi
     if [ -e "$marker" ] || [ -L "$marker" ]; then marker_old=1; cp -a "$marker" "$txn/marker" || staged=0; fi
@@ -5312,7 +5322,12 @@ EOF
         changed=1
     fi
     if [ "$backports_src_old" = 1 ]; then
-        { [ -e "$backports_src" ] && cmp -s "$txn/backports_src" "$backports_src"; } || changed=1
+        if [ -L "$backports_src" ] || [ -L "$txn/backports_src" ]; then
+            { [ -L "$backports_src" ] && [ -L "$txn/backports_src" ] \
+                && [ "$(readlink -- "$txn/backports_src")" = "$(readlink -- "$backports_src")" ]; } || changed=1
+        else
+            { [ -e "$backports_src" ] && cmp -s "$txn/backports_src" "$backports_src"; } || changed=1
+        fi
     elif [ -e "$backports_src" ]; then
         changed=1
     fi

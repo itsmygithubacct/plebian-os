@@ -7,7 +7,8 @@ These tests hold that difference exact, with the installed locations written
 here as literals, so neither list can move a file or change a mode without
 the other. The packages also install the archive key, Qt pin, desktop
 defaults, tasksel descriptor, one-way converter, image-model pins, espeak
-notices, Zell helper and offline network unit.
+notices, Zell helper, offline network unit, Ollama entry points and the
+packaged backports policy.
 """
 import hashlib
 import re
@@ -83,6 +84,9 @@ OWNED_EXTRAS = {
     "/usr/share/plebian-os/zell-runtime.json",
     "/usr/sbin/install-zell-runtime.py",
     "/etc/systemd/system/plebian-os-offline-network.service",
+    "/etc/systemd/system/plebian-os-ollama.service",
+    "/usr/bin/ollama",
+    "/usr/share/plebian-os/apt/trixie-backports.sources",
 }
 
 
@@ -136,7 +140,7 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 30)
         self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
-        self.assertEqual(len(rows), 62)
+        self.assertEqual(len(rows), 65)
         self.assertNotIn(
             ("plebian-os-tools", "0755",
              "provision/plebian-os-select-closure.sh",

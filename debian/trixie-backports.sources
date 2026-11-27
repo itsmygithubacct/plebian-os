@@ -1,0 +1,8 @@
+# Managed by plebian-os-provision. Debian backports for this codename.
+# Apt's default priority for this suite is 100, so nothing here is selected
+# unless an install asks for it. Removed while apt is pinned to a snapshot.
+Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
