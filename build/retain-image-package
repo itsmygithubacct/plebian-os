@@ -8,6 +8,12 @@
 # the package: a hold still lets apt-get install --reinstall select a higher
 # version from that archive.
 #
+# The new deb and index are staged and checked in a private directory. The
+# deb is published first and is not rewritten when the same bytes are already
+# there. Packages is then replaced by rename. Older debs and Packages.gz are
+# removed only after that rename. A failed index build leaves the previous
+# index in place. Concurrent calls take the same lock.
+#
 # PLEBIAN_OS_IMAGE_ROOT, when set, is the filesystem root to update. The
 # installer calls this with the variable unset, inside the target.
 set -eu
@@ -97,14 +103,27 @@ if [ -L "$state" ]; then
 fi
 mkdir -p -- "$state"
 chmod 0755 -- "$state"
-incoming="$state/.incoming"
-install -m 0644 -- "$src" "$incoming"
-find "$state" -mindepth 1 -maxdepth 1 -type f \( -name '*.deb' -o -name 'Packages' -o -name 'Packages.gz' \) -exec rm -f -- {} +
-mv -- "$incoming" "$state/$name"
-chmod 0644 -- "$state/$name"
+lock="$state/.lock"
+if [ -L "$lock" ]; then
+    echo "retain-image-package: lock is a symlink" >&2
+    exit 1
+fi
+exec 9>"$lock"
+flock 9
 
-python3 - "$state/$name" "$state/Packages" "$name" <<'PY'
+find "$state" -mindepth 1 -maxdepth 1 -type d -name '.stage.*' -exec rm -rf -- {} +
+stage=$(mktemp -d -- "$state/.stage.XXXXXX")
+cleanup() {
+    if [ -n "${stage:-}" ] && [ -d "$stage" ] && [ ! -L "$stage" ]; then
+        rm -rf -- "$stage"
+    fi
+}
+trap cleanup EXIT
+
+install -m 0644 -- "$src" "$stage/payload"
+python3 - "$stage/payload" "$stage/Packages" "$name" "$package" "$version" "$arch" <<'PY'
 import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -112,7 +131,11 @@ from pathlib import Path
 deb = Path(sys.argv[1])
 packages = Path(sys.argv[2])
 filename = sys.argv[3]
-data = deb.read_bytes()
+expect_package, expect_version, expect_arch = sys.argv[4:7]
+
+def fail(message):
+    sys.stderr.write("retain-image-package: " + message + "\n")
+    raise SystemExit(1)
 
 def field(name):
     result = subprocess.run(
@@ -120,31 +143,107 @@ def field(name):
         check=True, capture_output=True, text=True)
     return result.stdout.strip("\n")
 
+if "/" in filename or filename.startswith("."):
+    fail("refusing index filename")
+got_package = field("Package")
+got_version = field("Version")
+got_arch = field("Architecture")
+if (got_package, got_version, got_arch) != (expect_package, expect_version, expect_arch):
+    fail("disc package does not match the installed package")
+
+md5 = hashlib.md5()
+sha = hashlib.sha256()
+size = 0
+# One megabyte at a time. The image deb is hundreds of megabytes.
+with deb.open("rb") as handle:
+    while True:
+        chunk = handle.read(1024 * 1024)
+        if not chunk:
+            break
+        md5.update(chunk)
+        sha.update(chunk)
+        size += len(chunk)
+if size <= 0:
+    fail("disc package is empty")
+
 description = field("Description")
+if not description:
+    fail("disc package has no description")
 lines = description.split("\n")
 body = ["Description: " + lines[0]]
 body.extend(lines[1:])
 rows = [
-    "Package: " + field("Package"),
-    "Version: " + field("Version"),
-    "Architecture: " + field("Architecture"),
+    "Package: " + got_package,
+    "Version: " + got_version,
+    "Architecture: " + got_arch,
     "Maintainer: " + field("Maintainer"),
 ]
 provides = field("Provides")
 if provides:
     rows.append("Provides: " + provides)
+digest = sha.hexdigest()
 rows.extend([
     "Filename: " + filename,
-    "Size: " + str(len(data)),
-    "MD5sum: " + hashlib.md5(data).hexdigest(),
-    "SHA256: " + hashlib.sha256(data).hexdigest(),
+    "Size: " + str(size),
+    "MD5sum: " + md5.hexdigest(),
+    "SHA256: " + digest,
     "Section: " + field("Section"),
     "Priority: " + field("Priority"),
     *body,
     "",
 ])
 text = "\n".join(rows)
-packages.write_text(text)
+required = {
+    "Package: " + got_package,
+    "Version: " + got_version,
+    "Architecture: " + got_arch,
+    "Filename: " + filename,
+    "Size: " + str(size),
+    "SHA256: " + digest,
+}
+if not text.endswith("\n") or not required.issubset(text.split("\n")):
+    fail("index failed validation")
+temporary = packages.with_name(".Packages.tmp")
+with temporary.open("w", encoding="utf-8") as handle:
+    handle.write(text)
+    handle.flush()
+    os.fsync(handle.fileno())
+os.replace(temporary, packages)
 PY
+grep -F -x "Package: $package" -- "$stage/Packages" >/dev/null
+grep -F -x "Version: $version" -- "$stage/Packages" >/dev/null
+grep -F -x "Architecture: $arch" -- "$stage/Packages" >/dev/null
+grep -F -x "Filename: $name" -- "$stage/Packages" >/dev/null
+
+published="$state/$name"
+if [ -L "$published" ] || [ -L "$state/Packages" ]; then
+    echo "retain-image-package: published repository entry is a symlink" >&2
+    exit 1
+fi
+if [ -e "$state/Packages" ] && [ ! -f "$state/Packages" ]; then
+    echo "retain-image-package: Packages is not a regular file" >&2
+    exit 1
+fi
+if [ -e "$published" ]; then
+    if [ ! -f "$published" ]; then
+        echo "retain-image-package: published deb is not a regular file" >&2
+        exit 1
+    fi
+    if ! cmp -s -- "$stage/payload" "$published"; then
+        echo "retain-image-package: published deb differs: $name" >&2
+        exit 1
+    fi
+else
+    mv -- "$stage/payload" "$published"
+    chmod 0644 -- "$published"
+fi
+mv -f -- "$stage/Packages" "$state/Packages"
 chmod 0644 -- "$state/Packages"
+
+# The new deb and index are visible. Only then drop the previous repository
+# files. A retry finds them still present when this step was not reached.
+find "$state" -mindepth 1 -maxdepth 1 -type f \
+    ! -name "$name" ! -name Packages ! -name .lock \
+    \( -name '*.deb' -o -name 'Packages.gz' -o -name '.incoming' \) \
+    -exec rm -f -- {} +
 echo "retain-image-package: kept $name"

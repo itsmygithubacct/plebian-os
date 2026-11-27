@@ -780,6 +780,108 @@ class OwnedImagePackage(unittest.TestCase):
             )
             self.assertNotEqual(self._field(early, "Version"), self._field(first, "Version"))
 
+    def _install_image(self, root, deb):
+        admin = root / "var/lib/dpkg"
+        (admin / "updates").mkdir(parents=True)
+        (admin / "info").mkdir()
+        (admin / "status").write_text("")
+        (admin / "available").write_text("")
+        installed = subprocess.run(
+            ["dpkg", f"--root={root}", "--force-not-root",
+             "--force-script-chrootless", "--install", str(deb)],
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH},
+        )
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+
+    def _retain(self, root, disc, path=PATH):
+        return subprocess.run(
+            [str(ROOT / "build" / "retain-image-package"), str(disc)],
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": path, "PLEBIAN_OS_IMAGE_ROOT": str(root)},
+        )
+
+    def test_retain_keeps_the_published_index_when_refresh_fails(self):
+        script = (ROOT / "build" / "retain-image-package").read_text()
+        self.assertNotIn("read_bytes", script)
+        self.assertIn("handle.read(1024 * 1024)", script)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            deb = self._identity_deb(root, "minimal", "minimal.deb")
+            installed = root / "installed"
+            self._install_image(installed, deb)
+            disc = root / "disc"
+            pooled = disc / self._pool_relative(deb)
+            pooled.parent.mkdir(parents=True)
+            pooled.write_bytes(deb.read_bytes())
+            state = installed / "var/lib/plebian-os/image-package"
+            first = self._retain(installed, disc)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(first.stdout, f"retain-image-package: kept {pooled.name}\n")
+            published = state / pooled.name
+            self.assertEqual(published.read_bytes(), deb.read_bytes())
+            packages = (state / "Packages").read_bytes()
+            self.assertIn(b"Filename: " + pooled.name.encode(), packages)
+            self.assertIn(b"SHA256: ", packages)
+            published_inode = published.stat().st_ino
+            leftover = state / "previous.deb"
+            leftover.write_bytes(b"previous-deb\n")
+            stale_index = state / "Packages.gz"
+            stale_index.write_bytes(b"stale-index\n")
+
+            fake = root / "fake-bin"
+            fake.mkdir()
+            (fake / "python3").write_text("#!/bin/sh\nexit 1\n")
+            os.chmod(fake / "python3", 0o755)
+            failed = self._retain(installed, disc, f"{fake}:{PATH}")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual((state / "Packages").read_bytes(), packages)
+            self.assertEqual(published.read_bytes(), deb.read_bytes())
+            self.assertEqual(published.stat().st_ino, published_inode)
+            self.assertEqual(leftover.read_bytes(), b"previous-deb\n")
+            self.assertEqual(stale_index.read_bytes(), b"stale-index\n")
+            self.assertFalse(any(state.glob(".stage.*")))
+            self.assertFalse((state / ".incoming").exists())
+
+            retried = self._retain(installed, disc)
+            self.assertEqual(retried.returncode, 0, retried.stderr)
+            self.assertEqual((state / "Packages").read_bytes(), packages)
+            self.assertEqual(published.stat().st_ino, published_inode)
+            self.assertFalse(leftover.exists())
+            self.assertFalse(stale_index.exists())
+            names = sorted(path.name for path in state.iterdir())
+            self.assertEqual(names, [".lock", "Packages", pooled.name])
+
+            published.write_bytes(published.read_bytes() + b"\n")
+            refused = self._retain(installed, disc)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("published deb differs", refused.stderr)
+            self.assertEqual((state / "Packages").read_bytes(), packages)
+            self.assertTrue(published.read_bytes().endswith(b"\n"))
+            published.write_bytes(deb.read_bytes())
+
+            first_run = self._retain(installed, disc)
+            second_run = subprocess.Popen(
+                [str(ROOT / "build" / "retain-image-package"), str(disc)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                env={**os.environ, "PATH": PATH, "PLEBIAN_OS_IMAGE_ROOT": str(installed)},
+            )
+            third_run = subprocess.Popen(
+                [str(ROOT / "build" / "retain-image-package"), str(disc)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                env={**os.environ, "PATH": PATH, "PLEBIAN_OS_IMAGE_ROOT": str(installed)},
+            )
+            self.assertEqual(first_run.returncode, 0, first_run.stderr)
+            second_out, second_err = second_run.communicate()
+            third_out, third_err = third_run.communicate()
+            self.assertEqual(second_run.returncode, 0, second_err)
+            self.assertEqual(third_run.returncode, 0, third_err)
+            self.assertEqual(second_out, first_run.stdout)
+            self.assertEqual(third_out, first_run.stdout)
+            self.assertEqual((state / "Packages").read_bytes(), packages)
+            self.assertEqual(published.read_bytes(), deb.read_bytes())
+            self.assertFalse(any(state.glob(".stage.*")))
+
     def test_remaster_builds_the_image_package_before_the_disc_repository(self):
         remaster = REMASTER.read_text()
         preseed = PRESEED.read_text()
