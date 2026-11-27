@@ -1192,7 +1192,25 @@ fi
 # dependencies. Uncoordinated local builds retain a conservative opt-in
 # default; the 0.1.9 release policy requires an immutable version and installer
 # checksum and the release loader rejects any different setting.
-if [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ]; then
+if [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ] && [ "$PACKAGED_RUNTIME" = 1 ]; then
+    if [ "$DRY_RUN" = 1 ]; then
+        log "would verify uv and uvx from the installed image package"
+    else
+        uv_owner="$(dpkg-query -S /usr/bin/uv 2>/dev/null || true)"
+        uvx_owner="$(dpkg-query -S /usr/bin/uvx 2>/dev/null || true)"
+        uv_package="${uv_owner%: /usr/bin/uv}"
+        uv_actual="$(/usr/bin/uv --version 2>/dev/null || true)"
+        if [[ "$uv_package" =~ ^plebian-os-image-files(\+[0-9a-f]{64})?$ ]] \
+            && [ "$uvx_owner" = "$uv_package: /usr/bin/uvx" ] \
+            && [ -x /usr/bin/uvx ] \
+            && uv_version_matches_pin "$uv_actual" "${PLEBIAN_OS_UV_VERSION:-}"; then
+            log "verified packaged $uv_actual"
+        else
+            warn "the installed image package must provide the pinned uv and uvx"
+            failed+=("packaged uv")
+        fi
+    fi
+elif [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ]; then
     # Pin the uv version via the versioned installer URL, download to a file (not
     # a pipe), and verify its sha256 before executing it as root. Set
     # PLEBIAN_OS_UV_VERSION (e.g. 0.5.11) and PLEBIAN_OS_UV_INSTALLER_SHA256 to

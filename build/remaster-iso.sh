@@ -2566,6 +2566,10 @@ python3 "$HERE/provision/install-image-models.py" \
     --materialize-paradee-venv "$WORK/paradee-venv" \
     --paradee-wheels "$WORK/paradee-wheels"
 image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")
+if [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ]; then
+    bash "$HERE/build/stage-image-uv.sh" "$PLEBIAN_OS_UV_VERSION" "$image_arch" "$WORK/image-uv"
+    image_cmd+=(--tree "$WORK/image-uv:/usr")
+fi
 "${image_cmd[@]}"
 image_payload_package="$(dpkg-deb -f "$image_deb" Package)"
 image_payload_version="$(dpkg-deb -f "$image_deb" Version)"

@@ -6264,7 +6264,11 @@ write_source_tool_manifest() {
     else
         go_version="$(as_user bash -lc 'go version' 2>/dev/null || true)"
     fi
-    uv_version="$(/usr/local/bin/uv --version 2>/dev/null || true)"
+    if [ "$PACKAGED_PLEB" = 1 ]; then
+        uv_version="$(/usr/bin/uv --version 2>/dev/null || true)"
+    else
+        uv_version="$(/usr/local/bin/uv --version 2>/dev/null || true)"
+    fi
     engine="$(as_user env "${install_env[@]}" "$KILIX_LAUNCHER" --which 2>/dev/null | head -1 || true)"
     if [ -n "$engine" ] && [ -x "$engine" ]; then
         engine_version="$(as_user env "${install_env[@]}" "$engine" --version 2>/dev/null | head -1 || true)"
