@@ -27,14 +27,20 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   selected both system commands with Kilix `0.2.3+packaging7` without a build.
   First boot now downloads the published compact archive (239 MB on amd64,
   173 MB on arm64).
-- The installer now carries Kilix 0.2.3+packaging14, TUI Utils
-  0.3.1+packaging2, Needle 0.20261116+packaging4 and Content 0.4.0+packaging3.
-  The desktop installs Ask, its runtime dependencies and the docked Media Player from the disc.
+- The installer carries Kilix 0.2.3+packaging15, Kilix 95 0.2.3+packaging6,
+  Amp 0.20261029+packaging4, TUI Utils 0.3.1+packaging2, Needle
+  0.20261116+packaging7 and Content 0.4.0+packaging3, with the Ask engine
+  0.48.2+git20261123.c76d1297-1. The desktop installs Ask, its runtime
+  dependencies and the docked Media Player from the disc.
   Ask offers its optional command model on first use. On older desktops with
   a Kilix checkout, first boot can still install Needle from the catalog when
   the Needle package is missing.
 - Closure rollback now selects the most recent snapshot when two releases
-  were selected within the same second.
+  were selected within the same second. That checkout behaviour is not the
+  packaged update path.
+- `releases/0.2.4-notes.md` records the unpublished kilix-llm stack (llama.cpp
+  v1.0.0, draft-and-judge, and the model catalogue) and the PuzzLLM harness
+  choice. Kilix's install pin does not move to those branches in this tree.
 
 ## [0.2.3] — 2026-11-16
 
