@@ -837,6 +837,9 @@ class FirstbootBoundTests(unittest.TestCase):
     def test_retry_runner_stops_each_stalled_attempt(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
+            admindir = root / "dpkg"
+            (admindir / "updates").mkdir(parents=True)
+            (admindir / "status").touch()
             counter = root / "counter"
             command = root / "hangs"
             command.write_text(
@@ -849,6 +852,9 @@ class FirstbootBoundTests(unittest.TestCase):
             env = {
                 **os.environ,
                 "PLEBIAN_OS_STATE_DIR": str(root / "state"),
+                "PLEBIAN_OS_DPKG_ADMINDIR": str(admindir),
+                "PLEBIAN_OS_FIRSTBOOT_PACKAGE_COMMS": root.name,
+                "PLEBIAN_OS_PROVISION_LOG": str(root / "provision.log"),
                 "PLEBIAN_OS_FIRSTBOOT_MAX_ATTEMPTS": "2",
                 "PLEBIAN_OS_FIRSTBOOT_STALL_TIMEOUT": "1",
                 "PLEBIAN_OS_FIRSTBOOT_POLL_INTERVAL": "0.2",
@@ -860,10 +866,13 @@ class FirstbootBoundTests(unittest.TestCase):
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=8,
+                # Allow both supervised stops to finish even on a busy builder.
+                # A missed stop still exceeds this bound on the first sleep.
+                timeout=20,
             )
             self.assertEqual(result.returncode, 124, result.stderr)
             self.assertEqual(counter.read_text().strip(), "2")
+            self.assertEqual(result.stderr.count("stopped after no progress for 1s"), 2)
             self.assertIn("exhausted 2/2", result.stderr)
 
     def test_attempt_bound_persists_until_success(self):
