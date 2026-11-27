@@ -227,9 +227,11 @@ for f in "$target/etc/apt/sources.list" "$sources"/*; do
         "$list"|*/plebian-os-installer.list|*/plebian-os-installer-online.list) continue ;;
     esac
     name=${f##*/}
+    # Match APT's source-part filenames. Backups must stay disabled.
     case "$name" in
+        .*|*[!A-Za-z0-9_.-]*) continue ;;
         *.sources) copy_stanzas "$f" ;;
-        *) copy_oneline "$f" ;;
+        *.list) copy_oneline "$f" ;;
     esac
 done
 

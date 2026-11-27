@@ -229,6 +229,19 @@ class SourceSelectionTests(unittest.TestCase):
         )
         self.assertEqual(prepare_failed["log"], "")
 
+    def test_retired_source_files_do_not_disable_debian_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            parts = Path(td) / "etc/apt/sources.list.d"
+            parts.mkdir(parents=True)
+            for name in ("removed.list.save", "bad name.list", "old.list~", ".hidden.list"):
+                (parts / name).write_text("deb https://retired.invalid/debian trixie main\n")
+            (parts / "current-1.list").write_text("deb https://deb.debian.org/debian trixie main\n")
+            subprocess.run([str(HELPER), "prepare"], env={**os.environ, "TARGET": td}, check=True)
+            online = (parts / "plebian-os-installer-online.list").read_text()
+            self.assertNotIn("retired.invalid", online)
+            self.assertIn("https://deb.debian.org/debian trixie main", online)
+            self.assertIn("trixie-updates", online)
+
     def test_configured_debian_sources_are_kept_and_the_production_suite_is_not(self):
         with tempfile.TemporaryDirectory(prefix="installer-apt-") as td:
             target = Path(td)
