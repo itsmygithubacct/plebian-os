@@ -1,7 +1,7 @@
 # Debian packages carried in the installer disc repository.
 # Written by build/refresh-disc-closure.sh; do not edit by hand.
 # snapshot: 20261116T000000Z
-# for: accountsservice build-essential ca-certificates cmake curl ffmpeg fprintd git glslc libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd xserver-xorg
+# for: accountsservice build-essential ca-certificates cmake curl ffmpeg fprintd git glslc libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd unzip xserver-xorg
 # FILE SHA256 BYTES URL
 accountsservice_23.13.9-7_amd64.deb f63a8ee4a1c2b759637d0d0826da5feffd561a38627ef066b330db533761a221 90396 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/accountsservice/accountsservice_23.13.9-7_amd64.deb
 adduser_3.152_all.deb e50984d2e1ef6300e3fd51303839842189a077b10cb5cadff1923df10c61c493 190932 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/adduser/adduser_3.152_all.deb
@@ -618,6 +618,7 @@ tk8.6-blt2.5_2.5.3+dfsg-8_amd64.deb 9f9ba386406c21e14b706ba137f1fe09d025636e2099
 udev_257.13-1~deb13u1_amd64.deb a9d751b4d73a489120ef68a21caedf0b58fba80598fb22a17f85060f308bfe7e 1418624 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/s/systemd/udev_257.13-1%7edeb13u1_amd64.deb
 udiskie_2.5.7-2_all.deb 43e25f9fd69a60f3e4313e46a9ab35edf20964a8a7ab15388e14e667d86e1b92 84348 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/u/udiskie/udiskie_2.5.7-2_all.deb
 udisks2_2.10.1-12.1+deb13u2_amd64.deb 52d8b25704b7bd43f8ec78468796c0f388c73bdec794c23d7201c94504a9973c 450236 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/u/udisks2/udisks2_2.10.1-12.1%2bdeb13u2_amd64.deb
+unzip_6.0-29+deb13u1_amd64.deb fc11f8736bdec6fc46a6864f75bce0c8206a790df37dbcab5ddb25b1bf0f58f0 172916 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/u/unzip/unzip_6.0-29%2bdeb13u1_amd64.deb
 upower_1.90.9-1_amd64.deb 0417b54999efcac640a797c1c78576253a0c847ba82df4cedca2add607c998ff 94296 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/u/upower/upower_1.90.9-1_amd64.deb
 x11-common_7.7+24+deb13u1_all.deb 57a981938506b26dc552f19cafeaa8c04e9b59dc7508509151f8507a9d4e5f24 216864 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xorg/x11-common_7.7%2b24%2bdeb13u1_all.deb
 x11-utils_7.7+7_amd64.deb 239d8a87b464cbe370d63029820218a52c5bfa1f0dfeb74f7cfe7d0df017046b 181524 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/x11-utils/x11-utils_7.7%2b7_amd64.deb

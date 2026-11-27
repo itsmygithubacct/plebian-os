@@ -59,7 +59,7 @@ Depends: kilix (>= 0.2.3+packaging15), kilix-95 (>= 0.2.3+packaging6),
  accountsservice, lightdm, lightdm-gtk-greeter, pulseaudio, pulseaudio-utils,
  python3-venv, xserver-xorg, fprintd,
  build-essential, cmake, pkg-config, rsync, glslc, libvulkan-dev, spirv-headers,
- libopenblas-dev, ffmpeg,
+ libopenblas-dev, ffmpeg, unzip,
  plebian-desktop-base (= ${binary:Version}), ${misc:Depends}
 Description: Pleb desktop
  This metapackage installs the Pleb and Kilix 95 desktop, the multiplexer,
@@ -77,6 +77,10 @@ Description: Pleb desktop
  has no network package source. The installer disc carries that program and
  the libraries it still needs. Speech models stay a separate, consented
  install.
+ .
+ It installs unzip so the voice installer can extract a pinned speech
+ library and model archive. The installer disc carries that program. The
+ archives stay a separate, consented download.
 
 Package: task-pleb-desktop
 Architecture: all

@@ -13,6 +13,10 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   polkit approval. The fingerprint PAM module is not installed, so login
   authentication stays on the passphrase. A machine with no reader still fails
   `kilix fingerlock doctor`.
+- The desktop depends on unzip so the voice installer can extract a pinned
+  speech library and model archive on an offline install. The installer disc
+  carries unzip 6.0-29+deb13u1. The libraries it needs are already in the
+  base system. Speech archives stay a separate, consented download.
 - The desktop depends on ffmpeg so dictation can decode and chunk audio on
   an offline install. The installer disc carries ffmpeg 7.1.5-0+deb13u1 and
   the eight packages apt still adds for it.

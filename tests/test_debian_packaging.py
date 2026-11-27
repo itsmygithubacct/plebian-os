@@ -306,7 +306,7 @@ class DebianPackagingTests(unittest.TestCase):
             "pulseaudio-utils", "python3-venv", "xserver-xorg", "fprintd",
             # llama.cpp's first-use build (kilix llama): CPU, Vulkan, OpenBLAS
             "build-essential", "cmake", "pkg-config", "rsync", "glslc",
-            "libvulkan-dev", "spirv-headers", "libopenblas-dev", "ffmpeg",
+            "libvulkan-dev", "spirv-headers", "libopenblas-dev", "ffmpeg", "unzip",
             "plebian-desktop-base (= ${binary:Version})", "${misc:Depends}",
         })
         self.assertIn("Depends: pleb-desktop (= ${binary:Version}), ${misc:Depends}",

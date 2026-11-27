@@ -1,3 +1,9 @@
+plebian-os (0.2.4~alpha3+ask14) UNRELEASED; urgency=medium
+
+  * Include unzip for first-use speech model installation.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 13:01:47 -0000
+
 plebian-os (0.2.4~alpha3+ask13) UNRELEASED; urgency=medium
 
   * Remove the closure selector from the installer image and OS tools
