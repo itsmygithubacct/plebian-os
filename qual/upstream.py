@@ -101,7 +101,7 @@ def open_objects(
 
     A local checkout is used only when it already has the commit and every
     advertised tip. A stale local main must not hide that the commit is an
-    ancestor of the live tip. The caller chose ``commit`` from ``ls-remote``.
+    ancestor of the live tip. An explicit candidate may exist only locally.
     """
 
     assert_fetchable(url)
@@ -135,7 +135,19 @@ def open_objects(
             check=False,
             env=env,
         )
-        if completed.returncode != 0 or not complete(dest):
+        if completed.returncode != 0:
+            return None
+        if rev_parse(dest, commit) != commit and local is not None and rev_parse(local, commit) == commit:
+            # Import the candidate object only. Publication is still decided
+            # against the refs advertised by the remote, never a local branch.
+            fetched = subprocess.run(
+                ["git", "-C", str(dest), "fetch", "-q", "--no-tags",
+                 str(local.resolve()), commit],
+                capture_output=True, check=False, env=env,
+            )
+            if fetched.returncode != 0:
+                return None
+        if not complete(dest):
             return None
     return dest
 

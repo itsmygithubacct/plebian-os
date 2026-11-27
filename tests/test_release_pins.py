@@ -280,6 +280,12 @@ class GenerateTests(unittest.TestCase):
         init_repo(repo)
         bare = self.root / "local.git"
         bare_clone(repo, bare)
+        publisher = self.root / "publisher"
+        git(self.root, "clone", "-q", str(bare), str(publisher))
+        git(publisher, "config", "user.name", "Fixture")
+        git(publisher, "config", "user.email", "fixture@example.invalid")
+        commit_file(publisher, "upstream.txt", "published\n", "published advance")
+        git(publisher, "push", "-q", "origin", "HEAD:main")
         local_only = commit_file(repo, "local.txt", "local\n", "local only")
         url = file_url(bare)
         status, report = generate(
