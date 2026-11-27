@@ -1,3 +1,10 @@
+plebian-os (0.2.4~alpha3+ask12) UNRELEASED; urgency=medium
+
+  * Install FFmpeg and fprintd with the desktop and carry their required
+    Debian packages on the offline installer disc.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 12:45:17 -0000
+
 plebian-os (0.2.4~alpha3+ask8.1) UNRELEASED; urgency=medium
 
   * Give the revised first-boot and update scripts a distinct package
