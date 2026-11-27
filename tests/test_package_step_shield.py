@@ -124,6 +124,23 @@ class PackageStepShieldTests(unittest.TestCase):
         self.assertEqual(rc, 130)
         self.assertIn("interrupted; rolling back", log.read_text())
 
+    def test_a_step_on_a_live_terminal_keeps_the_terminal_as_its_stdio(self):
+        """Interactive output is the step's own: apt draws its progress bars on
+        the terminal, so the step must not be handed pipes or /dev/null."""
+        self.helper.write_text(
+            "#!/usr/bin/python3 -I\n"
+            "import os\n"
+            "open(os.environ['STARTED'], 'w').close()\n"
+            "open(os.environ['FINISHED'], 'w').write(' '.join("
+            "os.readlink('/proc/self/fd/%d' % fd) for fd in (0, 1, 2)))\n")
+        script = self._shielded_native() + "\nnative_runtime_command status\nexit 0\n"
+        rc, output = press_ctrl_c(script, self.env, self.base / "never-started", timeout=10)
+        self.assertEqual(rc, 0, output)
+        links = self.finished.read_text().split()
+        self.assertEqual(len(links), 3)
+        for link in links:
+            self.assertTrue(link.startswith("/dev/pts/"), links)
+
     def test_update_refuses_a_half_installed_package_database(self):
         bin_dir = self.base / "bin"
         bin_dir.mkdir()

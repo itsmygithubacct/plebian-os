@@ -7,7 +7,9 @@ touching a single operator-controlled choice.
 """
 
 import fcntl
+import hashlib
 import os
+import pty
 import re
 import shutil
 import shlex
@@ -225,7 +227,8 @@ class ClosureSelectionTests(unittest.TestCase):
         ) + "\n"
 
     def _run(self, base: Path, *args, fail_after=None, check_ancestry=False,
-             env_extra=None, trust_tag=True, pass_fds=()):
+             env_extra=None, trust_tag=True, pass_fds=(), popen=False,
+             command=None, dead_tty=False):
         env = {
             "HOME": str(base / "home"),
             "PATH": os.environ["PATH"],
@@ -248,7 +251,20 @@ class ClosureSelectionTests(unittest.TestCase):
             )
             if tag.returncode == 0:
                 env["PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA"] = tag.stdout.strip()
-        return subprocess.run([str(SELECT), *args], env=env, text=True,
+        argv = [str(SELECT), *args] if command is None else command
+        if dead_tty:
+            # The terminal hung up: every write to the descriptors fails with EIO.
+            master, slave = pty.openpty()
+            os.close(master)
+            try:
+                return subprocess.Popen(argv, env=env, stdin=slave, stdout=slave,
+                                        stderr=slave, pass_fds=pass_fds)
+            finally:
+                os.close(slave)
+        if popen:
+            return subprocess.Popen(argv, env=env, text=True, pass_fds=pass_fds,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return subprocess.run(argv, env=env, text=True,
                               capture_output=True, check=False, pass_fds=pass_fds)
 
     @staticmethod
@@ -331,6 +347,64 @@ class ClosureSelectionTests(unittest.TestCase):
             return []
         return sorted(p for p in recovery.iterdir()
                       if p.name.startswith("closure-rollback."))
+
+    @staticmethod
+    def _frozen_clock(base: Path, epoch: int) -> dict:
+        """PATH for a selector whose every selection lands in one UTC second.
+
+        `date` without an explicit time reports `epoch`; a date it is handed
+        (-d, -r, -f, -s) is passed through, so a conversion still works. A
+        recovery record made by `mktemp -d .../closure-rollback.*.XXXXXX`
+        gets a descending suffix: a later record's random part sorts before an
+        earlier one's, the order a real random suffix gave about half the
+        time. Only that template is changed; every other mktemp is real.
+        """
+        bindir = base / "frozen-clock-bin"
+        bindir.mkdir()
+        date = shutil.which("date")
+        mktemp = shutil.which("mktemp")
+        (bindir / "date").write_text(
+            "#!/bin/bash\n"
+            'for arg in "$@"; do\n'
+            '    case "$arg" in\n'
+            "        -d*|--date|--date=*|-r*|--reference|--reference=*|-f*|--file|--file=*|-s*|--set|--set=*)\n"
+            f'            exec {shlex.quote(date)} "$@" ;;\n'
+            "    esac\n"
+            "done\n"
+            f'exec {shlex.quote(date)} -d @{int(epoch)} "$@"\n')
+        counter = bindir / "record-count"
+        (bindir / "mktemp").write_text(
+            "#!/bin/bash\n"
+            'if [ "$#" = 2 ] && [ "$1" = -d ]; then\n'
+            '    case "$2" in\n'
+            "        */closure-rollback.*.XXXXXX)\n"
+            f"            n=$(cat {shlex.quote(str(counter))} 2>/dev/null || printf 0)\n"
+            f"            printf '%s\\n' \"$((n + 1))\" >{shlex.quote(str(counter))}\n"
+            "            dir=\"${2%XXXXXX}$(printf '%06d' \"$((999999 - n))\")\"\n"
+            '            mkdir -m 0700 -- "$dir" || exit 1\n'
+            "            printf '%s\\n' \"$dir\"\n"
+            "            exit 0 ;;\n"
+            "    esac\n"
+            "fi\n"
+            f'exec {shlex.quote(mktemp)} "$@"\n')
+        for tool in ("date", "mktemp"):
+            (bindir / tool).chmod(0o755)
+        return {"PATH": f"{bindir}:{os.environ['PATH']}"}
+
+    @staticmethod
+    def _record_stamp(epoch: int) -> str:
+        return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(epoch))
+
+    @staticmethod
+    def _last_in_glob_order(recovery: Path, locale="C") -> str:
+        """The record every selector before 0.2.3 restores: the last
+        unrestored name in the shell's glob order."""
+        loop = ('for c in "$1"/closure-rollback.*; do '
+                '[ -e "$c/restored" ] || r=${c##*/}; done; printf %s "$r"')
+        env = dict(os.environ, LC_ALL=locale)
+        return subprocess.run(["bash", "-c", loop, "bash", str(recovery)],
+                              env=env, text=True, capture_output=True,
+                              check=True).stdout
 
     # ── a complete closure selects ──────────────────────────────────────────
     def test_a_bare_repository_is_an_acceptable_source(self):
@@ -1118,6 +1192,544 @@ class ClosureSelectionTests(unittest.TestCase):
         self.assertEqual(selected.returncode, 0, selected.stderr)
         return session
 
+    def test_a_repeated_hop_rollback_finds_its_own_spent_record_and_succeeds(self):
+        """The hop driver died after this rollback ran, before it cleared its
+        own marker; its recovery asks again with the same trusted tag. The
+        call pattern is the published driver's: --rollback and the tag object."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session = self._selected_split_fixture(base)
+            closure = session.with_name("closure.env")
+            tag = subprocess.run(
+                ["git", "-C", str(base / "src"), "rev-parse", "refs/tags/v0.2.1"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            # The hop driver names the split layout, as it does on every call.
+            tagged = {"PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA": tag,
+                      "PLEBIAN_OS_CLOSURE_LAYOUT": "split"}
+            first = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertFalse(closure.exists())
+            restored = session.read_bytes()
+            again = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertIn("already rolled back", again.stdout)
+            self.assertEqual(session.read_bytes(), restored)
+            self.assertFalse(closure.exists())
+            # A manual rollback, another hop's tag, or a closure that is not the
+            # one the record saved is still the hard failure.
+            manual = self._run(base, "--rollback",
+                               env_extra={"PLEBIAN_OS_CLOSURE_LAYOUT": "split"})
+            self.assertNotEqual(manual.returncode, 0)
+            self.assertIn("no split closure to roll back to", manual.stderr)
+            other = self._run(base, "--rollback", env_extra={
+                "PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA": "1" * 40,
+                "PLEBIAN_OS_CLOSURE_LAYOUT": "split"})
+            self.assertNotEqual(other.returncode, 0)
+            self.assertIn("no split closure to roll back to", other.stderr)
+            with session.open("a") as stream:
+                stream.write("OPERATOR_NOTE=changed-since\n")
+            moved = self._run(base, "--rollback", env_extra=tagged)
+            self.assertNotEqual(moved.returncode, 0)
+            self.assertIn("is already restored and the installed session or closure has changed since",
+                          moved.stderr)
+            self.assertIn("release-hop/active", moved.stderr)
+            closure.write_text("PLEBIAN_OS_VERSION=0.2.1\n")
+            selected = self._run(base, "--rollback", env_extra=tagged)
+            self.assertNotEqual(selected.returncode, 0)
+
+    def test_a_repeated_hop_rollback_never_walks_back_to_an_older_record(self):
+        """Records are never pruned and a completed hop leaves its record
+        unspent, so a machine with selection history has an older unspent
+        record when a later hop is rolled back twice. The repeat must answer
+        from the hop's own spent record and must not restore the older one,
+        whether the older record carries another tag or the same one."""
+        for older in ("another tag", "the same tag"):
+            with self.subTest(older=older), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                session = self._selected_split_fixture(base)
+                tag = subprocess.run(
+                    ["git", "-C", str(base / "src"), "rev-parse", "refs/tags/v0.2.1"],
+                    capture_output=True, text=True, check=True).stdout.strip()
+                own = self._recovery_records(base)[0]
+                earlier = own.parent / "closure-rollback.20200101T000000Z.AAAAAA"
+                shutil.copytree(own, earlier)
+                (earlier / "session.env").write_bytes(b"# an older hop's saved session\n")
+                if older == "another tag":
+                    meta = (earlier / "meta").read_text().replace(tag, "2" * 40)
+                    (earlier / "meta").write_text(meta)
+                tagged = {"PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA": tag,
+                          "PLEBIAN_OS_CLOSURE_LAYOUT": "split"}
+                first = self._run(base, "--rollback", env_extra=tagged)
+                self.assertEqual(first.returncode, 0, first.stderr)
+                self.assertTrue((own / "restored").exists())
+                restored = session.read_bytes()
+                self.assertNotEqual(restored, b"# an older hop's saved session\n")
+                again = self._run(base, "--rollback", env_extra=tagged)
+                self.assertEqual(again.returncode, 0, again.stderr)
+                self.assertIn("already rolled back", again.stdout)
+                self.assertEqual(session.read_bytes(), restored)
+                self.assertFalse((earlier / "restored").exists(), "the older record is untouched")
+                # Without a trusted tag a rollback is a deliberate one and still
+                # undoes the older hop, as it always did.
+                manual = self._run(base, "--rollback",
+                                   env_extra={"PLEBIAN_OS_CLOSURE_LAYOUT": "split"})
+                self.assertEqual(manual.returncode, 0, manual.stderr)
+                self.assertTrue((earlier / "restored").exists())
+
+    def test_real_pleb_recovery_settles_a_hop_whose_record_is_already_restored(self):
+        """The state a dropped terminal leaves: the selector's record is stamped
+        restored, the closure is the pre-hop one, and Pleb's hop marker still
+        says `selected`. Real Pleb recovery drives the real selector."""
+        pleb_repo = os.environ.get("PLEBIAN_OS_PLEB_REPO")
+        if not pleb_repo or not (Path(pleb_repo) / "bin/pleb").is_file():
+            self.skipTest("PLEBIAN_OS_PLEB_REPO is not set")
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session = self._selected_split_fixture(base)
+            closure = session.with_name("closure.env")
+            src = base / "src"
+            commit = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"],
+                                    capture_output=True, text=True, check=True).stdout.strip()
+            tag = subprocess.run(["git", "-C", str(src), "rev-parse", "refs/tags/v0.2.1"],
+                                 capture_output=True, text=True, check=True).stdout.strip()
+            record = self._recovery_records(base)[0]
+            baseline = [hashlib.sha256((record / "session.env").read_bytes()).hexdigest(), "absent"]
+            tagged = {"PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA": tag,
+                      "PLEBIAN_OS_CLOSURE_LAYOUT": "split"}
+            first = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertTrue((record / "restored").exists())
+            original = session.read_bytes()
+            # Pleb's side of the dropped hop: the cache, and the hop marker.
+            home = base / "home"
+            storage = home / ".local/gpu_terminal/pleb"
+            state = storage / "state/release-hop"
+            cache = storage / "cache/release-hop"
+            for directory in (state, cache / "selectors", cache / "tag-trust"):
+                directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+            repo = cache / "plebian-os.git"
+            origin = dict(INSTALLED_RELEASE_VALUES)["PLEBIAN_OS_REPO"]
+            subprocess.run(["git", "init", "-q", "--bare", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", origin], check=True)
+            subprocess.run(["git", "-C", str(repo), "fetch", "-q", str(src),
+                            "refs/tags/v0.2.1:refs/tags/v0.2.1"], check=True)
+            (cache / "selectors" / commit).write_bytes(SELECT.read_bytes())
+            (cache / "selectors" / commit).chmod(0o755)
+            (state / "active").write_text("\n".join((
+                "0.2.1", commit, tag, hashlib.sha256(SELECT.read_bytes()).hexdigest(),
+                "v0.2.1")) + "\n")
+            (state / "baseline").write_text("\n".join(baseline) + "\n")
+            (state / "phase").write_text("selected\n")
+            updater_log = base / "updater.log"
+            fake = base / "fake-updater"
+            fake.write_text(f"#!/bin/sh\necho \"$@\" >>{shlex.quote(str(updater_log))}\n")
+            fake.chmod(0o755)
+            root = base / "root"
+            env = {
+                "HOME": str(home), "PATH": os.environ["PATH"], "LANG": "C",
+                "GPU_TERMINAL_HOME": str(home / ".local/gpu_terminal"),
+                "PLEB_STORAGE_HOME": str(storage),
+                "PLEB_ENV_SYSTEM": str(session), "PLEB_CLOSURE_SYSTEM": str(closure),
+                "PLEB_ENV_USER": str(base / "no-user-session.env"),
+                "PLEB_CLOSURE_USER": str(base / "no-user-closure.env"),
+                "PLEBIAN_OS_MANAGED_INSTALL": "1",
+                "PLEBIAN_OS_CLOSURE_TEST_ROOT": str(root),
+                "PLEBIAN_OS_RECOVERY_BASE": str(root / "var/lib/plebian-os"),
+                "PLEBIAN_OS_SELECTOR_DST": str(root / "usr/local/bin/plebian-os-select-closure"),
+                "PLEBIAN_OS_UPDATER_DST": str(fake),
+                "PLEBIAN_OS_SELECT_TEST_SKIP_COMPONENT_ANCESTRY": "1",
+            }
+            for name in ("kilix", "kilix-desktops/kilix-95"):
+                directory = home / ".local/gpu_terminal/sources" / name
+                directory.mkdir(parents=True)
+                subprocess.run(["git", "init", "-q", str(directory)], check=True)
+            recovered = subprocess.run(
+                [str(Path(pleb_repo) / "bin/pleb"), "update", "--rollback", "--no-restart"],
+                env=env, capture_output=True, text=True, check=False, timeout=120)
+            self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+            self.assertIn("already rolled back", recovered.stdout + recovered.stderr)
+            self.assertFalse((state / "active").exists())
+            self.assertEqual(updater_log.read_text().strip(), "--revalidate-current")
+            self.assertEqual(session.read_bytes(), original)
+            self.assertFalse(closure.exists())
+
+    # ── a finished rollback settles the hop marker Pleb left behind ─────────
+    def _hop_marker(self, base, tag, lines=4, phase="selected", tag_line="v0.2.1",
+                    target="0.2.1", commit="a" * 40, selector_sha="b" * 64, extra=None):
+        state = base / "home/.local/gpu_terminal/pleb/state"
+        marker = state / "release-hop"
+        marker.mkdir(parents=True, exist_ok=True, mode=0o700)
+        rows = [target, commit, tag, selector_sha, tag_line][:lines]
+        if extra:
+            rows.append(extra)
+        (marker / "active").write_text("\n".join(rows) + "\n")
+        (marker / "phase").write_text(phase + "\n")
+        (marker / "baseline").write_text("absent\nabsent\n")
+        return marker
+
+    def _spent_hop(self, base):
+        session = self._selected_split_fixture(base)
+        tag = subprocess.run(
+            ["git", "-C", str(base / "src"), "rev-parse", "refs/tags/v0.2.1"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        tagged = {"PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA": tag,
+                  "PLEBIAN_OS_CLOSURE_LAYOUT": "split"}
+        return session, tag, tagged
+
+    def test_a_finished_rollback_settles_the_hop_marker_it_belongs_to(self):
+        for lines in (4, 5):
+            for retained in (False, True):
+                for repeat in (False, True):
+                    with self.subTest(lines=lines, retained=retained, repeat=repeat), \
+                            tempfile.TemporaryDirectory() as td:
+                        base = Path(td)
+                        session, tag, tagged = self._spent_hop(base)
+                        state = base / "home/.local/gpu_terminal/pleb/state"
+                        if repeat:
+                            first = self._run(base, "--rollback", env_extra=tagged)
+                            self.assertEqual(first.returncode, 0, first.stderr)
+                        marker = self._hop_marker(base, tag, lines)
+                        (marker / "unselected-checkouts").write_text("kept\n")
+                        if retained:
+                            kept = state / "stack-rollback.Kept01"
+                            kept.mkdir(parents=True, mode=0o700)
+                            (kept / "owner").write_text("pid=999999\nstart=1\nboot=gone\n")
+                            (kept / "failure-reason").write_text("rollback-complete: no\n")
+                        result = self._run(base, "--rollback", env_extra=tagged)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        if repeat:
+                            self.assertIn("already rolled back", result.stdout)
+                        names = {p.name for p in marker.iterdir()}
+                        if retained:
+                            self.assertTrue({"active", "phase", "baseline"} <= names, names)
+                            self.assertNotIn("settled", result.stdout)
+                        else:
+                            self.assertEqual(names, {"unselected-checkouts"}, names)
+                            self.assertIn("settled the interrupted release hop's marker",
+                                          result.stdout)
+                            self.assertIn("the closure was already restored", result.stdout)
+
+    def test_the_hop_marker_is_left_alone_unless_it_is_provably_this_hops(self):
+        cases = {
+            "another tag object": dict(tag="2" * 40),
+            "a complete hop": dict(phase="complete"),
+            "a driver mid-rollback": dict(phase="rolling-back"),
+            "a malformed marker": dict(lines=3),
+            "six lines": dict(lines=5, extra="v0.2.1"),
+            "a bad release on line 1": dict(target="0.2"),
+            "a bad commit on line 2": dict(commit="nothex"),
+            "a bad selector hash on line 4": dict(selector_sha="c" * 63),
+            "a bad tag on line 5": dict(lines=5, tag_line="0.2.1"),
+            "an unknown phase": dict(phase="sideways"),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                session, tag, tagged = self._spent_hop(base)
+                options = {"tag": tag, **change}
+                marker = self._hop_marker(base, options.pop("tag"), **options)
+                result = self._run(base, "--rollback", env_extra=tagged)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual({p.name for p in marker.iterdir()},
+                                 {"active", "phase", "baseline"})
+        with self.subTest(case="a symlinked release-hop directory"), tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            marker = self._hop_marker(base, tag)
+            real = marker.with_name("release-hop.real")
+            marker.rename(real)
+            marker.symlink_to(real)
+            result = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((real / "active").exists())
+        with self.subTest(case="a symlinked marker file"), tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            marker = self._hop_marker(base, tag)
+            real = marker / "active.real"
+            (marker / "active").rename(real)
+            (marker / "active").symlink_to(real)
+            result = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((marker / "phase").exists())
+        with self.subTest(case="a request with no trusted tag"), tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            marker = self._hop_marker(base, tag)
+            result = self._run(base, "--rollback",
+                               env_extra={"PLEBIAN_OS_CLOSURE_LAYOUT": "split"})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((marker / "active").exists())
+        with self.subTest(case="a standalone machine"), tempfile.TemporaryDirectory() as td:
+            # Pleb's own recovery also puts a standalone machine's checkouts
+            # back, so its marker stays.
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            marker = self._hop_marker(base, tag)
+            result = self._run(base, "--rollback", env_extra={
+                **tagged, "PLEBIAN_OS_SELECTOR_MODE": "standalone",
+                "PLEBIAN_OS_SELECTOR_DST": "", "PLEBIAN_OS_UPDATER_DST": ""})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("previous split closure restored", result.stdout)
+            self.assertEqual({p.name for p in marker.iterdir()},
+                             {"active", "phase", "baseline"})
+        with self.subTest(case="a failed rollback"), tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            marker = self._hop_marker(base, tag)
+            failed = self._run(base, "--rollback", env_extra=tagged,
+                               fail_after="rollback-session")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertTrue((marker / "active").exists())
+
+    def test_the_published_022_recovery_finds_nothing_after_the_marker_is_settled(self):
+        """2dd44b0's own recovery, unchanged: with the marker its 4-line form
+        left behind it tries to recover the hop (and a plain pleb update could
+        not finish that); once the rollback settled the marker it returns at
+        once with nothing to do."""
+        pleb_repo = os.environ.get("PLEBIAN_OS_PLEB_REPO")
+        if not pleb_repo:
+            self.skipTest("PLEBIAN_OS_PLEB_REPO is not set")
+        published = subprocess.run(
+            ["git", "-C", pleb_repo, "cat-file", "-t", "2dd44b0"],
+            capture_output=True, text=True)
+        if published.returncode != 0:
+            self.skipTest("the 0.2.2 Pleb commit is not in PLEBIAN_OS_PLEB_REPO")
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            old = base / "pleb-022"
+            old.mkdir()
+            archive = subprocess.Popen(["git", "-C", pleb_repo, "archive", "2dd44b0"],
+                                       stdout=subprocess.PIPE)
+            subprocess.run(["tar", "-x", "-C", str(old)], stdin=archive.stdout, check=True)
+            archive.stdout.close()
+            self.assertEqual(archive.wait(), 0)
+            session, tag, tagged = self._spent_hop(base)
+            marker = self._hop_marker(base, tag, lines=4, target="0.2.1")
+            storage = base / "home/.local/gpu_terminal/pleb"
+            env = {"HOME": str(base / "home"), "PATH": os.environ["PATH"], "LANG": "C",
+                   "PLEB_STORAGE_HOME": str(storage),
+                   "PLEB_STATE_HOME": str(storage / "state"),
+                   "PLEB_CACHE_HOME": str(storage / "cache")}
+            def recover():
+                return subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c",
+                     f"PLEB_ROOT={old}; . {old}/lib/common.sh; . {old}/lib/closure.sh\n"
+                     'pleb_recover_incomplete_release_hop\n'
+                     'echo "RESULT=[${_PLEB_HOP_RECOVERY_RESULT:-}]"'],
+                    env=env, capture_output=True, text=True, check=False)
+            before = recover()
+            self.assertNotEqual(before.returncode, 0, "the marker is still an interrupted hop")
+            rolled = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(rolled.returncode, 0, rolled.stderr)
+            self.assertFalse((marker / "active").exists())
+            after = recover()
+            self.assertEqual((after.returncode, after.stdout, after.stderr),
+                             (0, "RESULT=[]\n", ""))
+
+    def test_a_hop_rollback_never_walks_back_to_an_older_record(self):
+        """Once the newest record is this tag's own and spent, nothing falls
+        through to an older one, whatever the installed state or timing is."""
+        with self.subTest(case="the closure changed after the rollback"), \
+                tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            own = self._recovery_records(base)[0]
+            earlier = own.parent / "closure-rollback.20200101T000000Z.AAAAAA"
+            shutil.copytree(own, earlier)
+            (earlier / "session.env").write_bytes(b"# an older hop's saved session\n")
+            first = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            with session.open("a") as stream:
+                stream.write("OPERATOR_NOTE=changed-since\n")
+            kept = session.read_bytes()
+            again = self._run(base, "--rollback", env_extra=tagged)
+            self.assertNotEqual(again.returncode, 0)
+            self.assertEqual(session.read_bytes(), kept)
+            self.assertFalse((earlier / "restored").exists())
+        with self.subTest(case="two newest records in one second"), \
+                tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            own = self._recovery_records(base)[0]
+            twin = own.parent / (own.name.rsplit(".", 1)[0] + ".TWIN01")
+            shutil.copytree(own, twin)
+            (twin / "restored").write_text("restored=2026-11-17T00:00:00Z\n")
+            before = session.read_bytes()
+            refused = self._run(base, "--rollback", env_extra=tagged)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("cannot tell which recovery record is newest", refused.stderr)
+            self.assertEqual(session.read_bytes(), before)
+            self.assertFalse((own / "restored").exists())
+
+    def test_an_unspent_newest_record_is_restored_even_when_the_closure_looks_saved(self):
+        """The 'already rolled back' answer needs the newest record to be spent.
+        An unspent one whose saved session and closure happen to be installed
+        still has the selector and updater to put back."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            record = self._recovery_records(base)[0]
+            session.write_bytes((record / "session.env").read_bytes())
+            session.with_name("closure.env").unlink()
+            selector = base / "root/usr/local/bin/plebian-os-select-closure"
+            updater = base / "root/usr/local/bin/plebian-os-update"
+            self.assertTrue(selector.exists() and updater.exists())
+            result = self._run(base, "--rollback", env_extra=tagged)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("already rolled back", result.stdout)
+            self.assertTrue((record / "restored").exists())
+            self.assertFalse(selector.exists() or updater.exists())
+
+    def test_a_selection_that_replaced_nothing_settles_only_a_selecting_marker(self):
+        for phase, settled in (("selecting", True), ("selected", False)):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                env = self._machine(base)
+                before = env.read_bytes()
+                self._source(base)
+                interrupted = self._run(base, "0.1.8", "--offline",
+                                        fail_after="interrupt:render")
+                self.assertEqual(interrupted.returncode, 130, interrupted.stderr)
+                facts = self._pending(base).read_text().splitlines()
+                marker = self._hop_marker(base, facts[1].split("=", 1)[1], phase=phase)
+                result = self._rollback_for_pending_tag(base, facts[1])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("nothing was restored", result.stdout + result.stderr)
+                self.assertEqual(env.read_bytes(), before)
+                self.assertEqual((marker / "active").exists(), not settled)
+                if settled:
+                    self.assertIn("settled the interrupted release hop's marker", result.stdout)
+                    self.assertIn("nothing was replaced", result.stdout)
+                    self.assertNotIn("already restored", result.stdout)
+
+    def test_an_interrupted_same_tag_reselect_settles_only_a_selecting_marker(self):
+        for phase, settled in (("selecting", True), ("selected", False)):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                session, tag, tagged = self._spent_hop(base)
+                attempt = base / "home/.local/gpu_terminal/pleb/state/selection-attempt"
+                attempt.parent.mkdir(parents=True, exist_ok=True)
+                attempt.write_text(f"format=1\ntag={tag}\ntarget=0.2.1\ninstalled=0.2.1\n")
+                marker = self._hop_marker(base, tag, phase=phase)
+                before = session.read_bytes()
+                result = self._run(base, "--rollback", env_extra=tagged)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("interrupted reselect", result.stdout)
+                self.assertEqual(session.read_bytes(), before)
+                self.assertEqual((marker / "active").exists(), not settled)
+                if settled:
+                    self.assertIn("settled the interrupted release hop's marker", result.stdout)
+                    self.assertIn("nothing was replaced", result.stdout)
+
+    def test_a_rollback_not_bound_to_the_hops_own_record_leaves_the_marker(self):
+        """A pending marker that no longer matches the files (disposition 2) is
+        an ordinary rollback of the newest record, which may be an older hop's."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env = self._machine(base)
+            original = env.read_bytes()
+            self._source(base)
+            interrupted = self._run(base, "0.1.8", "--offline", fail_after="interrupt:render")
+            self.assertEqual(interrupted.returncode, 130, interrupted.stderr)
+            pending = self._pending(base)
+            text = pending.read_text()
+            self.assertEqual(self._run(base, "0.1.8", "--offline").returncode, 0)
+            pending.write_text(text)
+            marker = self._hop_marker(base, text.splitlines()[1].split("=", 1)[1])
+            result = self._rollback_for_pending_tag(base, text.splitlines()[1])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(env.read_bytes(), original)
+            self.assertEqual({p.name for p in marker.iterdir()}, {"active", "phase", "baseline"})
+
+    def test_a_rollback_leaves_a_durable_record_even_with_a_dead_terminal(self):
+        """The terminal is often gone when the driver died, so the outcome lines
+        are also appended to update.log in the Pleb state directory."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            state = base / "home/.local/gpu_terminal/pleb/state"
+            log = state / "update.log"
+            self.assertFalse(log.exists(), "a selection records nothing")
+            self._hop_marker(base, tag)
+            log.write_text("2026-11-17T00:00:00Z earlier line\n")
+            first = self._run(base, "--rollback", env_extra=tagged, dead_tty=True)
+            self.addCleanup(first.kill)
+            self.assertEqual(first.wait(timeout=60), 0)
+            repeat = self._run(base, "--rollback", env_extra=tagged, dead_tty=True)
+            self.addCleanup(repeat.kill)
+            self.assertEqual(repeat.wait(timeout=60), 0)
+            lines = log.read_text().splitlines()
+            self.assertEqual(lines[0], "2026-11-17T00:00:00Z earlier line")
+            for line in lines[1:]:
+                self.assertRegex(
+                    line, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ plebian-os-select-closure: \S")
+                self.assertNotIn("\x1b", line)
+            text = "\n".join(lines)
+            self.assertIn("previous split closure restored from", text)
+            self.assertIn("settled the interrupted release hop's marker", text)
+            self.assertIn("the closure was already restored", text)
+            self.assertIn("this selection was already rolled back", text)
+
+    def test_a_refused_rollback_is_recorded_too(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            session, tag, tagged = self._spent_hop(base)
+            self.assertEqual(self._run(base, "--rollback", env_extra=tagged).returncode, 0)
+            with session.open("a") as stream:
+                stream.write("OPERATOR_NOTE=changed-since\n")
+            refused = self._run(base, "--rollback", env_extra=tagged)
+            self.assertNotEqual(refused.returncode, 0)
+            log = base / "home/.local/gpu_terminal/pleb/state/update.log"
+            self.assertIn("is already restored and the installed session or closure has changed",
+                          log.read_text())
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+
+    def test_a_failing_record_never_fails_the_rollback_and_is_never_followed_through_a_link(self):
+        for case in ("a symlinked update.log", "an unwritable state directory",
+                     "a symlinked state directory"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                session, tag, tagged = self._spent_hop(base)
+                state = base / "home/.local/gpu_terminal/pleb/state"
+                state.mkdir(parents=True, exist_ok=True)
+                victim = base / "victim"
+                victim.write_text("untouched\n")
+                if case == "a symlinked update.log":
+                    (state / "update.log").symlink_to(victim)
+                elif case == "an unwritable state directory":
+                    state.chmod(0o500)
+                else:
+                    elsewhere = base / "elsewhere"
+                    state.rename(elsewhere)
+                    state.symlink_to(elsewhere)
+                try:
+                    result = self._run(base, "--rollback", env_extra=tagged)
+                finally:
+                    if state.is_dir() and not state.is_symlink():
+                        state.chmod(0o700)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("previous split closure restored", result.stdout)
+                self.assertEqual(victim.read_text(), "untouched\n")
+                if case == "a symlinked state directory":
+                    self.assertFalse((elsewhere / "update.log").exists())
+
+    def test_a_rollback_that_waits_out_a_running_update_does_not_settle_the_marker(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env, original, selected, updater, fifo = self._select_with_running_update(base)
+            tag = subprocess.run(
+                ["git", "-C", str(base / "src"), "rev-parse", "refs/tags/v0.1.8"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            marker = self._hop_marker(base, tag)
+            refused = self._run(base, "--rollback", env_extra={
+                "PLEBIAN_OS_SELECT_UPDATE_WAIT_SECONDS": "1",
+                "PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA": tag})
+            self.assertEqual(refused.returncode, 13, refused.stderr)
+            self.assertEqual({p.name for p in marker.iterdir()},
+                             {"active", "phase", "baseline"})
+            self._release(updater, fifo)
+
     def test_split_rollback_sync_failure_is_retryable(self):
         for fail_target in ("marker", "record"):
             with self.subTest(target=fail_target), tempfile.TemporaryDirectory() as td:
@@ -1414,14 +2026,13 @@ class ClosureSelectionTests(unittest.TestCase):
                 first = (self._state(user_env), self._state(closure))
                 self.assertEqual(self._run(base, "--rollback", env_extra=env_extra).returncode, 0)
                 self.assertEqual((self._state(user_env), self._state(closure)), unselected)
-                # Recovery records are named by the second they were written.
-                time.sleep(1.1)
+                # No pause between selections: a record's name sorts after
+                # every existing record even within one second.
                 again = self._select_first(base, env_extra)
                 self.assertEqual(again.returncode, 0, again.stderr)
                 self.assertEqual((self._state(user_env), self._state(closure)), first)
                 # Selecting once more starts from a selected machine: an
                 # ordinary record carrying the selected release.
-                time.sleep(1.1)
                 reselected = self._select_first(base, env_extra)
                 self.assertEqual(reselected.returncode, 0, reselected.stderr)
                 self.assertIn("closure: 0.2.2 -> 0.2.2 (reselecting the same release",
@@ -2091,6 +2702,144 @@ class ClosureSelectionTests(unittest.TestCase):
             self.assertNotEqual(again.returncode, 0)
             self.assertIn("no closure to roll back to", again.stderr)
 
+    def _two_selections_in_one_second(self, base: Path, epoch: int):
+        """Select 0.1.8 twice in one UTC second on a legacy-layout machine.
+
+        Returns the clock PATH, the session bytes before and after the first
+        selection, and the two records, told apart by their contents: the
+        first selection found no installed selector, the second found one.
+        """
+        env = self._machine(base)
+        original = env.read_bytes()
+        self._source(base)
+        clock = self._frozen_clock(base, epoch)
+        first = self._run(base, "0.1.8", "--offline", env_extra=clock)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        selected = env.read_bytes()
+        self.assertNotEqual(selected, original)
+        second = self._run(base, "0.1.8", "--offline", env_extra=clock)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        by_selector = {(r / "selector.existed").read_text(): r
+                       for r in self._recovery_records(base)}
+        self.assertEqual(sorted(by_selector), ["0\n", "1\n"])
+        at = "at=" + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch)) + "\n"
+        for record in by_selector.values():
+            self.assertIn(at, (record / "meta").read_text())
+        return clock, original, selected, by_selector["0\n"], by_selector["1\n"]
+
+    def test_legacy_selections_in_one_second_roll_back_newest_first(self):
+        """Two selections in one UTC second: --rollback undoes the second one.
+
+        A record was named by the UTC second plus a random suffix, and
+        rollback took the last name in glob order, so a same-second pair was
+        ordered by the random part and could restore the earlier selection's
+        record. A record now takes a second past every existing record. The
+        frozen clock and the descending suffixes make the old order fail
+        every time rather than about half the time.
+        """
+        epoch = int(time.time())
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            clock, original, selected, older, newer = \
+                self._two_selections_in_one_second(base, epoch)
+            env = base / "root/etc/pleb/session.env"
+            selector = base / "root/usr/local/bin/plebian-os-select-closure"
+            self.assertTrue(older.name.startswith(
+                f"closure-rollback.{self._record_stamp(epoch)}."), older.name)
+            self.assertTrue(newer.name.startswith(
+                f"closure-rollback.{self._record_stamp(epoch + 1)}."), newer.name)
+            # Every earlier selector restores the last name in glob order.
+            recovery = base / "root/var/lib/plebian-os"
+            for locale in ("C", "en_US.UTF-8"):
+                self.assertEqual(self._last_in_glob_order(recovery, locale), newer.name)
+
+            back = self._run(base, "--rollback", env_extra=clock)
+            self.assertEqual(back.returncode, 0, back.stderr)
+            self.assertIn(newer.name, back.stdout + back.stderr)
+            self.assertEqual(env.read_bytes(), selected)
+            self.assertEqual(selector.read_bytes(), SELECT.read_bytes())
+            self.assertTrue((newer / "restored").exists())
+            self.assertFalse((older / "restored").exists())
+            back = self._run(base, "--rollback", env_extra=clock)
+            self.assertEqual(back.returncode, 0, back.stderr)
+            self.assertEqual(env.read_bytes(), original)
+            self.assertFalse(selector.exists())
+            self.assertTrue((older / "restored").exists())
+
+    def test_recovery_record_stamps_order_records_by_selection(self):
+        """The stamp rule and the reader, apart from any selection."""
+        source = SELECT.read_text()
+        functions = "\n".join(
+            re.search(rf"^{name}\(\) \{{.*?^\}}", source, re.S | re.M)[0]
+            for name in ("recovery_record_seconds", "recovery_record_stamp",
+                         "newest_recovery_record"))
+        epoch = 1798761599          # 2026-12-31T23:59:59Z
+        stamp = self._record_stamp
+
+        def run(command, base, *args):
+            ran = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", functions + "\n" + command,
+                 "bash", str(base), *args],
+                env={**os.environ, **clock}, text=True, capture_output=True)
+            return ran.returncode, ran.stdout.strip()
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "recovery"
+            base.mkdir()
+            clock = self._frozen_clock(Path(td), epoch)
+            new = 'recovery_record_stamp "$1"'
+            self.assertEqual(run(new, base), (0, stamp(epoch)))
+            (base / f"closure-rollback.{stamp(epoch - 5)}.zzzzzz").mkdir()
+            (base / "closure-rollback.copy").mkdir()
+            self.assertEqual(run(new, base), (0, stamp(epoch)))
+            (base / f"closure-rollback.{stamp(epoch)}.AAAAAA").mkdir()
+            # The next second, across a year boundary.
+            self.assertEqual(run(new, base), (0, "20270101T000000Z"))
+            (base / f"closure-rollback.{stamp(epoch + 3600)}.000000").mkdir()
+            self.assertEqual(run(new, base), (0, stamp(epoch + 3601)))
+
+            newest = 'newest_recovery_record "${@:2}"'
+            names = [f"closure-rollback.{stamp(epoch + 1)}.zzzzzz",
+                     f"closure-rollback.{stamp(epoch + 2)}.000000",
+                     f"closure-rollback.{stamp(epoch)}.zzzzzz"]
+            paths = [str(base / name) for name in names]
+            self.assertEqual(run(newest, base, *paths), (0, paths[1]))
+            # A shared second below the newest does not matter.
+            tied_below = paths + [str(base / f"closure-rollback.{stamp(epoch + 1)}.AAAAAA")]
+            self.assertEqual(run(newest, base, *tied_below), (0, paths[1]))
+            tied_top = paths + [str(base / f"closure-rollback.{stamp(epoch + 2)}.AAAAAA")]
+            self.assertEqual(run(newest, base, *tied_top)[0], 12)
+            self.assertEqual(run(newest, base, *paths, str(base / "closure-rollback.copy"))[0], 12)
+            self.assertEqual(run(newest, base, *paths,
+                                 str(base / "closure-rollback.2026111T000000Z.x"))[0], 12)
+
+    def test_rollback_refuses_records_it_cannot_order(self):
+        """Nothing in these names says which selection came last: refuse.
+
+        Two unrestored records from one second are what an earlier selector
+        left when two selections shared it. A record with no second in its
+        name was not written by any selector. Rollback restores nothing and
+        marks nothing, and the selected closure stays installed.
+        """
+        epoch = int(time.time())
+        for name in (f"closure-rollback.{self._record_stamp(epoch)}.000000",
+                     "closure-rollback.copy"):
+            with self.subTest(newer=name), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                clock, _, _, older, newer = \
+                    self._two_selections_in_one_second(base, epoch)
+                newer = newer.rename(newer.with_name(name))
+                env = base / "root/etc/pleb/session.env"
+                selector = base / "root/usr/local/bin/plebian-os-select-closure"
+                installed = (env.read_bytes(), selector.read_bytes())
+                refused = self._run(base, "--rollback", env_extra=clock)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("cannot tell which recovery record is newest",
+                              refused.stderr)
+                self.assertEqual((env.read_bytes(), selector.read_bytes()), installed)
+                self.assertFalse((newer / "restored").exists())
+                self.assertFalse((older / "restored").exists())
+
     # ── a rollback after an interrupted selection ──────────────────────────
     @staticmethod
     def _pending(base: Path) -> Path:
@@ -2133,6 +2882,144 @@ class ClosureSelectionTests(unittest.TestCase):
             deliberate = self._rollback_for_pending_tag(base, facts[1])
             self.assertEqual(deliberate.returncode, 0, deliberate.stderr)
             self.assertEqual(env.read_bytes(), original)
+
+    # ── a rollback lands after the running update's own rollback ───────────
+    def _select_with_running_update(self, base: Path):
+        """A completed selection, and an updater that owns a stack transaction
+        and, once released, rolls back from its post-selection snapshot of
+        session.env, as an interrupted update does."""
+        env = self._machine(base)
+        original = env.read_bytes()
+        self._source(base)
+        self.assertEqual(self._run(base, "0.1.8", "--offline").returncode, 0)
+        selected = env.read_bytes()
+        self.assertNotEqual(selected, original)
+        snapshot = base / "updater-snapshot"
+        snapshot.write_bytes(selected)
+        fifo = base / "release-updater"
+        os.mkfifo(fifo)
+        state = base / "home/.local/gpu_terminal/pleb/state/stack-rollback.Live01"
+        state.mkdir(parents=True, mode=0o700)
+        updater = subprocess.Popen(
+            ["bash", "-c",
+             'read -r _ <"$1"; cat -- "$2" >"$3"; rm -rf -- "$4"', "updater",
+             str(fifo), str(snapshot), str(env), str(state)])
+        self.addCleanup(updater.wait)
+        self.addCleanup(updater.kill)
+        ticks = Path(f"/proc/{updater.pid}/stat").read_text().rsplit(") ", 1)[1].split()[19]
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        (state / "owner").write_text(f"pid={updater.pid}\nstart={ticks}\nboot={boot}\n")
+        return env, original, selected, updater, fifo
+
+    def _release(self, updater, fifo):
+        with open(fifo, "w") as stream:
+            stream.write("go\n")
+        updater.wait(timeout=30)
+
+    def test_rollback_waits_for_a_running_update_so_its_restore_lands_last(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env, original, selected, updater, fifo = self._select_with_running_update(base)
+            rollback = self._run(base, "--rollback", popen=True)
+            self.addCleanup(rollback.wait)
+            self.addCleanup(rollback.kill)
+            seen = ""
+            while "waiting up to" not in seen:
+                line = rollback.stderr.readline()
+                self.assertTrue(line, "the selector ended instead of waiting: " + seen)
+                seen += line
+            self.assertIn("stack-rollback.Live01", seen)
+            self.assertEqual(env.read_bytes(), selected, "nothing is restored while it runs")
+            self.assertIsNone(rollback.poll())
+            self.assertFalse(any((r / "restored").exists() for r in self._recovery_records(base)))
+            self._release(updater, fifo)          # its rollback writes the snapshot back
+            self.assertEqual(env.read_bytes(), selected)
+            out, err = rollback.communicate(timeout=30)
+            self.assertEqual(rollback.returncode, 0, err)
+            self.assertIn("finished", out)
+            self.assertEqual(env.read_bytes(), original, "the selector's restore lands last")
+            self.assertTrue(all((r / "restored").exists() for r in self._recovery_records(base)))
+
+    def test_a_rollback_that_outwaits_the_update_changes_nothing_and_can_be_repeated(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env, original, selected, updater, fifo = self._select_with_running_update(base)
+            refused = self._run(base, "--rollback", env_extra={
+                "PLEBIAN_OS_SELECT_UPDATE_WAIT_SECONDS": "1"})
+            self.assertEqual(refused.returncode, 13, refused.stderr)
+            self.assertIn("still running after 1s", refused.stderr)
+            self.assertIn("run 'pleb update --rollback'", refused.stderr)
+            self.assertEqual(env.read_bytes(), selected)
+            records = self._recovery_records(base)
+            self.assertEqual(len(records), 1)
+            self.assertFalse((records[0] / "restored").exists(), "the record stays restorable")
+            self._release(updater, fifo)
+            again = self._run(base, "--rollback")
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual(env.read_bytes(), original)
+
+    def test_a_rollback_on_a_hung_up_terminal_still_restores_and_exits_zero(self):
+        """Closing the terminal makes every message write fail with EIO. A
+        message that cannot be written must not abort the rollback, before it
+        restores (the wait's first warning) or after (its last line)."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env = self._machine(base)
+            original = env.read_bytes()
+            self._source(base)
+            self.assertEqual(self._run(base, "0.1.8", "--offline").returncode, 0)
+            self.assertNotEqual(env.read_bytes(), original)
+            rollback = self._run(base, "--rollback", dead_tty=True)
+            self.addCleanup(rollback.kill)
+            self.assertEqual(rollback.wait(timeout=60), 0)
+            self.assertEqual(env.read_bytes(), original)
+            self.assertTrue(all((r / "restored").exists() for r in self._recovery_records(base)))
+            again = self._run(base, "--rollback")
+            self.assertIn("no closure to roll back to", again.stderr)
+
+    def test_a_hung_up_terminal_does_not_end_the_wait_for_a_running_update(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env, original, selected, updater, fifo = self._select_with_running_update(base)
+            rollback = self._run(base, "--rollback", dead_tty=True)
+            self.addCleanup(rollback.kill)
+            # The wait loop is a child `sleep`; a selector that died at its first
+            # (unwritable) warning never gets there.
+            for _ in range(400):
+                if rollback.poll() is not None or subprocess.run(
+                        ["pgrep", "-P", str(rollback.pid), "sleep"],
+                        capture_output=True).returncode == 0:
+                    break
+                time.sleep(0.05)
+            self.assertIsNone(rollback.poll(), "the selector ended instead of waiting")
+            self.assertEqual(env.read_bytes(), selected)
+            self._release(updater, fifo)
+            self.assertEqual(rollback.wait(timeout=60), 0)
+            self.assertEqual(env.read_bytes(), original, "the selector's restore lands last")
+            self.assertTrue(all((r / "restored").exists() for r in self._recovery_records(base)))
+
+    def test_a_rollback_run_by_the_update_itself_does_not_wait_for_it(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env, original, _, updater, fifo = self._select_with_running_update(base)
+            go = base / "go"
+            wrapper = self._run(
+                base, popen=True,
+                command=["bash", "-c",
+                         'while [ ! -e "$1" ]; do sleep 0.05; done; "$2" --rollback',
+                         "wrapper", str(go), str(SELECT)])
+            self.addCleanup(wrapper.wait)
+            self.addCleanup(wrapper.kill)
+            owner = base / "home/.local/gpu_terminal/pleb/state/stack-rollback.Live01/owner"
+            ticks = Path(f"/proc/{wrapper.pid}/stat").read_text().rsplit(") ", 1)[1].split()[19]
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            owner.write_text(f"pid={wrapper.pid}\nstart={ticks}\nboot={boot}\n")
+            go.write_text("")
+            out, err = wrapper.communicate(timeout=30)
+            self.assertEqual(wrapper.returncode, 0, err)
+            self.assertNotIn("waiting", err)
+            self.assertEqual(env.read_bytes(), original)
+            self._release(updater, fifo)
 
     def test_pending_marker_of_a_selection_that_did_replace_is_ignored(self):
         with tempfile.TemporaryDirectory() as td:

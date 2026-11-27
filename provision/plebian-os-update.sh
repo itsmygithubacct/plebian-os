@@ -73,10 +73,12 @@ valid_release_tag() {
 _update_record() {
     [ -n "${_UPDATE_LOG_FD:-}" ] || return 0
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf '%s' now)" "$*" \
-        1>&"$_UPDATE_LOG_FD" 2>/dev/null || true
+        2>/dev/null 1>&"$_UPDATE_LOG_FD" || true
 }
-log()  { _update_record "$*"; printf '\033[1;35m[plebian-os]\033[0m %s\n' "$*"; }
-warn() { _update_record "$*"; printf '\033[1;33m[plebian-os]\033[0m %s\n' "$*" >&2; }
+# A hung-up terminal fails every write with EIO. The line is in the log above;
+# losing it on the terminal must not end a rollback that set -e would abort.
+log()  { _update_record "$*"; printf '\033[1;35m[plebian-os]\033[0m %s\n' "$*" || true; }
+warn() { _update_record "$*"; printf '\033[1;33m[plebian-os]\033[0m %s\n' "$*" >&2 || true; }
 # `exit` does not trigger the ERR trap, so a die() -- the convention at 152 call
 # sites here -- would otherwise reach the EXIT-trap cleanup with no record of
 # what went wrong, and the retained failure-reason would read "<not captured>".
@@ -95,8 +97,26 @@ die()  {
     fi
     _STACK_FAIL_COMMAND="die: $*"
     _update_record "$*"
-    printf '\033[1;31m[plebian-os] %s\033[0m\n' "$*" >&2
+    printf '\033[1;31m[plebian-os] %s\033[0m\n' "$*" >&2 || true
     exit 1
+}
+
+# After the terminal hangs up, every child that writes to it (apt, dpkg, the
+# helper scripts) fails or dies on EIO in the middle of the rollback. The log
+# keeps every line, so point the dead descriptors at /dev/null. Standard input
+# counts: a child that reads a hung-up terminal gets EIO. A hung-up terminal
+# is still named /dev/pts/N or /dev/ttyN but no longer answers isatty.
+# Anything else, and a terminal that still answers, is left alone, so output
+# on a live terminal is unchanged.
+detach_dead_terminal() {
+    local fd target
+    for fd in 0 1 2; do
+        target="$(readlink "/proc/$$/fd/$fd" 2>/dev/null)" || continue
+        case "$target" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac
+        [ -t "$fd" ] && continue
+        case "$fd" in 0) exec 0</dev/null ;; 1) exec 1>/dev/null ;; *) exec 2>/dev/null ;; esac
+    done
+    return 0
 }
 
 # Own log for this updater. A test may name PLEBIAN_OS_UPDATE_LOG; otherwise a
@@ -670,6 +690,7 @@ PLEB_STATE_HOME="${PLEB_STATE_HOME:-$PLEB_STORAGE_HOME/state}"
 # PLEB_STATE_HOME, which is inside GPU_TERMINAL_HOME.
 if [ "$check_source_checkouts" != 1 ]; then
     open_updater_log
+    detach_dead_terminal
 fi
 PLEB_CACHE_HOME="${PLEB_CACHE_HOME:-$PLEB_STORAGE_HOME/cache}"
 PLEB_SESSION_HOME="${PLEB_SESSION_HOME:-$PLEB_STORAGE_HOME/session}"
@@ -3250,7 +3271,8 @@ rollback_stack_transaction() {
         if [ -n "${PLEBIAN_OS_RELEASE_HOP_FROM:-}" ]; then
             warn "this run had already advanced the selected closure from ${PLEBIAN_OS_RELEASE_HOP_FROM} before it failed"
             warn "the stack is back on ${PLEBIAN_OS_RELEASE_HOP_FROM}, but /etc/pleb/session.env still names the target"
-            warn "to put the previous closure back, run: plebian-os-select-closure --rollback"
+            warn "to put the previous closure back, run 'pleb update --rollback' (or 'pleb update --to <version>' to go forward); a 0.2.3 or later Pleb also recovers the hop with a plain 'pleb update'"
+            warn "or look at 'plebian-os-select-closure --show' first: a manual --rollback restores the newest record not yet restored, which can be an older hop"
         fi
     else
         warn "automatic stack rollback was incomplete; recovery data retained at $_STACK_TXN_DIR and $_STACK_ROOT_TXN_DIR"
@@ -3260,8 +3282,9 @@ rollback_stack_transaction() {
         # pinned-new -- and the operator is left with no stated next step.
         # Say which command restores coherence.
         warn "the selected closure was NOT rolled back; /etc/pleb/session.env may still name the target"
-        warn "to put the previous closure back, run: plebian-os-select-closure --rollback"
-        warn "then 'plebian-os-update --restart' to put the machine back on it"
+        warn "to put the previous closure back, run 'pleb update --rollback' (or 'pleb update --to <version>' to go forward); a 0.2.3 or later Pleb also recovers the hop with a plain 'pleb update'"
+        warn "or look at 'plebian-os-select-closure --show' first: a manual --rollback restores the newest record not yet restored, which can be an older hop"
+        warn "then 'plebian-os-update --revalidate-current' to put the machine back on it"
     fi
     return "$failed"
 }
@@ -3276,6 +3299,7 @@ stack_transaction_cleanup() {
     trap - EXIT INT TERM HUP PIPE
     trap '' PIPE
     set +e
+    detach_dead_terminal
     [ -z "${_OS_LAYER_STAGE:-}" ] || rm -rf -- "$_OS_LAYER_STAGE"
     [ -z "${_PROVENANCE_STAGE:-}" ] || rm -rf -- "$_PROVENANCE_STAGE"
     if [ "${_STACK_TXN_ACTIVE:-0}" = 1 ] \
@@ -3303,7 +3327,8 @@ stack_transaction_cleanup() {
                 printf 'failing-command: %s\n' "${_STACK_FAIL_COMMAND:-<not captured>}"
                 printf 'rollback-complete: %s\n' \
                     "$([ "$rollback_ok" = 1 ] && echo yes || echo no)"
-                printf 'recover-with: plebian-os-select-closure --rollback\n'
+                printf 'recover-with: pleb update --rollback (or pleb update --to <version> to go forward; a 0.2.3 or later Pleb also recovers it with a plain pleb update)\n'
+                printf 'check-first: plebian-os-select-closure --show; a manual --rollback can restore an older hop\n'
                 printf 'then: plebian-os-update --revalidate-current --restart\n'
             } > "$_STACK_TXN_DIR/failure-reason" 2>/dev/null || true
             warn "why it stopped: $_STACK_TXN_DIR/failure-reason"
@@ -3436,6 +3461,57 @@ note_legacy_stack_leftovers() {
     return 0
 }
 
+# A rollback that could not finish retains its recovery data, and the failure
+# note it writes says so (rollback-complete: no). Such a directory has its own
+# procedure and never blocks an update: the installation is reconciled from the
+# selected closure, not restored from that data. Nothing else says the data is
+# still there once the terminal that showed the first warning is gone, so say it
+# at the start of the next update and of --recover-interrupted.
+root_snapshot_in_use() {
+    local live
+    for live in "$PLEB_STATE_HOME"/stack-rollback.*; do
+        [ -d "$live" ] && [ ! -L "$live" ] || continue
+        stack_transaction_owner_alive "$live" || continue
+        [ "$(head -n 1 -- "$live/root-transaction" 2>/dev/null || true)" != "$1" ] || return 0
+    done
+    return 1
+}
+
+note_retained_failed_rollbacks() {
+    local dir root noted=0
+    local -a removals=()
+    for dir in "$PLEB_STATE_HOME"/stack-rollback.*; do
+        [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+        [ "$(stat -c '%u' -- "$dir" 2>/dev/null)" = "$EUID" ] || continue
+        [ -f "$dir/failure-reason" ] && [ ! -L "$dir/failure-reason" ] || continue
+        grep -qx -- 'rollback-complete: no' "$dir/failure-reason" 2>/dev/null || continue
+        ! stack_transaction_owner_alive "$dir" || continue
+        if [ "$noted" = 0 ]; then
+            warn "an earlier update's rollback did not finish; its recovery data is retained and does not block updates:"
+            noted=1
+        fi
+        root="$(head -n 1 -- "$dir/root-transaction" 2>/dev/null || true)"
+        warn "  $dir${root:+ and $root}"
+        removals+=("rm -rf -- $(printf '%q' "$dir")")
+        # The note file is user-writable. A root path is offered as a command
+        # only if it has exactly the shape mktemp gives the root snapshot and no
+        # running update's transaction names it.
+        if [[ "$root" =~ ^/var/lib/plebian-os/update-rollback\.[A-Za-z0-9]+$ ]]; then
+            if root_snapshot_in_use "$root"; then
+                warn "  ($root belongs to a running update; leave it)"
+            else
+                removals+=("sudo rm -rf -- $(printf '%q' "$root")")
+            fi
+        fi
+    done
+    if [ "$noted" = 1 ]; then
+        warn "the installation is reconciled from the selected closure, not from that data."
+        warn "Once an update has completed and --recover-interrupted finds nothing, remove it with:"
+        for dir in "${removals[@]}"; do warn "  $dir"; done
+    fi
+    return 0
+}
+
 refuse_interrupted_stack_transaction() {
     local found
     found="$(interrupted_stack_transactions)"
@@ -3482,7 +3558,9 @@ report_selection_against_installation() {
         warn "could not compare /etc/pleb/closure.env with the installation; if they differ, choose one:"
     fi
     warn "  plebian-os-update --revalidate-current   installs the selected release"
-    warn "  plebian-os-select-closure --rollback     selects the previous closure again"
+    warn "  pleb update --rollback                   puts the previous closure back (it names the hop it undoes)"
+    warn "  plebian-os-select-closure --show         shows the closure that is selected; a manual --rollback restores the newest"
+    warn "                                           record not yet restored, which can be an older hop"
 }
 
 recover_interrupted_stack_transaction() {
@@ -3490,6 +3568,7 @@ recover_interrupted_stack_transaction() {
     local orphan root token
     acquire_kilix_transaction_lock
     note_legacy_stack_leftovers
+    note_retained_failed_rollbacks
     mapfile -t owned < <(interrupted_stack_transactions)
     if [ "${#owned[@]}" -eq 0 ]; then
         log "no interrupted update to recover"
@@ -3548,7 +3627,8 @@ recover_interrupted_stack_transaction() {
                 printf 'when: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
                 printf 'failing-command: plebian-os-update --recover-interrupted\n'
                 printf 'rollback-complete: no\n'
-                printf 'recover-with: plebian-os-select-closure --rollback\n'
+                printf 'recover-with: pleb update --rollback (or pleb update --to <version> to go forward; a 0.2.3 or later Pleb also recovers it with a plain pleb update)\n'
+                printf 'check-first: plebian-os-select-closure --show; a manual --rollback can restore an older hop\n'
                 printf 'then: plebian-os-update --revalidate-current --restart\n'
             } >"$orphan/failure-reason" 2>/dev/null || true
             warn "recovery was incomplete; recovery data retained at $orphan${root:+ and $root}"
@@ -4333,7 +4413,8 @@ warn_release_hop_split_state() {
     [ "${1:-0}" -eq 0 ] && return 0
     warn "the selected closure was already advanced ${_RELEASE_HOP_FROM:-?} -> ${_RELEASE_HOP_TO:-?} before this failure"
     warn "the previous release is still installed; /etc/pleb/session.env now names the target"
-    warn "to put the previous closure back, run: plebian-os-select-closure --rollback"
+    warn "to put the previous closure back, run 'pleb update --rollback' (or 'pleb update --to <version>' to go forward); a 0.2.3 or later Pleb also recovers the hop with a plain 'pleb update'"
+    warn "or look at 'plebian-os-select-closure --show' first: a manual --rollback restores the newest record not yet restored, which can be an older hop"
     return 0
 }
 
@@ -4979,7 +5060,7 @@ done
 python3 - "${new_paths[2]}" "${new_paths[12]}" "${new_paths[13]}" "${new_paths[14]}" \
     "${new_paths[15]}" "${new_paths[16]}" "${new_paths[18]}" \
     "${new_paths[19]}" "${new_paths[20]}" "${new_paths[21]}" \
-    "${new_paths[22]}" "${new_paths[23]}" "${new_paths[24]}" <<'PY'
+    "${new_paths[22]}" "${new_paths[23]}" "${new_paths[24]}" "${new_paths[30]}" <<'PY'
 import pathlib
 import sys
 for name in sys.argv[1:]:
@@ -4991,9 +5072,14 @@ grep -q '^\[Unit\]$' "${new_paths[4]}" \
     && grep -q "^ExecStart=$PLEBIAN_OS_SBINDIR/plebian-os-firstboot-attempt run $PLEBIAN_OS_SBINDIR/plebian-os-provision$" "${new_paths[4]}" \
     && grep -q "^ExecCondition=$PLEBIAN_OS_SBINDIR/plebian-os-firstboot-attempt check$" "${new_paths[4]}"
 grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(\.[1-9][0-9]*)?$' "${new_paths[6]}"
-# The manifest is the final member of the fixed deployment set. Validate its
-# inert data here; never execute a caller-supplied helper with root privileges.
-manifest_index=$((${#new_paths[@]} - 1))
+# Find the manifest in the fixed deployment set by name: the set grows, and its
+# last member is not always the manifest. Validate its inert data here; never
+# execute a caller-supplied helper with root privileges.
+manifest_index=-1
+for index in "${!names[@]}"; do
+    [ "${names[$index]}" != ollama-release.env ] || manifest_index=$index
+done
+[ "$manifest_index" -ge 0 ] || false
 python3 "-" "${new_paths[$manifest_index]}" "${new_paths[6]}" <<'PY_MANIFEST'
 import pathlib
 import re
@@ -7216,6 +7302,7 @@ release_apt_get() {
     shift
     env -u APT_CONFIG APT_CONFIG="$config/apt.conf" \
     apt-get \
+        -o DPkg::Lock::Timeout=600 \
         -o "Dir::Etc::SourceList=$config/sources.list" \
         -o "Dir::Etc::SourceParts=$config/sources.list.d" \
         -o "Dir::State::lists=$config/lists" \
@@ -7754,6 +7841,7 @@ if [ "$recover_interrupted" = 1 ]; then
 fi
 note_legacy_stack_leftovers
 refuse_interrupted_stack_transaction
+note_retained_failed_rollbacks
 refuse_per_user_source_layout
 preflight_release_apt_provenance
 warm_release_apt_indexes

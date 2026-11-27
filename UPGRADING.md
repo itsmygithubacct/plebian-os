@@ -286,7 +286,7 @@ above:
     with `passwd` and another with `sudo passwd NAME` (or lock it with
     `sudo passwd -l NAME`), then run enable again.
   - Enable and disable end by printing the real state, and
-    `plebian-os-ssh-server status` reports the same.
+    `sudo plebian-os-ssh-server status` reports the same.
   - A failed enable turns SSH off again, unless it was on before the run.
   - A half-installed openssh-server is held off (its units are masked), so a
     later `dpkg --configure -a` does not start it; the next successful enable
@@ -348,6 +348,139 @@ state directory:
 The log refuses a symlink, is mode 0600, and rotates past one megabyte. The
 restore outcome is printed and logged as well.
 
+A release hop that is interrupted while its update is still running restores
+the previous closure only after that update has finished rolling back. The
+update restores its own snapshot of `/etc/pleb/session.env`,
+`plebian-os-select-closure` and `plebian-os-update`, taken after the
+selection; a closure rollback that ran first would be overwritten, with its
+recovery record already marked restored. So `plebian-os-select-closure
+--rollback` waits, up to 30 minutes (`PLEBIAN_OS_SELECT_UPDATE_WAIT_SECONDS`),
+for a running update's stack transaction to end. If that update is still
+running then, the rollback exits 13 and changes nothing, and its recovery
+record stays restorable: run `pleb update --rollback` again once the update
+has finished. The wait is in the selector, so it applies whichever Pleb drives
+the hop, including a published Pleb that does not defer a hangup (SIGHUP) the
+way it defers Ctrl-C and SIGTERM.
+
+A terminal that goes away mid-update (a closed or dropped ssh session) can
+interrupt the update: `sudo` signals the package step it started on that
+terminal, so the step can end early and the update rolls back. The rollback
+can finish, or stop part-way with its recovery data retained in a
+`stack-rollback.*` directory under the Pleb state directory and a root snapshot
+under `/var/lib/plebian-os`. When the terminal has hung up, the selector and the
+updater lose only their terminal messages: the updater's lines are in
+`update.log`, and its rollback and the selector's restore still run. The
+selector's rollback has by then restored `/etc/pleb/session.env` and removed
+`closure.env`. Pleb's hop marker (`release-hop/active` and `phase`, `selected`
+or `selecting`, in the Pleb state directory) may still be there.
+
+The selector records what it did. Whatever the terminal shows, a `--rollback`
+also appends its messages (restored, already rolled back, settled the marker,
+nothing was replaced, refused) to `update.log` in the Pleb state directory, one
+line each prefixed `plebian-os-select-closure:`. It never follows a symlink and
+a failure to write is ignored. On a standalone machine, which has no OS updater,
+that file can therefore hold only these lines.
+
+**The selector settles the marker.** It removes `active`, `phase` and
+`baseline` itself, and logs "settled the interrupted release hop's marker", in
+two places:
+- after a rollback bound to the hop's own record that fully succeeded, or that
+  answered "already rolled back": a marker in phase `selecting` or `selected`,
+  logged as "the closure was already restored";
+- where an interrupted selection replaced nothing (its pending marker still
+  equals the installed files, or a same-tag reselect left the closure
+  installed): a marker in phase `selecting` only, logged as "nothing was
+  replaced".
+
+Every other guard applies to both: an image (a standalone machine keeps its
+marker, because Pleb's recovery also puts its checkouts back); a request bound to
+the hop's tag object; `active` well formed (4 lines as written by Pleb 0.2.2, or
+5) with that tag object as its third line; every file a regular file owned by the
+invoking user under a real release-hop directory; and no retained
+failed-rollback directory. A `complete` marker, a marker for another tag, a
+failed rollback and the wait for a running update (status 13) leave it alone.
+By the 0.2.2 Pleb's code, once the marker is gone a plain `pleb update` stays on
+0.2.2 and reports that 0.2.3 is available (it does not move), `pleb update
+--rollback` exits 1 with "no selected release closure is available to roll
+back" and changes nothing, and `pleb update --to 0.2.3` is an ordinary hop.
+
+**An early drop.** A hangup before the selector has replaced the closure can
+leave the marker in phase `selecting`. On an image, the 0.2.2 Pleb's first plain
+`pleb update` then has the selector settle the marker ("the interrupted selection
+had not replaced the closure ..." and "settled the interrupted release hop's
+marker") and reports "interrupted release hop is blocked: previous-stack
+reconciliation failed" once, because its reconcile needs the update lock the
+command holds. The marker is gone by then, so the next plain `pleb update` runs
+normally on 0.2.2. `pleb update --to 0.2.3` and `pleb update --rollback` hand the
+lock over and recover.
+
+**If a marker is left** (the selector never got that far because its caller was
+killed first, a retained failed-rollback directory exists, or the marker did not
+match), the next Pleb run recovers it, and the installed Pleb decides how:
+- **The 0.2.2 Pleb (2dd44b0)** after a dropped `pleb update --to 0.2.3` (a
+  4-line marker, which it reads).
+  - *On an image,* a plain `pleb update` cannot finish the recovery while a marker
+    is left: it holds the update lock the updater it runs needs, so it reports the
+    hop as blocked (with no marker it is unaffected). `pleb update --rollback` and
+    `pleb update --to 0.2.3` hand the lock over; the selector answers "already
+    rolled back" and the bare 0.2.2 updater then runs. By the code that updater
+    moves to the latest release, so both end on 0.2.3.
+  - *On a standalone machine* the reconcile is a nested, pinned `pleb update`. On
+    a guest dropped mid-hop the Pleb checkout had already advanced to the 0.2.3
+    pin, so the 0.2.3 Pleb ran the recovery and handed the lock over: a plain
+    `pleb update` and `pleb update --rollback` both reconciled to the 0.2.2 pins,
+    cleared the marker and ended on 0.2.2, and `pleb update --to 0.2.3`
+    completed the hop. The 0.2.2 Pleb's own code opens the same lock file without
+    being handed the lock, so it would collide as on an image.
+- **A hop run through the `pleb-release-hop` driver** (the legacy migration route
+  in the Pleb README, which candidates need) leaves a 5-line marker. The
+  installed 0.2.2 Pleb refuses it as "malformed", so recovery goes through the
+  driver again, with `--to` or `--rollback`.
+- **A Pleb from RC9 on, including the 0.2.3 Pleb.** On an image its recovery
+  runs `plebian-os-update --revalidate-current`, which stays on the selected
+  release, and then clears the hop marker; `pleb update --to 0.2.3` carries on
+  with the hop afterwards. A standalone machine reconciles with a `pleb update`
+  pinned to the closure (or to the checkout positions recorded before its first
+  selection). From the 0.2.3 Pleb on, a plain `pleb update` also hands its update
+  lock to that updater, so a plain `pleb update` recovers the hop too. When the
+  selector's rollback fails with the marker still `selected`, Pleb treats the
+  closure as already restored only if the `session.env` and `closure.env`
+  hashes equal the ones it recorded before the hop and, on an image, the
+  installed selector is no longer the target's. It prints the selector's status
+  and carries on; otherwise the hop stays blocked.
+
+On an image, the 0.2.2 updater's `--revalidate-current` redeploys the OS layer
+from the pinned Plebian-OS checkout (its refresh step, then the dependencies,
+the native runtime and the Pleb and Kilix checkouts at their pins). It does not
+restore a part-way rollback from the retained data: the retained directories do
+not block updates, `--recover-interrupted` leaves them alone, and the next
+update names them with the commands to remove them. Files that only 0.2.3
+installs (its Qt, mpv and SSH helpers under `/usr/local/sbin`, for example) stay
+where the interrupted update put them until a later 0.2.3 update replaces them.
+
+If the hop's record is already restored but the installed session or closure has
+changed since, a rollback bound to that hop refuses with "this hop's recovery
+record is already restored and the installed session or closure has changed
+since" and restores nothing; it never falls back to an older record. That can
+follow something else selecting a release or editing `session.env`, or a
+reconcile that committed (its session-defaults write to `/etc/pleb/session.env`,
+the window-manager and lock defaults, is part of what it commits; a failure
+before the commit restores the file) and then failed in a step after the
+commit. If the installed closure is the one you want,
+remove Pleb's hop marker: `release-hop/active`, `phase` and `baseline` under the
+Pleb state directory (normally `~/.local/gpu_terminal/pleb/state`), and
+`unselected-checkouts` there if it exists. That last file exists only after a
+standalone first selection, where Pleb uses it to put the checkouts back when it
+rolls that selection back; once you keep the closure it is not used, so removing
+it is harmless. Change releases afterwards with `pleb update --to <version>`.
+
+A manual `plebian-os-select-closure --rollback` has no trusted tag. It restores
+the newest record not yet restored, which on a machine with selection history can
+be an older hop's. To undo the hop that was interrupted, use `pleb update
+--rollback` (or `pleb update --to <version>` to go forward; a 0.2.3 or later
+Pleb also recovers the hop with a plain `pleb update`), and look at
+`plebian-os-select-closure --show` first if in doubt.
+
 A same-tag reselect interrupted before the selection is pending, such as the
 RC9 → 0.2.3 hop, is recovered as an interrupted reselect when the release
 installed before the attempt was already the target and is still installed.
@@ -362,6 +495,21 @@ Two limits remain (see the 0.2.3 notes' known issues): a Ctrl-C during a
 foreground step that does not use sudo, such as the Kilix engine rebuild,
 reaches that process, and the updater waits for it to end; SIGKILL or power
 loss does not run rollback.
+
+**Package locks.** A machine that updates itself (`apt-daily`,
+`unattended-upgrades`) can hold the dpkg lock for minutes. Every package step of
+an update now waits for it, up to 600 seconds, instead of failing at once: the
+native runtime retries the `lock-frontend` and `lock` takes once every 0.2 s and
+prints one line naming the holder it can read ("waiting up to 600s for the dpkg
+lock held by process N (name)"), and every `apt-get` of the provisioner, the
+updater, the dependency installer, and the Qt and mpv helpers
+carry `-o DPkg::Lock::Timeout=600`. It never signals the holder, and the
+time spent waiting does not count against the helper's own work limit. If the
+lock is still held when the 600 seconds end, the step stops with "the dpkg lock
+was still held by ... nothing was changed; run the update again when it has
+finished", and the update's rollback runs as for any failed step. The native
+runtime shipped in 0.2.2 and took these locks without waiting, so a 0.2.2
+update could fail the same way; the Qt and mpv helpers are new in 0.2.3.
 
 ### Zell on a fresh 0.2.4 installation
 
@@ -675,8 +823,15 @@ bash "$SEL" --rollback        # put the previous closure back
 The previous `/etc/pleb/session.env` is saved under
 `/var/lib/plebian-os/closure-rollback.<timestamp>.*` with a record of the closure
 that replaced it, so `--rollback` is available until the upgrade is committed and
-afterwards. Keep `$SEL` until the upgrade has succeeded as an independent
-recovery entrypoint, then `rm -f "$SEL"`.
+afterwards. `--rollback` restores the newest record not yet restored, by its
+`<timestamp>` (UTC, to the second). A selection names its record at least one
+second after every existing record, so two selections within one second still
+roll back in order; the time it actually ran is `at=` in the record's `meta`. If
+two unrestored records share the newest second (written by a selector before
+0.2.3, or by two selector runs at once), or a `closure-rollback.*` entry has no
+second in its name, `--rollback` refuses and restores nothing; select the release
+you want explicitly instead (`pleb update --to <version>`). Keep `$SEL` until the upgrade has
+succeeded as an independent recovery entrypoint, then `rm -f "$SEL"`.
 
 Do not assemble pins from several releases or run a bare privileged provisioner
 between closure selection and the updater. Back up irreplaceable personal data

@@ -55,6 +55,11 @@
 #                 nothing, and say so. An attempt is removed once
 #                 selection-pending is published, so a finished selection is
 #                 not mistaken for that reselect. Do not delete recovery records.
+#                 A running plebian-os-update restores its own snapshot of
+#                 session.env and these tools when it rolls back, so --rollback
+#                 first waits (PLEBIAN_OS_SELECT_UPDATE_WAIT_SECONDS, default
+#                 1800) for that update to end; if it does not, exit 13 and
+#                 change nothing.
 #
 # The release-controlled keys move as one unit or not at all: the complete
 # session/closure pair is rendered and verified by sourcing it before the
@@ -95,9 +100,9 @@ PLEBIAN_OS_UNITDIR=/usr/lib/systemd/system
 # process and kept across the re-exec.
 if [ "${PLEBIAN_OS_SELECT_PARENT_WATCH:-}" != 1 ]; then
     command -v python3 >/dev/null 2>&1 \
-        || { printf '\033[1;31m[plebian-os] python3 is required so a selection stops when its parent exits\033[0m\n' >&2; exit 1; }
+        || { printf '\033[1;31m[plebian-os] python3 is required so a selection stops when its parent exits\033[0m\n' >&2 || true; exit 1; }
     _parent_stat="$(cat "/proc/${PPID}/stat" 2>/dev/null)" \
-        || { printf '\033[1;31m[plebian-os] the selecting parent is not running\033[0m\n' >&2; exit 129; }
+        || { printf '\033[1;31m[plebian-os] the selecting parent is not running\033[0m\n' >&2 || true; exit 129; }
     _parent_stat="${_parent_stat##*) }"
     export PLEBIAN_OS_SELECT_PARENT_WATCH=1
     export PLEBIAN_OS_SELECT_PARENT_PID="$PPID"
@@ -126,7 +131,7 @@ _parent_stat="${_parent_stat##*) }"
 _parent_now="$(awk '{print $20}' <<<"${_parent_stat:-}")"
 if [ "${_parent_now}" != "${PLEBIAN_OS_SELECT_PARENT_START}" ] \
         || [ "${PLEBIAN_OS_SELECT_PARENT_BOOT}" != "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)" ]; then
-    printf '\033[1;31m[plebian-os] the selecting parent exited before the selection started\033[0m\n' >&2
+    printf '\033[1;31m[plebian-os] the selecting parent exited before the selection started\033[0m\n' >&2 || true
     exit 129
 fi
 unset _parent_stat _parent_now
@@ -142,9 +147,36 @@ valid_release_tag() {
 }
 
 
-log()  { printf '\033[1;35m[plebian-os]\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[plebian-os]\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[plebian-os] %s\033[0m\n' "$*" >&2; exit 1; }
+# A hung-up terminal fails every write with EIO. A message that cannot be
+# written must not end a rollback that has already restored the closure, or
+# keep one from starting.
+#
+# A rollback's messages are also appended to update.log in the Pleb state
+# directory, the file the updater writes its own lines to, because the
+# terminal that would show them is often gone when the driver died. The record
+# is best effort and never fails the rollback: the directory must be a real one
+# owned by this user, update.log a regular file (or absent) that is not a
+# symlink and is owned by this user, and a new file is created 0600 as the
+# updater creates it. Only --rollback records; a selection is long and its
+# report is for the terminal.
+SELECTOR_RECORD=0
+selector_record() {
+    [ "$SELECTOR_RECORD" = 1 ] && [ -n "${PLEB_STATE_HOME:-}" ] || return 0
+    (
+        dir="$PLEB_STATE_HOME"; path="$PLEB_STATE_HOME/update.log"
+        [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c '%u' -- "$dir")" = "$EUID" ] || exit 0
+        [ ! -L "$path" ] || exit 0
+        if [ -e "$path" ]; then
+            [ -f "$path" ] && [ "$(stat -c '%u' -- "$path")" = "$EUID" ] || exit 0
+        fi
+        umask 077
+        printf '%s plebian-os-select-closure: %s\n' \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$path"
+    ) 2>/dev/null || true
+}
+log()  { selector_record "$*"; printf '\033[1;35m[plebian-os]\033[0m %s\n' "$*" || true; }
+warn() { selector_record "$*"; printf '\033[1;33m[plebian-os]\033[0m %s\n' "$*" >&2 || true; }
+die()  { selector_record "$*"; printf '\033[1;31m[plebian-os] %s\033[0m\n' "$*" >&2 || true; exit 1; }
 
 # Same boundary as the updater: this tool asks for exactly the privilege each
 # write needs and no more, so running the whole thing as root is a mistake
@@ -1872,6 +1904,74 @@ record_release_value() {
     printf '%s\n' "$value"
 }
 
+# ── recovery records are ordered by the selection that wrote them ──────────
+# A record is named closure-rollback.<UTC second>.<random>, and every selector
+# since 0.1.8 restores the newest one by that second. Before 0.2.3 a record
+# took the current second, and rollback took the last name in glob order: two
+# selections in one second (an RC and its final, back to back), or a clock set
+# back, left the order to the random suffix, and --rollback could restore the
+# record of the selection before the last one. A new record now takes the
+# current second only if it is later than every existing record's; otherwise
+# it takes the second after the newest. The names keep their form, so a record
+# written here also sorts last for the glob-order rollback of an older
+# selector, and existing records keep their meaning. The time a selection ran
+# is in the record's meta (at=).
+recovery_record_seconds() {
+    local stamp="$1"
+    [[ "$stamp" =~ ^([0-9]{8})T([0-9]{6})Z$ ]] || return 1
+    printf '%s\n' "$((10#${BASH_REMATCH[1]}${BASH_REMATCH[2]}))"
+}
+
+# Print the stamp for a new record under $1.
+recovery_record_stamp() {
+    local base="$1" now now_key candidate stamp key newest="" newest_key=-1 epoch next
+    now="$(date -u +%Y%m%dT%H%M%SZ)" || return 1
+    now_key="$(recovery_record_seconds "$now")" || return 1
+    for candidate in "$base"/closure-rollback.*; do
+        [ -e "$candidate" ] || [ -L "$candidate" ] || continue
+        stamp="${candidate##*/closure-rollback.}"
+        stamp="${stamp%%.*}"
+        key="$(recovery_record_seconds "$stamp")" || continue
+        if (( key > newest_key )); then newest="$stamp" newest_key="$key"; fi
+    done
+    if (( now_key > newest_key )); then
+        printf '%s\n' "$now"
+        return 0
+    fi
+    epoch="$(date -u -d "${newest:0:4}-${newest:4:2}-${newest:6:2} ${newest:9:2}:${newest:11:2}:${newest:13:2} UTC" +%s)" \
+        || return 1
+    [[ "$epoch" =~ ^[0-9]+$ ]] || return 1
+    next="$(date -u -d "@$((epoch + 1))" +%Y%m%dT%H%M%SZ)" || return 1
+    key="$(recovery_record_seconds "$next")" || return 1
+    (( key > newest_key )) || return 1
+    printf '%s\n' "$next"
+}
+
+# Print the newest of the records given, by the second in each name. Status 12
+# when that is not provable: a name with no second, or two records sharing the
+# newest second. Only an earlier selector writes such a pair, and nothing in
+# it says which selection came last, so rollback refuses rather than guess.
+newest_recovery_record() {
+    local candidate stamp key newest="" newest_key=-1 tied=0
+    for candidate in "$@"; do
+        stamp="${candidate##*/closure-rollback.}"
+        stamp="${stamp%%.*}"
+        key="$(recovery_record_seconds "$stamp")" || return 12
+        if (( key > newest_key )); then
+            newest="$candidate" newest_key="$key" tied=0
+        elif (( key == newest_key )); then
+            tied=1
+        fi
+    done
+    [ -n "$newest" ] || return 4
+    [ "$tied" = 0 ] || return 12
+    printf '%s\n' "$newest"
+}
+
+die_unordered_recovery_records() {
+    die "refusing rollback: cannot tell which recovery record is newest under $RECOVERY_BASE. Two unrestored closure-rollback records share the newest second (written by a selector before 0.2.3, or by two selector runs at once), or a closure-rollback entry has no second in its name. Nothing was restored or marked, and the selected closure is still installed. To change releases, select the one you want explicitly with 'pleb update --to <version>'. Do not delete recovery records."
+}
+
 apply_selected_closure() {
     local pre_sha post_sha selector_pre selector_post selector_expected
     local updater_pre updater_post updater_expected rc=0 record
@@ -1885,7 +1985,7 @@ apply_selected_closure() {
     # shell writing into the stage would leave something root cannot hand back.
     closure_elevate bash -s -- \
         "$SESSION_ENV" "$SELECTOR_DST" "$UPDATER_DST" "$STAGE" "$RECOVERY_BASE" \
-        "${PLEBIAN_OS_SELECT_TEST_FAIL_AFTER:-}" >"$STAGE/record" < <(declare -f record_release_value; cat <<'ROOT_APPLY'
+        "${PLEBIAN_OS_SELECT_TEST_FAIL_AFTER:-}" >"$STAGE/record" < <(declare -f record_release_value recovery_record_seconds recovery_record_stamp; cat <<'ROOT_APPLY'
 set -euo pipefail
 
 # >>> plebian-os-paths
@@ -1953,7 +2053,8 @@ if [ "$EUID" = 0 ]; then
     base_mode="$(stat -c '%a' -- "$base")"
     (( (8#$base_mode & 8#22) == 0 )) || exit 2
 fi
-record="$(mktemp -d "$base/closure-rollback.$(date -u +%Y%m%dT%H%M%SZ.%N).XXXXXX")"
+stamp="$(recovery_record_stamp "$base")" || exit 2
+record="$(mktemp -d "$base/closure-rollback.$stamp.XXXXXX")"
 env_tmp="" env_moved=0
 restore_copy() {
     local src="$1" dst="$2" tmp
@@ -2084,7 +2185,7 @@ apply_split_closure() {
         "$SESSION_ENV" "$CLOSURE_ENV" "$SELECTOR_DST" "$UPDATER_DST" \
         "$STAGE" "$RECOVERY_BASE" "$SELECTOR_MODE" \
         "${PLEBIAN_OS_SELECT_TEST_FAIL_AFTER:-}" "$config_uid" "$config_gid" \
-        >"$STAGE/record" < <(declare -f record_release_value; cat <<'ROOT_SPLIT_APPLY'
+        >"$STAGE/record" < <(declare -f record_release_value recovery_record_seconds recovery_record_stamp; cat <<'ROOT_SPLIT_APPLY'
 set -euo pipefail
 
 # >>> plebian-os-paths
@@ -2163,7 +2264,8 @@ for i in "${!paths[@]}"; do
     [ "$(sha256sum "$stage/${stage_names[$i]}" | awk '{print $1}')" = "${expected[$i]}" ] || exit 3
     moved[$i]=0
 done
-record="$(mktemp -d "$base/closure-rollback.$(date -u +%Y%m%dT%H%M%SZ.%N).XXXXXX")"
+stamp="$(recovery_record_stamp "$base")" || exit 2
+record="$(mktemp -d "$base/closure-rollback.$stamp.XXXXXX")"
 restore_copy() {
     local src="$1" dst="$2" tmp
     tmp="$(mktemp "$(dirname -- "$dst")/.plebian-os-restore.XXXXXX")" || return 1
@@ -2327,7 +2429,7 @@ rollback_previous_closure() {
         "${PLEBIAN_OS_SELECT_TEST_FAIL_AFTER:-}" \
         "${PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA:-}" \
         "${REQUIRE_OWN_RECORD:-0}" \
-        >"$STAGE/record" < <(declare -f record_release_value refuse_unrelated_recovery_record newer_recovery_record; cat <<'ROOT_ROLLBACK'
+        >"$STAGE/record" < <(declare -f record_release_value refuse_unrelated_recovery_record recovery_record_seconds newest_recovery_record; cat <<'ROOT_ROLLBACK'
 set -euo pipefail
 
 # >>> plebian-os-paths
@@ -2355,14 +2457,17 @@ if [ "$EUID" = 0 ]; then
         (( (8#$dir_mode & 8#22) == 0 )) || exit 2
     done
 fi
-record=""
+candidates=()
 for candidate in "$base"/closure-rollback.*; do
     [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
     [ -f "$candidate/session.env" ] || continue
     if [ -e "$candidate/restored" ]; then continue; fi
-    if newer_recovery_record "$candidate" "$record"; then record="$candidate"; fi
+    candidates+=("$candidate")
 done
-[ -n "$record" ] || exit 4
+[ "${#candidates[@]}" -gt 0 ] || exit 4
+record_status=0
+record="$(newest_recovery_record "${candidates[@]}")" || record_status=$?
+[ "$record_status" = 0 ] || exit "$record_status"
 refuse_unrelated_recovery_record "$record" "$require_own" "$trusted_tag"
 if [ "$EUID" = 0 ]; then
     [ "$(stat -c '%u' -- "$record")" = 0 ] || exit 2
@@ -2561,6 +2666,7 @@ ROOT_ROLLBACK
             prev="$(cat "$STAGE/record")"
             die "this machine has left the Debian install snapshot; release $prev predates live security sources and its updater would refuse live Debian indexes. Select a release >= 0.2.2 instead" ;;
         11) die_unstarted_selection ;;
+        12) die_unordered_recovery_records ;;
         *) die "could not restore the previous closure (status $rc); the selected session and installed tools were retained" ;;
     esac
     record="$(cat "$STAGE/record")"
@@ -2585,21 +2691,61 @@ rollback_split_closure() {
         "${PLEBIAN_OS_SELECT_TEST_FAIL_AFTER:-}" \
         "${PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA:-}" \
         "${REQUIRE_OWN_RECORD:-0}" \
-        >"$STAGE/record" < <(declare -f record_release_value refuse_unrelated_recovery_record newer_recovery_record; cat <<'ROOT_SPLIT_ROLLBACK'
+        >"$STAGE/record" < <(declare -f record_release_value refuse_unrelated_recovery_record recovery_record_seconds newest_recovery_record; cat <<'ROOT_SPLIT_ROLLBACK'
 set -euo pipefail
 umask 077
 session_path="$1"; closure_path="$2"; selector_path="$3"; updater_path="$4"
 base="$5"; mode="$6"; fail_after="$7"
 trusted_tag="${8:-}"; require_own="${9:-0}"
 [ -d "$base" ] && [ ! -L "$base" ] || exit 4
-record=""
+candidates=()
+every=()
 for candidate in "$base"/closure-rollback.*; do
     [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
     [ -f "$candidate/session.existed" ] && [ -f "$candidate/closure.existed" ] || continue
+    every+=("$candidate")
     [ ! -e "$candidate/restored" ] || continue
-    if newer_recovery_record "$candidate" "$record"; then record="$candidate"; fi
+    candidates+=("$candidate")
 done
-[ -n "$record" ] || exit 4
+# A hop driver that died after this rollback ran, before it cleared its own
+# marker, asks again with the same trusted tag. Look at the newest record of
+# all, spent or not: records are never pruned, so an earlier completed hop
+# leaves an older unspent one that must not be mistaken for this hop's, and
+# must not be walked back to. When the newest record is spent, is this tag's
+# own, and the installed session and closure are the bytes it saved, there is
+# nothing left to undo: say so (exit 15). When it is spent and is this tag's
+# own but the installed closure differs, refuse (exit 16) rather than walk back
+# to an older record. Anything else continues exactly as before.
+if [ "$require_own" = 1 ] && [[ "$trusted_tag" =~ ^[0-9a-f]{40}$ ]] \
+        && [ "${#every[@]}" -gt 0 ]; then
+    newest_status=0
+    newest="$(newest_recovery_record "${every[@]}")" || newest_status=$?
+    # Two newest records the order of which cannot be told: refuse, and never
+    # guess which one this hop wrote.
+    [ "$newest_status" = 0 ] || exit "$newest_status"
+    if [ -f "$newest/restored" ] && [ ! -L "$newest/restored" ] \
+            && refuse_unrelated_recovery_record "$newest" 1 "$trusted_tag"; then
+        installed_as_saved=1
+        for pair in "session:$session_path:session.env" "closure:$closure_path:closure.env"; do
+            key="${pair%%:*}"; rest="${pair#*:}"; path="${rest%%:*}"; name="${rest#*:}"
+            case "$(cat "$newest/$key.existed" 2>/dev/null || true)" in
+                0) if [ -e "$path" ] || [ -L "$path" ]; then installed_as_saved=0; fi ;;
+                1) if [ ! -f "$path" ] || [ -L "$path" ] \
+                        || [ ! -f "$newest/$name" ] || [ -L "$newest/$name" ] \
+                        || ! cmp -s -- "$newest/$name" "$path"; then installed_as_saved=0; fi ;;
+                *) installed_as_saved=0 ;;
+            esac
+        done
+        [ "$installed_as_saved" != 1 ] || exit 15
+        # This hop's own record is spent but the installed closure is not what
+        # it saved: never fall back to an older record, same tag or not.
+        exit 16
+    fi
+fi
+[ "${#candidates[@]}" -gt 0 ] || exit 4
+record_status=0
+record="$(newest_recovery_record "${candidates[@]}")" || record_status=$?
+[ "$record_status" = 0 ] || exit "$record_status"
 refuse_unrelated_recovery_record "$record" "$require_own" "$trusted_tag"
 
 # Apply the same live-APT downgrade floor as legacy rollback, reading the
@@ -2707,6 +2853,10 @@ sync -f "$record"
 printf '%s\n' "$record"
 ROOT_SPLIT_ROLLBACK
     ) || rc=$?
+    if [ "$rc" = 15 ]; then
+        log "this selection was already rolled back and the previous closure is installed; nothing to restore"
+        return 0
+    fi
     if [ "$rc" -ne 0 ]; then
         session_post="$(installed_tool_fingerprint "$SESSION_ENV")"
         closure_post="$(installed_tool_fingerprint "$CLOSURE_ENV")"
@@ -2720,8 +2870,10 @@ ROOT_SPLIT_ROLLBACK
             case "$rc" in
                 6) die "recovery release metadata is missing, invalid, or ambiguous; no files were restored" ;;
                 4) die "no split closure to roll back to" ;;
+                16) die "refusing rollback: this hop's recovery record is already restored and the installed session or closure has changed since, so nothing was restored. If the installed closure is the one you want, remove Pleb's hop marker (release-hop/active, phase and baseline under the Pleb state directory, normally ~/.local/gpu_terminal/pleb/state); to change releases afterwards use 'pleb update --to <version>'." ;;
                 9) die "injected split rollback failure; the selected session, closure, and tools were retained" ;;
                 11) die_unstarted_selection ;;
+                12) die_unordered_recovery_records ;;
                 *) die "split closure rollback failed with status $rc; the selected bytes were retained" ;;
             esac
         fi
@@ -3041,6 +3193,7 @@ acknowledge_interrupted_reselect() {
                 rm -f -- "$path"
                 SELECTION_ATTEMPT=""
                 log "interrupted reselect of $target; the installed closure is unchanged and nothing was restored"
+                settle_interrupted_hop_marker selecting "nothing was replaced"
                 exit 0
             fi
         fi
@@ -3148,6 +3301,138 @@ refuse_selection_during_interrupted_update() {
     die "run 'plebian-os-update --recover-interrupted' first; selecting now would pin a release that is not installed"
 }
 
+# ── a rollback waits for a running update to finish its own ─────────────────
+# An update that is still running owns a stack transaction. When it is
+# interrupted it finishes its shielded package step, which can take minutes,
+# and then rolls back from its own snapshot, taken after the selection. That
+# snapshot holds the selected session.env, selector and updater, so its
+# rollback puts them back. A selector rollback that ran before it would restore
+# the previous closure, stamp the recovery record restored, and then be
+# overwritten, leaving a pinned-new session with no recovery record to repair
+# it. A caller whose own traps do not defer a signal until the update returns
+# (a hangup under a Pleb that traps only INT and TERM) reaches this rollback
+# while that update is still running. So the restore waits for the update to
+# end, and always lands last.
+process_is_self_or_ancestor() {
+    local want="$1" pid="$$" stat
+    while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
+        [ "$pid" = "$want" ] && return 0
+        stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || return 1
+        stat="${stat##*) }"
+        pid="$(awk '{print $2}' <<<"$stat")"
+    done
+    return 1
+}
+
+running_stack_transactions() {
+    local dir pid
+    for dir in "$PLEB_STATE_HOME"/stack-rollback.*; do
+        [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+        [ "$(stat -c '%u' -- "$dir" 2>/dev/null)" = "$EUID" ] || continue
+        stack_transaction_owner_alive "$dir" || continue
+        pid="$(sed -n 's/^pid=\([0-9]\+\)$/\1/p' "$dir/owner")"
+        # An updater that runs this selector cannot end before it returns.
+        ! process_is_self_or_ancestor "$pid" || continue
+        printf '%s\n' "$dir"
+    done
+}
+
+wait_for_running_update() {
+    local limit="${PLEBIAN_OS_SELECT_UPDATE_WAIT_SECONDS:-1800}" waited=0 found dir said=0
+    [[ "$limit" =~ ^[0-9]+$ ]] || limit=1800
+    selector_state_home
+    while found="$(running_stack_transactions)"; [ -n "$found" ]; do
+        if [ "$said" = 0 ]; then
+            said=1
+            warn "a plebian-os-update is still running and will restore its own snapshot when it ends:"
+            while IFS= read -r dir; do warn "  $dir"; done <<<"$found"
+            warn "waiting up to ${limit}s for it to finish before restoring the previous closure"
+        fi
+        if [ "$waited" -ge "$limit" ]; then
+            warn "the update is still running after ${limit}s; the installed closure was not modified"
+            warn "the recovery record is unchanged. When that update has finished, run 'pleb update --rollback' (a manual"
+            warn "plebian-os-select-closure --rollback restores the newest record not yet restored, which can be an older hop)"
+            exit 13
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    [ "$said" = 0 ] || log "the running update finished; restoring the previous closure"
+}
+
+# ── a finished rollback settles the hop marker Pleb left behind ─────────────
+# A driver that dies after this rollback restored the closure (a dropped
+# terminal is the usual cause) leaves Pleb's marker, release-hop/active with
+# phase `selecting` or `selected`, in the user's state directory. The next
+# `pleb update` would then try to recover a hop that is already undone, and a
+# Pleb from before 0.2.3 cannot: its plain-update recovery runs the updater
+# while holding the update lock the updater needs. Once the rollback has fully
+# succeeded (or answered "already rolled back"), remove that marker when it is
+# provably the one for this rollback:
+#   - image mode, and a request bound to a trusted tag object (the hop driver);
+#   - release-hop is a real directory and its files are regular files owned by
+#     the invoking user, under the state directory derived for this run;
+#   - active has the 4-line form of Pleb 0.2.2 or the 5-line form of later
+#     ones, well formed, and its third line is exactly the trusted tag object;
+#   - phase is `selecting` or `selected` (a `complete` hop is a finished one
+#     that --rollback can still undo, and `rolling-back` belongs to a driver
+#     that is in the middle of its own rollback);
+#   - no retained failed rollback (a dead update's stack-rollback directory
+#     whose note says rollback-complete: no) exists: that half-restored stack
+#     still needs the reconcile the marker would trigger.
+# Only active, phase and baseline go. Standalone machines keep theirs: Pleb's
+# recovery also puts their checkouts back. This runs only after success: every
+# failure, and the wait for a running update (status 13), exits earlier. It
+# also runs where this selector finds that a selection replaced nothing (the
+# pending marker still equals the installed files, or an interrupted same-tag
+# reselect left the closure installed): the closure is certainly the one before
+# the hop there, and the marker, then necessarily `selecting`, is the only thing
+# a dropped driver left. The rollback path settles only a request bound to the
+# hop's own record (REQUIRE_OWN_RECORD=1): an unbound one may have restored an
+# older hop's record.
+retained_failed_rollback_exists() {
+    local dir
+    for dir in "$PLEB_STATE_HOME"/stack-rollback.*; do
+        [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+        [ "$(stat -c '%u' -- "$dir" 2>/dev/null)" = "$EUID" ] || continue
+        [ -f "$dir/failure-reason" ] && [ ! -L "$dir/failure-reason" ] || continue
+        grep -qx -- 'rollback-complete: no' "$dir/failure-reason" 2>/dev/null || continue
+        ! stack_transaction_owner_alive "$dir" || continue
+        return 0
+    done
+    return 1
+}
+
+settle_interrupted_hop_marker() {
+    local phases="${1:-selecting selected}" reason="${2:-the closure was already restored}"
+    local tag="${PLEBIAN_OS_TRUSTED_TAG_OBJECT_SHA:-}" dir active phase lines value
+    [ "$SELECTOR_MODE" = image ] || return 0
+    [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 0
+    [ -n "${PLEB_STATE_HOME:-}" ] || return 0
+    dir="$PLEB_STATE_HOME/release-hop"
+    active="$dir/active"
+    phase="$dir/phase"
+    [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c '%u' -- "$dir" 2>/dev/null)" = "$EUID" ] || return 0
+    for value in "$active" "$phase"; do
+        [ -f "$value" ] && [ ! -L "$value" ] \
+            && [ "$(stat -c '%u' -- "$value" 2>/dev/null)" = "$EUID" ] || return 0
+    done
+    lines="$(wc -l <"$active")"
+    { [ "$lines" = 4 ] || [ "$lines" = 5 ]; } || return 0
+    [[ "$(sed -n 1p -- "$active")" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[1-9][0-9]*)?$ ]] || return 0
+    [[ "$(sed -n 2p -- "$active")" =~ ^[0-9a-f]{40}$ ]] || return 0
+    [ "$(sed -n 3p -- "$active")" = "$tag" ] || return 0
+    [[ "$(sed -n 4p -- "$active")" =~ ^[0-9a-f]{64}$ ]] || return 0
+    if [ "$lines" = 5 ]; then
+        [[ "$(sed -n 5p -- "$active")" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[1-9][0-9]*)?(-rc[1-9][0-9]*)?$ ]] \
+            || return 0
+    fi
+    case " $phases " in *" $(cat -- "$phase") "*) ;; *) return 0 ;; esac
+    ! retained_failed_rollback_exists || return 0
+    rm -f -- "$active" "$phase" "$dir/baseline"
+    log "settled the interrupted release hop's marker in $dir; $reason"
+}
+
 usage() {
     sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
 }
@@ -3199,6 +3484,10 @@ if [ ! -f "$SESSION_ENV" ] && [ "$SELECTOR_MODE" != standalone ]; then
 fi
 
 case "$MODE" in
+    rollback) SELECTOR_RECORD=1; wait_for_running_update ;;
+esac
+
+case "$MODE" in
     rollback|select) refuse_selection_during_interrupted_update ;;
 esac
 
@@ -3215,6 +3504,7 @@ case "$MODE" in
             0)
                 clear_selection_attempt
                 log "the interrupted selection had not replaced the closure; the installed closure is unchanged and nothing was restored"
+                settle_interrupted_hop_marker selecting "nothing was replaced"
                 exit 0
                 ;;
             1)
@@ -3232,6 +3522,7 @@ case "$MODE" in
         else
             rollback_previous_closure
         fi
+        [ "$REQUIRE_OWN_RECORD" != 1 ] || settle_interrupted_hop_marker
         ;;
     select)
         [ -n "$TARGET" ] \
