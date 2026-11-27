@@ -27,7 +27,12 @@ case "${1:-}" in --audit) exit 0 ;; esac
 for s in TERM INT HUP; do trap "echo $s >>'$MARKS/dpkg-signalled'; exit 1" $s; done
 echo "$$" >"$MARKS/dpkg-pid"
 touch "$MARKS/dpkg-started"
-sleep "${FAKE_DPKG_SECONDS:-1.5}"
+if [ "${FAKE_DPKG_WAIT_FOR_STOP:-0}" = 1 ]; then
+    # Keep this operation in flight until the supervisor observes it.
+    while ! grep -Fq 'waiting for dpkg' "$MARKS/output"; do sleep 0.05; done
+else
+    sleep "${FAKE_DPKG_SECONDS:-1.5}"
+fi
 touch "$MARKS/dpkg-finished"
 '''
 
@@ -146,7 +151,7 @@ trap 'touch "$1/provisioner-signalled"; exit 143' TERM
 printf '%s\\n' "$$" > "$1/child"
 dpkg --unpack something.deb
 while :; do sleep 0.02; done
-''')
+''', FAKE_DPKG_WAIT_FOR_STOP='1')
             wait_for(root / 'dpkg-started', p)
             p.send_signal(signal.SIGTERM)
             self.assertEqual(p.wait(timeout=10), 143)
