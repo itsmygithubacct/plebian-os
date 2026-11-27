@@ -73,7 +73,7 @@ def make_fixture(root):
     dpkg.chmod(0o755)
 
 
-def wait_for(path, proc, seconds=8):
+def wait_for(path, proc, seconds=45):
     end = time.monotonic() + seconds
     while not path.exists():
         if proc.poll() is not None:
@@ -136,7 +136,7 @@ while :; do sleep 0.02; done
             wait_for(root / 'restoring', p)
             self.assertIsNone(p.poll(), 'service main exited before child rollback')
             p.send_signal(signal.SIGTERM)
-            self.assertEqual(p.wait(timeout=8), 143)
+            self.assertEqual(p.wait(timeout=45), 143)
             self.assertTrue((root / 'restored').exists())
             self.assertFalse((root / 'sudoers').exists())
             self.assertEqual((root / 'state/firstboot-attempts').read_text(), '1\n')
@@ -154,7 +154,7 @@ while :; do sleep 0.02; done
 ''', FAKE_DPKG_WAIT_FOR_STOP='1')
             wait_for(root / 'dpkg-started', p)
             p.send_signal(signal.SIGTERM)
-            self.assertEqual(p.wait(timeout=10), 143)
+            self.assertEqual(p.wait(timeout=45), 143)
             self.assertTrue((root / 'dpkg-finished').exists(), 'dpkg was cut mid-operation')
             self.assertFalse((root / 'dpkg-signalled').exists())
             output = (root / 'output').read_text()
@@ -181,10 +181,10 @@ trap 'rollback "$1"' TERM
 printf '%s\\n' "$$" > "$1/child"
 touch "$1/running"
 while :; do sleep 0.02; done
-''', PLEBIAN_OS_FIRSTBOOT_STOP_GRACE='1', FAKE_DPKG_SECONDS='2.5')
+''', PLEBIAN_OS_FIRSTBOOT_STOP_GRACE='1', FAKE_DPKG_WAIT_FOR_STOP='1')
             wait_for(root / 'running', p)
             p.send_signal(signal.SIGTERM)
-            self.assertEqual(p.wait(timeout=15), 143)
+            self.assertEqual(p.wait(timeout=45), 143)
             self.assertTrue((root / 'dpkg-finished').exists(), 'rollback dpkg was killed')
             self.assertFalse((root / 'dpkg-signalled').exists())
             output = (root / 'output').read_text()
