@@ -809,6 +809,18 @@ class OwnedImagePackage(unittest.TestCase):
                 hashlib.sha256(first.read_bytes()).hexdigest(),
                 hashlib.sha256(second.read_bytes()).hexdigest(),
             )
+            self.assertIn(
+                "dpkg-deb --root-owner-group --uniform-compression "
+                "--threads-max=2 -Zxz -z6",
+                BUILDER.read_text(),
+            )
+            members = subprocess.run(
+                ["ar", "t", str(first)],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            self.assertIn("control.tar.xz\n", members)
+            self.assertIn("data.tar.xz\n", members)
+            self.assertNotIn(".gz", members)
 
             def archive_at(path, mtime):
                 body = b"{}\n"

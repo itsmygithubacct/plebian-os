@@ -11,7 +11,8 @@
 # The Debian version is VERSION+image.<payload sha256>. The digest includes
 # SOURCE_DATE_EPOCH, and every archive member is stamped with that epoch.
 # Identical inputs and the same epoch rebuild the same deb, including when
-# the inputs were staged earlier or later. A different payload or a different
+# the inputs were staged earlier or later. dpkg-deb uses xz level 6, uniform
+# compression, and at most two threads. A different payload or a different
 # epoch is a different version, so archive pool paths do not collide.
 # When /etc/plebian-os/identity-profile is staged, the package name is
 # plebian-os-image-files+<sha256 of that file>. dpkg-scanpackages without
@@ -487,7 +488,9 @@ chmod 0644 "$pkg/DEBIAN/control"
 # dpkg-deb clamps mtimes newer than SOURCE_DATE_EPOCH and keeps older ones.
 # Stamp every member, including symlinks, so a repeated build agrees with
 # the version even when the staged files are older or newer than the epoch.
+# The compressor settings are fixed so the archive bytes agree as well.
 find "$pkg" -exec touch -h -d "@$SOURCE_DATE_EPOCH" -- {} +
 mkdir -p -- "$(dirname -- "$output")"
-dpkg-deb --root-owner-group --build "$pkg" "$output" >/dev/null
+dpkg-deb --root-owner-group --uniform-compression --threads-max=2 -Zxz -z6 \
+    --build "$pkg" "$output" >/dev/null
 echo "package-owned-image: $package $version ($file_count file(s)) -> $output"
