@@ -1,0 +1,117 @@
+#!/bin/sh
+# retain-image-package DISC_APT
+#
+# Copy the installed plebian-os-image-files deb out of the disc apt repository
+# and write a flat Packages index next to that copy. Apt can reinstall this
+# exact version after the disc source is removed. The packaged preference
+# refuses the same package from the 0.2.4 archive. This script does not hold
+# the package: a hold still lets apt-get install --reinstall select a higher
+# version from that archive.
+#
+# PLEBIAN_OS_IMAGE_ROOT, when set, is the filesystem root to update. The
+# installer calls this with the variable unset, inside the target.
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    echo "usage: retain-image-package DISC_APT" >&2
+    exit 2
+fi
+
+disc=$1
+root=${PLEBIAN_OS_IMAGE_ROOT:-}
+
+if [ -L "$disc" ] || [ ! -d "$disc" ]; then
+    echo "retain-image-package: disc apt directory is not a directory" >&2
+    exit 1
+fi
+if [ -n "$root" ]; then
+    if [ -L "$root" ] || [ ! -d "$root" ]; then
+        echo "retain-image-package: image root is not a directory" >&2
+        exit 1
+    fi
+fi
+
+query_cmd() {
+    if [ -n "$root" ]; then
+        dpkg-query --root="$root" "$@"
+    else
+        dpkg-query "$@"
+    fi
+}
+
+version=$(query_cmd -W -f='${Version}' plebian-os-image-files)
+arch=$(query_cmd -W -f='${Architecture}' plebian-os-image-files)
+case "$version" in
+    [0-9]*) ;;
+    *) echo "retain-image-package: refusing version" >&2; exit 1 ;;
+esac
+case "$version" in
+    *[!0-9A-Za-z.+~:-]*) echo "retain-image-package: refusing version" >&2; exit 1 ;;
+esac
+case "$arch" in
+    [a-z0-9]*) ;;
+    *) echo "retain-image-package: refusing architecture" >&2; exit 1 ;;
+esac
+case "$arch" in
+    *[!a-z0-9]*) echo "retain-image-package: refusing architecture" >&2; exit 1 ;;
+esac
+
+name="plebian-os-image-files_${version}_${arch}.deb"
+src="$disc/pool/main/p/plebian-os-image-files/$name"
+if [ -L "$src" ] || [ ! -f "$src" ]; then
+    echo "retain-image-package: disc package is missing: $name" >&2
+    exit 1
+fi
+
+state="$root/var/lib/plebian-os/image-package"
+if [ -L "$state" ]; then
+    echo "retain-image-package: image package directory is a symlink" >&2
+    exit 1
+fi
+mkdir -p -- "$state"
+chmod 0755 -- "$state"
+incoming="$state/.incoming"
+install -m 0644 -- "$src" "$incoming"
+find "$state" -mindepth 1 -maxdepth 1 -type f \( -name '*.deb' -o -name 'Packages' -o -name 'Packages.gz' \) -exec rm -f -- {} +
+mv -- "$incoming" "$state/$name"
+chmod 0644 -- "$state/$name"
+
+python3 - "$state/$name" "$state/Packages" "$name" <<'PY'
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
+
+deb = Path(sys.argv[1])
+packages = Path(sys.argv[2])
+filename = sys.argv[3]
+data = deb.read_bytes()
+
+def field(name):
+    result = subprocess.run(
+        ["dpkg-deb", "-f", str(deb), name],
+        check=True, capture_output=True, text=True)
+    return result.stdout.strip("\n")
+
+description = field("Description")
+lines = description.split("\n")
+body = ["Description: " + lines[0]]
+body.extend(lines[1:])
+text = "\n".join([
+    "Package: " + field("Package"),
+    "Version: " + field("Version"),
+    "Architecture: " + field("Architecture"),
+    "Maintainer: " + field("Maintainer"),
+    "Filename: " + filename,
+    "Size: " + str(len(data)),
+    "MD5sum: " + hashlib.md5(data).hexdigest(),
+    "SHA256: " + hashlib.sha256(data).hexdigest(),
+    "Section: " + field("Section"),
+    "Priority: " + field("Priority"),
+    *body,
+    "",
+])
+packages.write_text(text)
+PY
+chmod 0644 -- "$state/Packages"
+echo "retain-image-package: kept $name"

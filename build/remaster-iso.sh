@@ -2564,6 +2564,11 @@ python3 "$HERE/provision/install-image-models.py" \
     --paradee-wheels "$WORK/paradee-wheels"
 image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")
 "${image_cmd[@]}"
+image_payload_version="$(dpkg-deb -f "$image_deb" Version)"
+image_payload_arch="$(dpkg-deb -f "$image_deb" Architecture)"
+image_final="$pkg_debs/plebian-os-image-files_${image_payload_version}_${image_payload_arch}.deb"
+[ "$image_final" != "$image_deb" ]
+mv -- "$image_deb" "$image_final"
 echo "==> adding the pinned Debian and project dependencies"
 "$HERE/build/fetch-disc-closure.sh" "$pkg_debs"
 "$HERE/build/fetch-disc-closure.sh" --project "$pkg_debs"
