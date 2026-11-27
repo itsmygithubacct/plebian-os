@@ -6,6 +6,13 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
 ## [0.2.4] — Unreleased
 
+- The desktop installs Debian fprintd, and the installer disc carries that
+  daemon with libfprint, libgusb, and libusb (4 packages, 520148 bytes, snapshot
+  20261116T000000Z). Kilix fingerlock still asks before it installs anything
+  that is missing, and it still requires a real reader, an active seat, and
+  polkit approval. The fingerprint PAM module is not installed, so login
+  authentication stays on the passphrase. A machine with no reader still fails
+  `kilix fingerlock doctor`.
 - The desktop installs what Kilix's local models need to build llama.cpp on
   first use: build-essential, CMake, pkg-config, rsync, glslc, the Vulkan and
   SPIR-V headers, and OpenBLAS. The installer disc carries them (56 more

@@ -314,6 +314,7 @@ class DiscClosureTests(unittest.TestCase):
         direct_debian = {
             "accountsservice", "ca-certificates", "curl", "git", "lightdm", "lightdm-gtk-greeter",
             "pulseaudio", "pulseaudio-utils", "python3", "python3-venv", "sudo", "systemd", "xserver-xorg",
+            "fprintd",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
             "libopenblas-dev",
         }
@@ -339,6 +340,10 @@ class DiscClosureTests(unittest.TestCase):
             },
         )
         self.assertFalse(debian & project)
+        self.assertIn("fprintd", debian)
+        self.assertIn("libfprint-2-2", debian)
+        self.assertNotIn("libpam-fprintd", debian)
+        self.assertNotIn("libpam-fprintd", (ROOT / "debian" / "control").read_text())
 
     def test_project_lock_pins_amd64_or_all_debs_from_the_project_pool(self):
         rows = lock_rows(PROJECT_LOCK)

@@ -841,6 +841,10 @@ DEP_GROUPS=(
     # PAM owns the user manager; no ambient private cgroup path or global
     # service/manager environment override is installed.
     "desktop notifications + portal|systemd libpam-systemd polkitd python3-dbus python3-gi dbus-user-session dbus-x11 xfce4-notifyd libnotify-bin xdg-desktop-portal xdg-desktop-portal-gtk"
+    # Kilix fingerlock uses Debian fprintd over the system bus. Packaged
+    # installs get the same daemon from pleb-desktop. The fingerprint PAM
+    # module is a separate package and is not selected here.
+    "fingerprint reader runtime|fprintd"
     # F100's sandbox must not depend on portal/systemd dependency accidents.
     # These are the minimum F118-S0 identities; newer Debian security builds are accepted.
     "F100 sandbox runtime|bubblewrap=0.11.0-2+deb13u1 libseccomp2=2.6.0-2"

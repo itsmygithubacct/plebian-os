@@ -1,3 +1,11 @@
+plebian-os (0.2.4~alpha3+ask10) UNRELEASED; urgency=medium
+
+  * Install Debian fprintd with the desktop and carry its pinned dependency
+    closure on the installer disc. The fingerprint PAM module stays out of
+    the package set, so login authentication is unchanged.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 12:27:00 +0000
+
 plebian-os (0.2.4~alpha3+ask8.1) UNRELEASED; urgency=medium
 
   * Give the revised first-boot and update scripts a distinct package

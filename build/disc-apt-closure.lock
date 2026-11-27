@@ -1,7 +1,7 @@
 # Debian packages carried in the installer disc repository.
 # Written by build/refresh-disc-closure.sh; do not edit by hand.
 # snapshot: 20261116T000000Z
-# for: accountsservice build-essential ca-certificates cmake curl git glslc libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd xserver-xorg
+# for: accountsservice build-essential ca-certificates cmake curl fprintd git glslc libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd xserver-xorg
 # FILE SHA256 BYTES URL
 accountsservice_23.13.9-7_amd64.deb f63a8ee4a1c2b759637d0d0826da5feffd561a38627ef066b330db533761a221 90396 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/accountsservice/accountsservice_23.13.9-7_amd64.deb
 adduser_3.152_all.deb e50984d2e1ef6300e3fd51303839842189a077b10cb5cadff1923df10c61c493 190932 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/adduser/adduser_3.152_all.deb
@@ -46,6 +46,7 @@ fontconfig_2.15.0-2.3_amd64.deb 09794b188e042c90b4a89fcb5afeb276bc231b74ddf8a3ef
 fonts-dejavu-core_2.37-8_all.deb 86635b3d25b3655fc11cb3ecc3af59f0bf19643b02b94f2de48bd10253cdba12 840460 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
 fonts-dejavu-mono_2.37-8_all.deb 3003e98a5debfdeadc7040a7f715fe9fe6fb67f68deacf6049b54e30f07fc014 488808 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb
 fonts-urw-base35_20200910-8_all.deb 4ac978a355a84024ec94d0249d411de9eb50c89c8e39d292e303e61d1afa3f84 10802992 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8_all.deb
+fprintd_1.94.5-2_amd64.deb 3fca3f487fda17aaa61b938927a1a02f4c4de822636ae61dd3dee2443e3b15ec 125748 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fprintd/fprintd_1.94.5-2_amd64.deb
 fuse3_3.17.2-3_amd64.deb 4866550a235224b538a66fcaf95c8a796b6968d21c6f231086e142350b302eea 41296 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fuse3/fuse3_3.17.2-3_amd64.deb
 g++-14-x86-64-linux-gnu_14.2.0-19_amd64.deb c66b009fedd340520279d1af2f91d0668e9f64f0c08fe62179ca1c75e556be58 12114812 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/g/gcc-14/g%2b%2b-14-x86-64-linux-gnu_14.2.0-19_amd64.deb
 g++-14_14.2.0-19_amd64.deb 4706ab29eab3d81e93582b45b229fdedc71f1eec3071996a448cf2c8beb83f3a 22544 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/g/gcc-14/g%2b%2b-14_14.2.0-19_amd64.deb
@@ -208,6 +209,7 @@ libflite1_2.2-7_amd64.deb 5945190970be7d4a1f71fb6f7e3e340ba2675e770605df0754051d
 libfluidsynth3_2.4.4+dfsg-1+deb13u3_amd64.deb 9d5d4b68f02c1301dcbccaeadfe11c8b393b42641674731be0c8f2035e67f5d2 235780 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fluidsynth/libfluidsynth3_2.4.4%2bdfsg-1%2bdeb13u3_amd64.deb
 libfontconfig1_2.15.0-2.3_amd64.deb 7ae91ec59857cc8e375eb2bdd371a4a69daea38f7787d06d474a847867d852b1 391576 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_amd64.deb
 libfontenc1_1.1.8-1+b2_amd64.deb 49f7330e1bbe3f48946fee5c07870df660374f9f77b378840d6edf1a3b3444cd 23328 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libf/libfontenc/libfontenc1_1.1.8-1%2bb2_amd64.deb
+libfprint-2-2_1.94.9-1_amd64.deb 0c515c0620ccbf508a9b3bd57a945573434b2d1a6e78c9c528170b7095300a8e 297288 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libf/libfprint/libfprint-2-2_1.94.9-1_amd64.deb
 libfreetype6_2.13.3+dfsg-1+deb13u1_amd64.deb e4947f3291528f03d574f2b01d5c5fc45c58c47480f32888a5cdf0f231ab584e 452308 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/freetype/libfreetype6_2.13.3%2bdfsg-1%2bdeb13u1_amd64.deb
 libfribidi0_1.0.16-1_amd64.deb f8c35ec8606d0843bd3cf020c6cfa39ddfe717ec58ed826b5855ba9927eb0d55 26484 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fribidi/libfribidi0_1.0.16-1_amd64.deb
 libfuse3-4_3.17.2-3_amd64.deb 92e2d521ff872755a13aa69dba7b24025a7dc0f0f5aa708c9a86cd3565f570da 98748 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/f/fuse3/libfuse3-4_3.17.2-3_amd64.deb
@@ -247,6 +249,7 @@ libgstreamer1.0-0_1.26.2-2_amd64.deb 08b463307fbde5496a346b1bb300b465cd22bd326f6
 libgtk-3-0t64_3.24.49-3_amd64.deb 4aa8828f01365f937f3bf69f812c8107ee4c8a2b208ffdd7656e8de5de81d98f 2768812 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/g/gtk%2b3.0/libgtk-3-0t64_3.24.49-3_amd64.deb
 libgtk-3-common_3.24.49-3_all.deb 9161bd6b9933384073ac5bacd6a3bb1e2998877a605411d73041fb0b7fadd605 4908188 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/g/gtk%2b3.0/libgtk-3-common_3.24.49-3_all.deb
 libgudev-1.0-0_238-6_amd64.deb 890a55ea26f52062f377389e6326abeadb72a14741c95ab6a1c5a19c77c3c3d0 14504 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libg/libgudev/libgudev-1.0-0_238-6_amd64.deb
+libgusb2_0.4.9-1+b1_amd64.deb 54ad75de18280fdcb8a49ff5b9ed22feab2697031b8e62ac2a8cfd832f69565a 37560 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libg/libgusb/libgusb2_0.4.9-1%2bb1_amd64.deb
 libharfbuzz-gobject0_10.2.0-1+deb13u1_amd64.deb 17ce468cf0fa04734bf6fce4c80f9d77565c25e8b9f10aab9532892bb07e7845 32916 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/h/harfbuzz/libharfbuzz-gobject0_10.2.0-1%2bdeb13u1_amd64.deb
 libharfbuzz0b_10.2.0-1+deb13u1_amd64.deb 932165b933e5eb633293afe984a983ebe89cb27c923ce7208626f1da6c0c7941 478952 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1%2bdeb13u1_amd64.deb
 libheif-plugin-dav1d_1.23.6-2~deb13u1_amd64.deb 952194072fd0fb66bf8923fab262f38bb008dfaee53f351828c27b907e0fa4cd 23368 https://snapshot.debian.org/archive/debian-security/20261116T000000Z/pool/updates/main/libh/libheif/libheif-plugin-dav1d_1.23.6-2%7edeb13u1_amd64.deb
@@ -445,6 +448,7 @@ libunibreak6_6.1-3_amd64.deb a5d5fa113f195288ed145d48d0e886671c94416ae7c800f943b
 libunistring5_1.3-2_amd64.deb 6dd3490bef06ea1096f32d10766b7e016cf579bfae8451d1b7df15ce05b8aa46 476768 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libu/libunistring/libunistring5_1.3-2_amd64.deb
 libunwind8_1.8.1-0.1_amd64.deb db21a86dd05c93413f0ef36282a9c64d32410d240f332273a53be1408bec1f62 56252 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libu/libunwind/libunwind8_1.8.1-0.1_amd64.deb
 libupower-glib3_1.90.9-1_amd64.deb 73057027fc1ce8d6d1d01c27c64b946efd12f5102d825c488e08bbe583421a52 38968 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/u/upower/libupower-glib3_1.90.9-1_amd64.deb
+libusb-1.0-0_1.0.28-1_amd64.deb bb6467a002915c4ac464aa1b22204907951a30e43bcb86596ebd3539e84458e9 59552 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libu/libusb-1.0/libusb-1.0-0_1.0.28-1_amd64.deb
 libusbmuxd-2.0-7_2.1.0-1+b1_amd64.deb 95ac08e68a327fbc1790e29faff315fb1448862f12c4e92e7d0f5e0a603a5375 17048 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libu/libusbmuxd/libusbmuxd-2.0-7_2.1.0-1%2bb1_amd64.deb
 libutempter0_1.2.1-4_amd64.deb e0b2cac30eca88d6297c8fae18dcc5890ab61bf6e9a6321a975da31daf48e79e 9112 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libu/libutempter/libutempter0_1.2.1-4_amd64.deb
 libuv1t64_1.50.0-2_amd64.deb 5fec8035002e0c745b64d1c5b3e1dc42790d1a77574315b976cf3e4aab9ddc0a 153752 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/libu/libuv1/libuv1t64_1.50.0-2_amd64.deb

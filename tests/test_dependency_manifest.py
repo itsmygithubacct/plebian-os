@@ -536,6 +536,12 @@ class DependencyManifestTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("usage:", result.stderr)
 
+    def test_fingerprint_daemon_is_on_both_paths_without_the_pam_module(self):
+        for packages in (preseed_packages(), install_deps_packages()):
+            names = package_names(packages)
+            self.assertIn("fprintd", names)
+            self.assertNotIn("libpam-fprintd", names)
+
     def test_preseed_and_install_deps_package_sets_match(self):
         checkout = package_names(install_deps_packages())
         disc = package_names(preseed_packages())
