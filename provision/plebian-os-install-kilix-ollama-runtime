@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import lzma
 import os
 from pathlib import Path, PurePosixPath
@@ -20,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import BinaryIO
 import tarfile
 
 
@@ -532,7 +532,8 @@ def read_carrier_pin(manifest: Path, expected_version: str | None = None) -> tup
     return parsed_size, digest
 
 
-def read_pinned_carrier(path: Path, expected_size: int, expected_hash: str) -> bytes:
+def verify_pinned_carrier(path: Path, expected_size: int, expected_hash: str,
+                          copy: BinaryIO | None = None) -> None:
     if expected_size <= 0 or expected_size > MAX_CARRIER_BYTES:
         fail("carrier size pin is outside the supported bound")
     if not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
@@ -545,7 +546,6 @@ def read_pinned_carrier(path: Path, expected_size: int, expected_hash: str) -> b
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode) or before.st_size != expected_size:
             fail("carrier archive size or file type does not match its release pin")
-        blocks: list[bytes] = []
         digest = hashlib.sha256()
         count = 0
         with os.fdopen(descriptor, "rb", closefd=False) as stream:
@@ -553,8 +553,9 @@ def read_pinned_carrier(path: Path, expected_size: int, expected_hash: str) -> b
                 count += len(block)
                 if count > expected_size:
                     fail("carrier archive grew beyond its release pin")
-                blocks.append(block)
                 digest.update(block)
+                if copy is not None:
+                    copy.write(block)
         after = os.fstat(descriptor)
         before_identity = (
             before.st_dev, before.st_ino, before.st_size,
@@ -568,14 +569,13 @@ def read_pinned_carrier(path: Path, expected_size: int, expected_hash: str) -> b
             fail("carrier archive changed while it was being verified")
         if digest.hexdigest() != expected_hash:
             fail("carrier archive SHA-256 does not match its release pin")
-        return b"".join(blocks)
     finally:
         os.close(descriptor)
 
 
 def verify_carrier_archive(path: Path, manifest: Path, expected_version: str | None = None) -> tuple[int, str]:
     expected_size, expected_hash = read_carrier_pin(manifest, expected_version)
-    read_pinned_carrier(path, expected_size, expected_hash)
+    verify_pinned_carrier(path, expected_size, expected_hash)
     return expected_size, expected_hash
 
 
@@ -631,7 +631,7 @@ def check_archive_member(member: tarfile.TarInfo) -> tuple[PurePosixPath, str]:
     fail("carrier contains a hardlink, device, fifo, or unsupported tar entry")
 
 
-def inspect_carrier_archive(payload: bytes) -> tuple[dict[PurePosixPath, str], set[PurePosixPath]]:
+def inspect_carrier_archive(payload: BinaryIO) -> tuple[dict[PurePosixPath, str], set[PurePosixPath]]:
     manifest_payload: bytes | None = None
     files: set[PurePosixPath] = set()
     links: dict[PurePosixPath, str] = {}
@@ -639,7 +639,7 @@ def inspect_carrier_archive(payload: bytes) -> tuple[dict[PurePosixPath, str], s
     total_size = 0
     count = 0
     try:
-        with tarfile.open(fileobj=io.BytesIO(payload), mode="r|xz") as archive:
+        with tarfile.open(fileobj=payload, mode="r|xz") as archive:
             for member in archive:
                 count += 1
                 if count > MAX_UNPACK_MEMBERS:
@@ -690,8 +690,6 @@ def inspect_carrier_archive(payload: bytes) -> tuple[dict[PurePosixPath, str], s
 def extract_carrier_archive(path: Path, manifest: Path, destination: Path,
                             expected_version: str | None = None) -> None:
     expected_size, expected_hash = read_carrier_pin(manifest, expected_version)
-    payload = read_pinned_carrier(path, expected_size, expected_hash)
-    notices, directories = inspect_carrier_archive(payload)
     parent = destination.parent
     try:
         parent_info = parent.lstat()
@@ -707,6 +705,18 @@ def extract_carrier_archive(path: Path, manifest: Path, destination: Path,
     if os.path.lexists(destination):
         fail("carrier extraction destination already exists")
 
+    # Both tar passes read the same verified bytes from owner-only storage.
+    with tempfile.TemporaryFile(dir=parent) as payload:
+        verify_pinned_carrier(path, expected_size, expected_hash, payload)
+        payload.seek(0)
+        notices, directories = inspect_carrier_archive(payload)
+        payload.seek(0)
+        extract_verified_carrier(payload, destination, notices, directories)
+
+
+def extract_verified_carrier(payload: BinaryIO, destination: Path,
+                             notices: dict[PurePosixPath, str],
+                             directories: set[PurePosixPath]) -> None:
     created = False
     try:
         destination.mkdir(mode=0o700)
@@ -742,7 +752,7 @@ def extract_carrier_archive(path: Path, manifest: Path, destination: Path,
         total_size = 0
         count = 0
         try:
-            with tarfile.open(fileobj=io.BytesIO(payload), mode="r|xz") as archive:
+            with tarfile.open(fileobj=payload, mode="r|xz") as archive:
                 for member in archive:
                     count += 1
                     if count > MAX_UNPACK_MEMBERS:
