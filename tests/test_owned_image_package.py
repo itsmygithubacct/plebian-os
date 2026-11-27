@@ -670,7 +670,7 @@ class OwnedImagePackage(unittest.TestCase):
     def test_remaster_builds_the_image_package_before_the_disc_repository(self):
         remaster = REMASTER.read_text()
         preseed = PRESEED.read_text()
-        build = remaster.index('"$HERE/build/build-debs.sh" "$pkg_debs"')
+        build = remaster.index('env -u SOURCE_DATE_EPOCH "$HERE/build/build-debs.sh" "$pkg_debs"')
         package = remaster.index('"$HERE/build/package-owned-image.sh"')
         fetch = remaster.index('"$HERE/build/fetch-disc-closure.sh" "$pkg_debs"')
         sign = remaster.index('"$HERE/build/write-disc-apt.sh" "$pkg_debs"')
