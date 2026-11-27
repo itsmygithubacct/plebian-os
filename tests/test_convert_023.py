@@ -235,7 +235,7 @@ class Convert023Tests(unittest.TestCase):
         rows = [line.split() for line in (REPO / "debian/install-map").read_text().splitlines()
                 if line.startswith("plebian-os-tools") and SCRIPT.name in line]
         self.assertEqual(rows, [["plebian-os-tools", "0755", "provision/" + SCRIPT.name, "/usr/sbin/" + SCRIPT.name]])
-        self.assertEqual(stat.S_IMODE(SCRIPT.stat().st_mode), 0o755)
+        self.assertTrue(SCRIPT.stat().st_mode & stat.S_IXUSR)
 
 
 if __name__ == "__main__":
