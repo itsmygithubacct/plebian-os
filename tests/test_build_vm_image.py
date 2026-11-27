@@ -924,7 +924,10 @@ class VmBuilderEnvTests(unittest.TestCase):
             root = Path(td)
             out = root / "out.iso"
             seed = root / "preseed.cfg"
-            carrier = root / "ollama carrier.tar.xz"
+            alias = root / "linked workspace"
+            alias.symlink_to(root, target_is_directory=True)
+            carrier = alias / "ollama carrier.tar.xz"
+            resolved_carrier = carrier.resolve()
             seed.write_text("seed\n")
 
             def fake_run(_argv, **kwargs):
@@ -939,7 +942,7 @@ class VmBuilderEnvTests(unittest.TestCase):
 
         self.assertEqual(
             run.call_args.args[0],
-            [vm.REMASTER, "", str(out), str(carrier)],
+            [vm.REMASTER, "", str(out), str(resolved_carrier)],
         )
 
     def test_acceptance_checks_coordinated_source_allocation(self):
