@@ -404,6 +404,7 @@ manifest="$work/manifest"
 {
     printf 'package %s\n' "$PACKAGE"
     printf 'base %s\n' "$base_version"
+    printf 'archive-epoch %s\n' "$SOURCE_DATE_EPOCH"
     printf 'architecture %s\n' "$arch"
     printf 'maintainer %s\n' "$MAINTAINER"
     printf 'section misc\n'
@@ -448,5 +449,9 @@ version="${base_version}+image.${digest}"
 chmod 0644 "$pkg/DEBIAN/control"
 
 mkdir -p -- "$(dirname -- "$output")"
-dpkg-deb --root-owner-group --build "$pkg" "$output" >/dev/null
+# dpkg clamps newer mtimes but preserves older ones. Normalize all members
+# so rebuilding before the specified epoch also produces identical bytes.
+find "$pkg" -exec touch -h -d "@$SOURCE_DATE_EPOCH" -- {} +
+dpkg-deb --root-owner-group --uniform-compression --threads-max=2 -Zxz -z6 \
+    --build "$pkg" "$output" >/dev/null
 echo "package-owned-image: $PACKAGE $version ($file_count file(s)) -> $output"
