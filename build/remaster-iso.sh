@@ -1236,7 +1236,7 @@ if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
     # Optional (0.2.2 names none). When present it is the one release asset an
     # upgraded machine without the runtime downloads; keep it the canonical one.
     if [ -n "${PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL:-}" ] \
-        && ! [[ "$PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" =~ ^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-0\.32\.14-kilix-unix-vulkan-r1\.tar\.xz$ ]]; then
+        && ! [[ "$PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" =~ ^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz$ ]]; then
         echo "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL must name the canonical Plebian-OS release asset" >&2
         exit 1
     fi

@@ -35,7 +35,7 @@ NOTES = ROOT / "releases" / "0.2.3-notes.md"
 URL = ("https://github.com/itsmygithubacct/plebian-os/releases/download/v0.2.2/"
        "ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz")
 URL_PATTERN = (r"^https://github\.com/itsmygithubacct/plebian-os/releases/download/"
-               r"[A-Za-z0-9._-]+/ollama-0\.32\.14-kilix-unix-vulkan-r1\.tar\.xz$")
+               r"[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz$")
 # 4 KiB: the fixture curl logs its call under the same file-size limit as its output.
 PAYLOAD = (b"fixture Ollama carrier bytes for the upgrade step\n" * 84)[:4096]
 
@@ -574,6 +574,10 @@ class OllamaCarrierPinTests(unittest.TestCase):
         self.assertEqual(values["PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256"],
                          ["47cdb94ae64351242aee2e4391e87de1c7ff7f8cb579006b8dfd56353aaa6914"])
         self.assertRegex(URL, URL_PATTERN)
+        updated = URL.rsplit('/', 1)[0] + '/ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1.tar.xz'
+        self.assertRegex(updated, URL_PATTERN)
+        self.assertNotRegex(updated.replace('amd64', 'arm64'), URL_PATTERN)
+        self.assertNotRegex(updated + '.bak', URL_PATTERN)
         generation = re.search(r'^GENERATION_NAME = "([^"]+)"$', INSTALLER.read_text(), re.M).group(1)
         self.assertEqual(URL.rsplit("/", 1)[1], generation + ".tar.xz")
 
@@ -588,10 +592,11 @@ class OllamaCarrierPinTests(unittest.TestCase):
         self.assertIn(f"OLLAMA_CARRIER_URL_PATTERN='{URL_PATTERN}'", provision)
         remaster = REMASTER.read_text()
         self.assertIn(f'=~ {URL_PATTERN} ]]', remaster)
-        update = UPDATE.read_text()
-        self.assertIn('r"https://github\\.com/itsmygithubacct/plebian-os/releases/download/"\n'
-                      '        r"[A-Za-z0-9._-]+/ollama-0\\.32\\.14-kilix-unix-vulkan-r1\\.tar\\.xz", url)',
-                      update)
+        manifest = ENV.read_text()
+        candidate = URL.rsplit("/", 1)[0] + "/ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1.tar.xz"
+        self.assertIn(URL, manifest)
+        self.assertEqual(self.run_deploy_validator(manifest.replace(URL, candidate)).returncode, 0)
+        self.assertNotEqual(self.run_deploy_validator(manifest.replace(URL, candidate + ".bak")).returncode, 0)
 
     def run_deploy_validator(self, manifest_text: str):
         text = UPDATE.read_text()

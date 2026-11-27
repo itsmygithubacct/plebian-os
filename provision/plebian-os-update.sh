@@ -5024,7 +5024,7 @@ if not re.fullmatch(r"[0-9a-f]{64}", digest):
 url = values.get("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL")
 if url is not None and not re.fullmatch(
         r"https://github\.com/itsmygithubacct/plebian-os/releases/download/"
-        r"[A-Za-z0-9._-]+/ollama-0\.32\.14-kilix-unix-vulkan-r1\.tar\.xz", url):
+        r"[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz", url):
     raise SystemExit("invalid selected Ollama carrier URL pin")
 PY_MANIFEST
 python3 - "${new_paths[7]}" <<'PY'

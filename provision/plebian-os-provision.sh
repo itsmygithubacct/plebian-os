@@ -8252,7 +8252,7 @@ reconcile_apt_sources_and_exit() {
 
 # The one download location a release manifest may name for the carrier: a
 # Plebian-OS release asset whose file name is the pinned runtime generation.
-OLLAMA_CARRIER_URL_PATTERN='^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-0\.32\.14-kilix-unix-vulkan-r1\.tar\.xz$'
+OLLAMA_CARRIER_URL_PATTERN='^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz$'
 # Exit status of install_ollama_runtime_for_update when it changed nothing
 # because the carrier could not be obtained (EX_TEMPFAIL): the update warns
 # and the next one tries again.
