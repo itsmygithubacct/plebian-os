@@ -58,6 +58,9 @@ trap cleanup_stage EXIT
 mkdir -p "$stage/src"
 tar -C "$HERE" --exclude .git -cf - . | tar -C "$stage/src" -xf -
 
+# dpkg clamps newer timestamps but preserves older checkout timestamps.
+find "$stage/src" -exec touch -h -d "@$epoch" -- {} +
+
 if on_trixie_with_debhelper; then
     build_tree "$stage/src"
 else
