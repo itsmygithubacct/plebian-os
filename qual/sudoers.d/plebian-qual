@@ -1,0 +1,3 @@
+# Reviewed with qual/plebian-qual-rootns. Not installed.
+# Owner install mode is 0440 and owner root. This track does not copy it to /etc.
+pleb ALL=(root) NOPASSWD: /usr/local/libexec/plebian-qual-rootns

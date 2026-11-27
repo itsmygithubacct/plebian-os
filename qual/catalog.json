@@ -1,0 +1,59 @@
+{
+  "integration_branch": "work/0.2.4-integration",
+  "integration_ref_suffix": "-integration",
+  "release_refs": ["refs/heads/main", "refs/heads/master"],
+  "pins": [
+    {
+      "key": "PLEBIAN_OS_REF",
+      "url": "https://github.com/itsmygithubacct/plebian-os.git",
+      "fallback": "none"
+    },
+    {
+      "key": "PLEB_REF",
+      "url": "https://github.com/itsmygithubacct/pleb.git",
+      "fallback": "none"
+    },
+    {
+      "key": "KILIX_REF",
+      "url": "https://github.com/itsmygithubacct/kilix.git",
+      "fallback": "none",
+      "submodules": true
+    },
+    {
+      "key": "KILIX95_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-95.git",
+      "fallback": "none"
+    },
+    {
+      "key": "KILIX_CONTENT_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-content.git",
+      "fallback": "none"
+    },
+    {
+      "key": "KILIX_NEEDLE_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-needle.git",
+      "fallback": "none"
+    },
+    {
+      "key": "KILIX_LICENSE_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-license.git",
+      "fallback": "release"
+    },
+    {
+      "key": "KILIX_TUI_UTILS_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-tui-utils.git",
+      "fallback": "release"
+    },
+    {
+      "key": "KILIX_SECRETS_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-secrets.git",
+      "fallback": "none"
+    },
+    {
+      "key": "KILIX_ML_REF",
+      "url": "https://github.com/itsmygithubacct/kilix-ml.git",
+      "fallback": "release",
+      "contains": "20c70d5"
+    }
+  ]
+}

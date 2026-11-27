@@ -85,8 +85,17 @@ jobs:
             bash -n "$shell_script"
           done
           python3 -m py_compile build/*.py provision/plebian-os-passwd \
-            provision/plebian-os-qt-runtime provision/plebian-os-mpv-runtime provision/plebian-os-install-encodec-converter provision/native_*.py tests/*.py
+            provision/plebian-os-qt-runtime provision/plebian-os-mpv-runtime provision/plebian-os-install-encodec-converter provision/native_*.py tests/*.py \
+            qual/*.py qual/vm/*.py qual/release-pins qual/qualify qual/plebian-qual-rootns qual/vm/run
           shellcheck -S warning bootstrap.sh build/*.sh provision/*.sh \
             provision/plebian-os-firstboot-attempt \
             provision/plebian-os-apt-snapshot-generator \
             provision/plebian-os-native-runtime
+
+  qualify:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Qualify the release candidate
+        run: qual/qualify "0.2.4~rc1"

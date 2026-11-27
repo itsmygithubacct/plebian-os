@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Plan or run the local half of a VM lane.
+
+Dry-run prints the plan and does not take the network lock or start a guest.
+--execute runs clock handling, bundle staging, apt-record checks, and
+pid-file signals. It does not restore a guest. Forward upgrade without a
+reviewed guest runner is refused. This command is not release evidence.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from qual.vm.harness import CASES, DEFAULT_LOCK, dry_plan, execute_case
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="VM lane dry-run and local checks.")
+    parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--case", action="append", dest="cases")
+    parser.add_argument("--lock", default=DEFAULT_LOCK)
+    parser.add_argument("--clock-policy", choices=("wait", "record"), default="record")
+    parser.add_argument("--guest-epoch", type=int)
+    parser.add_argument("--host-epoch", type=int)
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--dest", type=Path)
+    parser.add_argument("--pid-file", type=Path)
+    parser.add_argument("--ssh-pid-file", type=Path)
+    parser.add_argument("--sentinel", type=Path)
+    parser.add_argument("--apt-json", type=Path)
+    args = parser.parse_args(argv)
+    cases = args.cases or list(CASES)
+    if not args.execute:
+        print(json.dumps(dry_plan(args.commit, cases, args.lock, args.clock_policy), indent=2))
+        return 0
+    if "forward-upgrade" in cases:
+        raise SystemExit("refusing: VM harness has no reviewed guest runner")
+    apt = json.loads(args.apt_json.read_text()) if args.apt_json else None
+    results = []
+    for name in cases:
+        results.append(
+            execute_case(
+                name,
+                lock=Path(args.lock),
+                clock_policy=args.clock_policy,
+                guest_epoch=args.guest_epoch,
+                host_epoch=args.host_epoch,
+                source=args.source,
+                dest=args.dest,
+                commit=args.commit,
+                pid_file=args.pid_file,
+                ssh_pid_file=args.ssh_pid_file,
+                sentinel=args.sentinel,
+                apt_parts=apt,
+            )
+        )
+    passed = all(item.get("passed") for item in results)
+    print(json.dumps({"mode": "execute", "release_evidence": False, "passed": passed, "cases": results}, indent=2))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

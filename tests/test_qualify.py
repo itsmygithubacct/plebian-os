@@ -1,0 +1,614 @@
+"""Qualify writes GATES.json for a passing fixture and for a failed gate."""
+
+import json
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from qual import lanes, qualify_run
+from qual.qualify_run import (
+    _a6,
+    _job_env,
+    _resolve_hygiene_scan,
+    _run,
+    _scanner_env,
+    qualify,
+    scratch_clone,
+    systemd_user_argv,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+_BUS_UNREACHABLE = (
+    "Failed to connect to bus",
+    "Failed to connect to user scope bus",
+    "No medium found",
+    "XDG_RUNTIME_DIR not defined",
+    "not been booted",
+)
+
+
+def _user_bus_unreachable(text: str) -> bool:
+    return any(marker in text for marker in _BUS_UNREACHABLE)
+
+
+def _restore_env(saved: dict[str, str | None]) -> None:
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+
+
+def init_repo(path):
+    path.mkdir(parents=True)
+    git(path, "init", "-q", "-b", "main")
+    git(path, "config", "user.email", "itsmygithubacct@users.noreply.github.com")
+    git(path, "config", "user.name", "itsmygithubacct")
+    workflow = path / ".github" / "workflows"
+    workflow.mkdir(parents=True)
+    (workflow / "test.yml").write_text(
+        "name: test\n"
+        "jobs:\n"
+        "  test:\n"
+        "    steps:\n"
+        "      - name: Check shell and Python syntax\n"
+        "        run: python3 -c 'print(1)'\n"
+        "      - name: Run desktop tests\n"
+        "        run: python3 -c 'print(2)'\n"
+        "      - name: Parse and lint scripts\n"
+        "        run: python3 -c 'print(3)'\n"
+        "      - name: F120 authority profile tests\n"
+        "        run: python3 -c 'print(4)'\n"
+    )
+    (path / "README").write_text("one\n")
+    git(path, "add", "README", ".github")
+    git(path, "commit", "-q", "-m", "init")
+    return subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+class QualifyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.repos = {}
+        keys = ["PLEBIAN_OS_REF", *lanes.LANE_KEYS.values()]
+        for key in keys:
+            name = key.lower()
+            self.repos[key] = init_repo(self.root / "src" / name)
+        pins = "".join(f"{key}={sha}\n" for key, sha in self.repos.items())
+        release = self.root / "releases"
+        release.mkdir()
+        (release / "fixture.env").write_text(pins)
+        catalog = {
+            "pins": [
+                {"key": key, "url": "file://" + str(self.root / "src" / key.lower()), "fallback": "none"}
+                for key in self.repos
+            ]
+        }
+        qual = self.root / "qual"
+        qual.mkdir()
+        (qual / "catalog.json").write_text(json.dumps(catalog))
+        self.sources = {key: self.root / "src" / key.lower() for key in self.repos}
+        self.evidence = self.root / "evidence"
+
+    def spec(self, fail_lane=False, fail_a6=False):
+        def command(code):
+            return ["python3", "-c", f"raise SystemExit({code})"]
+
+        lanes_spec = {}
+        for index, lane in enumerate(lanes.LANES):
+            code = 1 if fail_lane and index == 0 else 0
+            lanes_spec[lane] = {"name": "fixture", "command": command(code)}
+        return {
+            "lanes": lanes_spec,
+            "a3": {"command": command(0)},
+            "a4": {"command": ["python3", "-c", "print('F109 selector mutations killed: 11/11')"]},
+            "a6": {"command": command(1 if fail_a6 else 0)},
+        }
+
+    def _passthrough(self):
+        wrapper = self.root / "passthrough.py"
+        wrapper.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "idx = sys.argv.index('--')\n"
+            "os.execvp(sys.argv[idx + 1], sys.argv[idx + 1:])\n"
+        )
+        wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
+        os.environ["PLEBIAN_QUAL_SYSTEMD_RUN"] = str(wrapper)
+        self.addCleanup(os.environ.pop, "PLEBIAN_QUAL_SYSTEMD_RUN", None)
+
+    def test_failed_gate_still_writes_gates_json(self):
+        self._passthrough()
+        os.environ["PLEBIAN_QUAL_FIXTURE"] = "1"
+        self.addCleanup(os.environ.pop, "PLEBIAN_QUAL_FIXTURE", None)
+        status = qualify("fixture", self.root, self.evidence, self.sources, fixture_spec=self.spec(fail_a6=True))
+        payload = json.loads((self.evidence / "GATES.json").read_text())
+        self.assertEqual(status, 1)
+        self.assertFalse(payload["passed"])
+        self.assertTrue(payload["fixture"])
+        self.assertFalse(payload["release_evidence"])
+        self.assertTrue(any(row["id"] == "A6" and row["passed"] is False for row in payload["gates"]))
+        self.assertEqual(payload["commit"], self.repos["PLEBIAN_OS_REF"])
+
+    def test_passing_fixture_records_counts_and_systemd_user_units(self):
+        record = self.root / "argv.txt"
+        wrapper = self.root / "wrap.py"
+        wrapper.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, pathlib, sys\n"
+            f"pathlib.Path({str(record)!r}).write_text('\\n'.join(sys.argv))\n"
+            "idx = sys.argv.index('--')\n"
+            "os.execvp(sys.argv[idx + 1], sys.argv[idx + 1:])\n"
+        )
+        wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
+        os.environ["PLEBIAN_QUAL_FIXTURE"] = "1"
+        os.environ["PLEBIAN_QUAL_SYSTEMD_RUN"] = str(wrapper)
+        self.addCleanup(os.environ.pop, "PLEBIAN_QUAL_FIXTURE", None)
+        self.addCleanup(os.environ.pop, "PLEBIAN_QUAL_SYSTEMD_RUN", None)
+        status = qualify("fixture", self.root, self.evidence, self.sources, fixture_spec=self.spec())
+        payload = json.loads((self.evidence / "GATES.json").read_text())
+        self.assertEqual(status, 0, payload)
+        self.assertTrue(payload["passed"])
+        self.assertFalse(payload["release_evidence"])
+        mutation = next(row for row in payload["gates"] if row["id"] == "A4")
+        self.assertEqual(mutation["counts"]["killed"], 11)
+        self.assertEqual(mutation["counts"]["total"], 11)
+        self.assertEqual(mutation["exit_status"], 0)
+        recorded = record.read_text()
+        self.assertIn("systemd-run", recorded)
+        self.assertIn("--user", recorded)
+        self.assertIn("--wait", recorded)
+        self.assertIn("--collect", recorded)
+        self.assertIn("--pipe", recorded)
+        last_lane = lanes.LANES[-1]
+        last_cwd = (self.evidence / "scratch" / last_lane).resolve()
+        last_commit = self.repos[lanes.LANE_KEYS[last_lane]]
+        self.assertIn(f"--working-directory={last_cwd}", recorded)
+        self.assertIn(f"--setenv=QUAL_COMMIT={last_commit}", recorded)
+        self.assertIn("--setenv=QUAL_CONTEXT=clean-console", recorded)
+        clean = [row for row in payload["gates"] if row["context"] == "clean-console"]
+        self.assertEqual(len(clean), len(lanes.LANES))
+
+    def test_missing_pin_is_a_failed_gate_not_a_skip(self):
+        self._passthrough()
+        text = (self.root / "releases" / "fixture.env").read_text().splitlines()
+        kept = [line for line in text if not line.startswith("KILIX_LICENSE_REF=")]
+        (self.root / "releases" / "fixture.env").write_text("\n".join(kept) + "\n")
+        os.environ["PLEBIAN_QUAL_FIXTURE"] = "1"
+        self.addCleanup(os.environ.pop, "PLEBIAN_QUAL_FIXTURE", None)
+        status = qualify("fixture", self.root, self.evidence, self.sources, fixture_spec=self.spec())
+        payload = json.loads((self.evidence / "GATES.json").read_text())
+        self.assertEqual(status, 1)
+        pins = [row for row in payload["gates"] if row["lane"] == "kilix-license" and row["name"] == "pin"]
+        self.assertEqual(len(pins), 2)
+        self.assertTrue(all(row["passed"] is False for row in pins))
+
+    def test_fixture_spec_without_the_environment_marker_is_refused(self):
+        os.environ.pop("PLEBIAN_QUAL_FIXTURE", None)
+        with self.assertRaises(SystemExit):
+            qualify("fixture", self.root, self.evidence, self.sources, fixture_spec=self.spec())
+
+    def test_pin_file_cannot_carry_the_fixture_marker(self):
+        with (self.root / "releases" / "fixture.env").open("a") as stream:
+            stream.write("PLEBIAN_QUAL_FIXTURE=1\n")
+        with self.assertRaises(SystemExit):
+            qualify("fixture", self.root, self.evidence, self.sources)
+
+    def test_unprivileged_production_run_does_not_pass_the_release_gate(self):
+        def runner(command, cwd, log, env):
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("Ran 1 test in 0.001s\nOK\n")
+            return 0, log.read_text()
+
+        def probe():
+            return {
+                "root_writable": False,
+                "root_errno": 30,
+                "tmp_writable": True,
+                "tmp_mode": "1777",
+                "session_env_exists": False,
+                "local_hidden": True,
+                "euid": 0,
+                "uid_map": "0 0 1",
+                "exit_status": 0,
+            }
+
+        os.environ.pop("PLEBIAN_QUAL_FIXTURE", None)
+        status = qualify("fixture", self.root, self.evidence, self.sources, runner=runner, probe=probe)
+        payload = json.loads((self.evidence / "GATES.json").read_text())
+        release = next(row for row in payload["gates"] if row["name"] == "release-gate")
+        self.assertEqual(status, 1)
+        self.assertFalse(release["passed"])
+        self.assertFalse(release["root_namespace"])
+        self.assertFalse(payload["release_evidence"])
+        self.assertFalse(payload["fixture"])
+
+    def test_systemd_argv_targets_one_unit(self):
+        cwd = self.root / "service-cwd"
+        cwd.mkdir()
+        env = {"PATH": "/usr/bin:/bin", "QUAL_COMMIT": "abc", "QUAL_CONTEXT": "clean-console"}
+        argv = systemd_user_argv("unit-one", ["python3", "-c", "raise SystemExit(0)"], cwd, env)
+        self.assertEqual(
+            argv[:6],
+            ["systemd-run", "--user", "--wait", "--collect", "--quiet", "--pipe"],
+        )
+        self.assertIn(f"--working-directory={cwd.resolve()}", argv)
+        self.assertIn("--unit=unit-one", argv)
+        self.assertIn("--setenv=QUAL_COMMIT=abc", argv)
+        self.assertIn("--setenv=QUAL_CONTEXT=clean-console", argv)
+        self.assertIn("--setenv=PATH=/usr/bin:/bin", argv)
+        self.assertIn("UMask=0022", argv)
+        split = argv.index("--")
+        self.assertLess(argv.index("--pipe"), split)
+        self.assertLess(argv.index(f"--working-directory={cwd.resolve()}"), split)
+        self.assertEqual(argv[split + 1 :], ["python3", "-c", "raise SystemExit(0)"])
+
+    def test_job_env_finds_runtime_dir_without_inventing_a_session_bus(self):
+        saved = {key: os.environ.get(key) for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
+        try:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+            os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+            bare = _job_env({"QUAL_COMMIT": "abc", "QUAL_CONTEXT": "live"})
+            self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", bare)
+            self.assertEqual(bare["QUAL_COMMIT"], "abc")
+            self.assertEqual(bare["PATH"], "/usr/local/bin:/usr/bin:/bin")
+            runtime = Path("/run/user") / str(os.getuid())
+            if (runtime / "systemd" / "private").exists() or (runtime / "bus").exists():
+                self.assertEqual(bare["XDG_RUNTIME_DIR"], str(runtime))
+            else:
+                self.assertNotIn("XDG_RUNTIME_DIR", bare)
+            os.environ["XDG_RUNTIME_DIR"] = str(runtime)
+            os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
+            filled = _job_env({"QUAL_CONTEXT": "clean-console"})
+            self.assertEqual(filled["XDG_RUNTIME_DIR"], str(runtime))
+            self.assertEqual(filled["DBUS_SESSION_BUS_ADDRESS"], f"unix:path={runtime}/bus")
+            self.assertEqual(filled["QUAL_CONTEXT"], "clean-console")
+            self.assertNotIn("HOME", filled)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+    def test_real_user_unit_delivers_cwd_env_streams_and_nonzero_exit(self):
+        os.environ.pop("PLEBIAN_QUAL_SYSTEMD_RUN", None)
+        os.environ.pop("PLEBIAN_QUAL_FIXTURE", None)
+        saved = {key: os.environ.get(key) for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
+        os.environ.pop("XDG_RUNTIME_DIR", None)
+        os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+        self.addCleanup(_restore_env, saved)
+        work = self.root / "systemd-cwd"
+        work.mkdir()
+        self.assertNotEqual(work.resolve(), Path("/home/pleb"))
+        env = _job_env({"QUAL_COMMIT": "abc123", "QUAL_CONTEXT": "clean-console"})
+        self.assertEqual(env["QUAL_COMMIT"], "abc123")
+        self.assertEqual(env["QUAL_CONTEXT"], "clean-console")
+        self.assertNotIn("HOME", env)
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", env)
+        runtime = Path("/run/user") / str(os.getuid())
+        manager = (runtime / "systemd" / "private").exists() or (runtime / "bus").exists()
+        if manager:
+            self.assertEqual(env["XDG_RUNTIME_DIR"], str(runtime))
+        script = (
+            "import os, sys\n"
+            "sys.stdout.write('stdout-marker\\n')\n"
+            "sys.stdout.write('cwd=' + os.getcwd() + '\\n')\n"
+            "sys.stdout.write('QUAL_COMMIT=' + os.environ.get('QUAL_COMMIT', '') + '\\n')\n"
+            "sys.stdout.write('QUAL_CONTEXT=' + os.environ.get('QUAL_CONTEXT', '') + '\\n')\n"
+            "sys.stdout.write('PATH=' + os.environ.get('PATH', '') + '\\n')\n"
+            "sys.stderr.write('stderr-marker\\n')\n"
+        )
+        token = self.root.name
+        argv = systemd_user_argv(
+            f"plebian-qual-a2-cwd-{token}",
+            ["python3", "-c", script],
+            work,
+            env,
+        )
+        self.assertEqual(argv[0], "systemd-run")
+        self.assertIn("--pipe", argv)
+        self.assertIn(f"--working-directory={work.resolve()}", argv)
+        self.assertIn("--setenv=QUAL_COMMIT=abc123", argv)
+        self.assertIn("--setenv=QUAL_CONTEXT=clean-console", argv)
+        log = self.root / "unit.log"
+        try:
+            status, text = _run(argv, work, log, env)
+        except FileNotFoundError as error:
+            if error.filename == "systemd-run":
+                self.skipTest(str(error))
+            raise
+        if not manager and status != 0 and "stdout-marker" not in text and _user_bus_unreachable(text):
+            self.skipTest(text.strip() or f"user bus unreachable, exit {status}")
+        self.assertEqual(status, 0, text)
+        self.assertGreater(log.stat().st_size, 0)
+        self.assertEqual(log.read_text(errors="replace"), text)
+        cwd_lines = [line for line in text.splitlines() if line.startswith("cwd=")]
+        self.assertEqual(cwd_lines, [f"cwd={work.resolve()}"])
+        self.assertIn("stdout-marker", text)
+        self.assertIn("stderr-marker", text)
+        self.assertIn("QUAL_COMMIT=abc123", text)
+        self.assertIn("QUAL_CONTEXT=clean-console", text)
+        self.assertIn("PATH=/usr/local/bin:/usr/bin:/bin", text)
+        fail_log = self.root / "fail.log"
+        fail_argv = systemd_user_argv(
+            f"plebian-qual-a2-fail-{token}",
+            [
+                "python3",
+                "-c",
+                "import sys; sys.stdout.write('fail-stdout\\n'); sys.stderr.write('fail-stderr\\n'); raise SystemExit(23)",
+            ],
+            work,
+            env,
+        )
+        fail_status, fail_text = _run(fail_argv, work, fail_log, env)
+        self.assertEqual(fail_status, 23, fail_text)
+        self.assertGreater(fail_log.stat().st_size, 0)
+        self.assertIn("fail-stdout", fail_text)
+        self.assertIn("fail-stderr", fail_text)
+        self.assertEqual(fail_log.read_text(errors="replace"), fail_text)
+
+    def _scanner(self, directory: Path) -> Path:
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "hygiene-scan"
+        path.write_text("#!/bin/sh\nexit 0\n")
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        return path.resolve()
+
+    def _restore_path(self, saved: str | None) -> None:
+        if saved is None:
+            os.environ.pop("PATH", None)
+        else:
+            os.environ["PATH"] = saved
+
+    def test_a6_resolves_parent_scanner_without_widening_job_path(self):
+        scanner = self._scanner(self.root / "parent-bin")
+        saved = os.environ.get("PATH")
+        os.environ["PATH"] = f"{scanner.parent}:/usr/bin:/bin"
+        self.addCleanup(self._restore_path, saved)
+        os.environ["HYGIENE_ALLOW"] = str(self.root / "allow.tsv")
+        os.environ["NOT_FOR_THE_RUNNER"] = "no"
+        self.addCleanup(os.environ.pop, "HYGIENE_ALLOW", None)
+        self.addCleanup(os.environ.pop, "NOT_FOR_THE_RUNNER", None)
+        repo = self.root / "tree"
+        repo.mkdir()
+        seen = []
+
+        def runner(command, cwd, log, env):
+            seen.append((list(command), dict(env)))
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("hygiene: passed (0 submodule(s) + superproject, every arm exit 1)\n")
+            return 0, log.read_text()
+
+        rows = _a6({"PLEBIAN_OS_REF": repo}, self.evidence, None, runner)
+        self.assertEqual(seen[0][0], [str(scanner), "--recurse"])
+        self.assertEqual(seen[0][1]["PATH"], "/usr/local/bin:/usr/bin:/bin")
+        self.assertNotIn(str(scanner.parent), seen[0][1]["PATH"])
+        self.assertEqual(seen[0][1]["HOME"], os.environ["HOME"])
+        self.assertEqual(seen[0][1]["HYGIENE_ALLOW"], str(self.root / "allow.tsv"))
+        self.assertNotIn("NOT_FOR_THE_RUNNER", seen[0][1])
+        self.assertTrue(rows[0]["passed"])
+        self.assertEqual(rows[0]["scanner"], str(scanner))
+        self.assertEqual(_job_env({})["PATH"], "/usr/local/bin:/usr/bin:/bin")
+        self.assertNotIn("HOME", _job_env({}))
+
+    def test_scanner_env_uses_the_account_home_when_home_is_unset(self):
+        saved = os.environ.pop("HOME", None)
+        self.addCleanup(_restore_env, {"HOME": saved})
+        for key in ("HYGIENE_ALLOW", "HYGIENE_VENDORED_FORK", "HYGIENE_SUBMODULE_ALLOW", "HYGIENE_PUBLICATION_ROOT"):
+            os.environ.pop(key, None)
+        env = _scanner_env()
+        self.assertEqual(env["HOME"], str(Path.home()))
+        self.assertEqual(env["PATH"], "/usr/local/bin:/usr/bin:/bin")
+        self.assertNotIn("/home/pleb/bin", env["PATH"])
+
+    def test_a6_records_missing_home_without_running(self):
+        scanner = self._scanner(self.root / "parent-bin")
+        saved = os.environ.get("PATH")
+        os.environ["PATH"] = f"{scanner.parent}:/usr/bin:/bin"
+        self.addCleanup(self._restore_path, saved)
+        saved_env = qualify_run._scanner_env
+        qualify_run._scanner_env = lambda: _job_env({})
+        self.addCleanup(setattr, qualify_run, "_scanner_env", saved_env)
+        repo = self.root / "tree"
+        repo.mkdir()
+
+        def runner(command, cwd, log, env):
+            raise AssertionError(command)
+
+        rows = _a6({"PLEBIAN_OS_REF": repo}, self.evidence, None, runner)
+        text = (self.evidence / "a6" / "PLEBIAN_OS_REF.log").read_text()
+        self.assertEqual(rows[0]["exit_status"], 2)
+        self.assertFalse(rows[0]["passed"])
+        self.assertIn("HOME is not set", text)
+        self.assertIn("A6 did not run", text)
+
+    def test_authoritative_scanner_beats_an_earlier_parent_path_entry(self):
+        trusted = self._scanner(self.root / "trusted")
+        parent = self._scanner(self.root / "parent-bin")
+        saved_scanners = qualify_run._TRUSTED_HYGIENE_SCANNERS
+        qualify_run._TRUSTED_HYGIENE_SCANNERS = (trusted,)
+        self.addCleanup(setattr, qualify_run, "_TRUSTED_HYGIENE_SCANNERS", saved_scanners)
+        saved = os.environ.get("PATH")
+        os.environ["PATH"] = f"{parent.parent}:/usr/bin:/bin"
+        self.addCleanup(self._restore_path, saved)
+        self.assertEqual(_resolve_hygiene_scan(os.environ["PATH"]), trusted)
+        repo = self.root / "tree"
+        repo.mkdir()
+        seen = []
+
+        def runner(command, cwd, log, env):
+            seen.append(command[0])
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("ok\n")
+            return 0, log.read_text()
+
+        rows = _a6({"KILIX_REF": repo}, self.evidence, None, runner)
+        self.assertEqual(seen, [str(trusted)])
+        self.assertNotEqual(rows[0]["scanner"], str(parent))
+
+    def test_a6_refuses_a_scanner_inside_the_tree_under_test(self):
+        repo = self.root / "tree"
+        scanner = self._scanner(repo)
+        saved = os.environ.get("PATH")
+        os.environ["PATH"] = f"{repo}:/usr/bin:/bin"
+        self.addCleanup(self._restore_path, saved)
+
+        def runner(command, cwd, log, env):
+            raise AssertionError(command)
+
+        rows = _a6({"PLEBIAN_OS_REF": repo}, self.evidence, None, runner)
+        text = (self.evidence / "a6" / "PLEBIAN_OS_REF.log").read_text()
+        self.assertEqual(rows[0]["exit_status"], 2)
+        self.assertFalse(rows[0]["passed"])
+        self.assertIn("refusing", text)
+        self.assertIn(str(scanner), text)
+        self.assertIn("A6 did not run", text)
+
+    def test_a6_records_a_missing_scanner_without_running_it(self):
+        saved = os.environ.get("PATH")
+        os.environ["PATH"] = "/usr/bin:/bin"
+        self.addCleanup(self._restore_path, saved)
+        self.assertIsNone(_resolve_hygiene_scan(os.environ["PATH"]))
+        repo = self.root / "tree"
+        repo.mkdir()
+
+        def runner(command, cwd, log, env):
+            raise AssertionError(command)
+
+        rows = _a6({"PLEBIAN_OS_REF": repo}, self.evidence, None, runner)
+        text = (self.evidence / "a6" / "PLEBIAN_OS_REF.log").read_text()
+        self.assertEqual(rows[0]["exit_status"], 2)
+        self.assertFalse(rows[0]["passed"])
+        self.assertIn("hygiene-scan: not found", text)
+        self.assertIn("checked /usr/local/bin/hygiene-scan", text)
+        self.assertIn("checked /usr/bin/hygiene-scan", text)
+        self.assertIn("parent PATH", text)
+        self.assertNotIn("scanner", rows[0])
+
+    def test_a6_records_file_not_found_from_the_runner(self):
+        scanner = self._scanner(self.root / "parent-bin")
+        saved = os.environ.get("PATH")
+        os.environ["PATH"] = f"{scanner.parent}:/usr/bin:/bin"
+        self.addCleanup(self._restore_path, saved)
+        repo = self.root / "tree"
+        repo.mkdir()
+
+        def runner(command, cwd, log, env):
+            raise FileNotFoundError(2, "No such file or directory", command[0])
+
+        rows = _a6({"PLEBIAN_OS_REF": repo}, self.evidence, None, runner)
+        text = (self.evidence / "a6" / "PLEBIAN_OS_REF.log").read_text()
+        self.assertEqual(rows[0]["exit_status"], 2)
+        self.assertFalse(rows[0]["passed"])
+        self.assertIn("hygiene-scan: not found", text)
+        self.assertIn("A6 did not run", text)
+        self.assertEqual(rows[0]["scanner"], str(scanner))
+
+    def test_missing_scanner_is_failed_evidence_in_gates_json(self):
+        saved = os.environ.get("PATH")
+        os.environ["PATH"] = "/usr/bin:/bin"
+        self.addCleanup(self._restore_path, saved)
+
+        def runner(command, cwd, log, env):
+            self.assertNotEqual(Path(command[0]).name, "hygiene-scan")
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("Ran 1 test in 0.001s\nOK\n")
+            return 0, log.read_text()
+
+        def probe():
+            return {
+                "root_writable": False,
+                "root_errno": 30,
+                "tmp_writable": True,
+                "tmp_mode": "1777",
+                "session_env_exists": False,
+                "local_hidden": True,
+                "euid": 0,
+                "uid_map": "0 0 1",
+                "exit_status": 0,
+            }
+
+        os.environ.pop("PLEBIAN_QUAL_FIXTURE", None)
+        status = qualify("fixture", self.root, self.evidence, self.sources, runner=runner, probe=probe)
+        payload = json.loads((self.evidence / "GATES.json").read_text())
+        a6 = [row for row in payload["gates"] if row["id"] == "A6"]
+        self.assertEqual(status, 1)
+        self.assertTrue(a6)
+        self.assertTrue(all(row["passed"] is False and row["exit_status"] == 2 for row in a6))
+        sample = Path(a6[0]["log"]).read_text()
+        self.assertIn("hygiene-scan: not found", sample)
+        self.assertIn("A6 did not run", sample)
+        self.assertFalse(payload["release_evidence"])
+
+    def test_restrictive_caller_checkout_and_subprocess_keep_normal_modes(self):
+        source = self.root / "mode-src"
+        source.mkdir()
+        git(source, "init", "-q", "-b", "main")
+        git(source, "config", "user.email", "itsmygithubacct@users.noreply.github.com")
+        git(source, "config", "user.name", "itsmygithubacct")
+        tool = source / "tool"
+        tool.write_text("#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+        plain = source / "plain"
+        plain.write_text("text\n")
+        plain.chmod(0o644)
+        git(source, "add", "tool", "plain")
+        git(source, "commit", "-q", "-m", "init")
+        commit = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        saved = os.umask(0o077)
+        self.addCleanup(os.umask, saved)
+        evidence = self.root / "priv-evidence"
+        dest = evidence / "scratch" / "lane"
+        scratch_clone(source, dest, commit)
+        self.assertEqual(stat.S_IMODE(evidence.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((evidence / "scratch").stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((dest / "tool").stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((dest / "plain").stat().st_mode), 0o644)
+        log = evidence / "made.log"
+        status, text = _run(
+            [
+                "python3",
+                "-c",
+                "import os, stat; fd = os.open('made', os.O_CREAT | os.O_WRONLY, 0o777); os.close(fd); print(format(stat.S_IMODE(os.stat('made').st_mode), 'o'))",
+            ],
+            dest,
+            log,
+            _job_env({}),
+        )
+        self.assertEqual(status, 0, text)
+        self.assertIn("755", text.split())
+        self.assertEqual(stat.S_IMODE((dest / "made").stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(evidence.stat().st_mode), 0o700)
+        current = os.umask(0o077)
+        os.umask(current)
+        self.assertEqual(current, 0o077)
+
+    def test_workflow_extractor_reads_the_checkout_steps(self):
+        text = (ROOT / ".github" / "workflows" / "test.yml").read_text()
+        closure = lanes.workflow_run(text, "F120 authority profile tests")
+        syntax = lanes.workflow_run(text, "Parse and lint scripts")
+        self.assertIn("tools/closure/tests", closure)
+        self.assertIn("shellcheck", syntax)
+        self.assertIn("qual/qualify", syntax)
+
+
+if __name__ == "__main__":
+    unittest.main()
