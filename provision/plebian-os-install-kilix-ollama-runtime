@@ -32,6 +32,11 @@ MINIMUM_FREE_BYTES = 256 * 1024 * 1024
 CARRIER_STATUS = "installed-offline-0.2.2"
 SYSTEMD_UNIT = Path("/etc/systemd/system/plebian-os-ollama.service")
 PUBLIC_COMMAND = Path("/usr/local/bin/ollama")
+PACKAGED_COMMAND = Path("/usr/bin/ollama")
+PACKAGED_COMMAND_SOURCE = b"""#!/bin/sh
+set -eu
+exec /usr/lib/plebian-os/ollama/ollama-current "$@"
+"""
 SERVICE_NAME = "plebian-os-ollama.service"
 STATE_ROOT = Path("/var/lib/ollama")
 PUBLIC_DOC_ROOT = Path("/usr/share/doc/ollama-runtime")
@@ -1282,15 +1287,46 @@ def _publish_fixed_file(path: Path, payload: bytes, mode: int) -> bool:
         temporary.unlink(missing_ok=True)
 
 
+def packaged_launcher_expected() -> bool:
+    listing = Path("/var/lib/dpkg/info/plebian-os-tools.list")
+    return os.path.lexists(PACKAGED_COMMAND) or (
+        listing.is_file() and str(PACKAGED_COMMAND) in listing.read_text().splitlines()
+    )
+
+
+def has_legacy_launcher() -> bool:
+    if not os.path.lexists(PUBLIC_COMMAND):
+        return False
+    try:
+        _verify_fixed_file(PUBLIC_COMMAND, PUBLIC_COMMAND_SOURCE.encode("utf-8"), 0o755)
+    except InstallFailure:
+        return False
+    return True
+
+
+def check_service_assets() -> bool:
+    _verify_fixed_file(SYSTEMD_UNIT, SYSTEMD_UNIT_SOURCE.encode(), 0o644)
+    if packaged_launcher_expected():
+        _verify_fixed_file(PACKAGED_COMMAND, PACKAGED_COMMAND_SOURCE, 0o755)
+        return has_legacy_launcher()
+    _verify_fixed_file(PUBLIC_COMMAND, PUBLIC_COMMAND_SOURCE.encode(), 0o755)
+    return False
+
+
 def ensure_service_assets() -> bool:
-    changed = _publish_fixed_file(SYSTEMD_UNIT, SYSTEMD_UNIT_SOURCE.encode("utf-8"), 0o644)
-    changed |= _publish_fixed_file(PUBLIC_COMMAND, PUBLIC_COMMAND_SOURCE.encode("utf-8"), 0o755)
-    return changed
+    if packaged_launcher_expected():
+        if check_service_assets():
+            PUBLIC_COMMAND.unlink()
+            fsync_directory(PUBLIC_COMMAND.parent)
+            return True
+        return False
+    changed = _publish_fixed_file(SYSTEMD_UNIT, SYSTEMD_UNIT_SOURCE.encode(), 0o644)
+    return _publish_fixed_file(PUBLIC_COMMAND, PUBLIC_COMMAND_SOURCE.encode(), 0o755) or changed
 
 
 def verify_service_assets() -> None:
-    _verify_fixed_file(SYSTEMD_UNIT, SYSTEMD_UNIT_SOURCE.encode("utf-8"), 0o644)
-    _verify_fixed_file(PUBLIC_COMMAND, PUBLIC_COMMAND_SOURCE.encode("utf-8"), 0o755)
+    if check_service_assets():
+        fail("obsolete managed Ollama launcher is still installed")
     ensure_ollama_account(repair=False)
     sync_public_notices(repair=False)
     for action in ("is-enabled", "is-active"):
@@ -1446,7 +1482,7 @@ def print_plan() -> None:
     print(f"  generation: {GENERATION}")
     print(f"  launcher: {LAUNCHER}")
     print(f"  system service: {SYSTEMD_UNIT} ({SERVICE_NAME})")
-    print(f"  PATH client: {PUBLIC_COMMAND}")
+    print(f"  PATH client: {PACKAGED_COMMAND if packaged_launcher_expected() else PUBLIC_COMMAND}")
     print(f"  model storage: {STATE_ROOT}/models")
     print(f"  third-party notices: {PUBLIC_NOTICE_ROOT}")
     print(f"  release disposition: {PUBLIC_RELEASE_DISPOSITION}")

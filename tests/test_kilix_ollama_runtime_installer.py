@@ -64,7 +64,8 @@ class KilixOllamaRuntimeInstallerTests(unittest.TestCase):
         )
         forbidden = (".gguf", ".safetensors", ".pt", ".pth", ".ckpt", ".onnx")
         self.assertFalse(any(str(path).endswith(forbidden) for path in files))
-        self.assertLess(INSTALLER.stat().st_size, 64 * 1024)
+        # Leave room for service-asset verification while keeping runtime bytes external.
+        self.assertLess(INSTALLER.stat().st_size, 72 * 1024)
 
     def test_listener_delta_is_exact_and_carries_tests(self):
         payload = LISTENER_PATCH.read_bytes()
@@ -137,6 +138,9 @@ class KilixOllamaRuntimeInstallerTests(unittest.TestCase):
 
     def test_service_unit_and_path_client_are_pinned(self):
         unit = self.namespace["SYSTEMD_UNIT_SOURCE"]
+        self.assertEqual((INSTALLER.parent / "plebian-os-ollama.service").read_text(), unit)
+        self.assertEqual((INSTALLER.parent / "ollama" / "ollama-command").read_bytes(),
+                         self.namespace["PACKAGED_COMMAND_SOURCE"])
         for expected in (
             "User=ollama", "Group=ollama", "SupplementaryGroups=render video",
             "OLLAMA_HOST=127.0.0.1:11434",
