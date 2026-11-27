@@ -4806,14 +4806,21 @@ _apt_codename() {
 # First boot, a manual re-run, and the updater's post-commit reconcile may each
 # change apt sources; serialize their transactions on one root-owned lock.
 _with_apt_sources_lock() {
-    local lock_fd
+    local lock_fd lock_path
     if [ "$DRY_RUN" = 1 ]; then
         "$@"
         return
     fi
     case "$APT_ETC_ROOT" in /*) ;; *) die "PLEBIAN_OS_APT_ETC_ROOT must be absolute" ;; esac
-    mkdir -p "$APT_ETC_ROOT/plebian-os"
-    exec {lock_fd}>"$APT_ETC_ROOT/plebian-os/.apt-sources.lock"
+    # Keep using an existing lock during upgrades so older callers still serialize.
+    lock_path="$APT_ETC_ROOT/plebian-os/.apt-sources.lock"
+    if [ "${APT_ETC_ROOT%/}" = /etc ] && [ ! -e "$lock_path" ]; then
+        lock_path=/run/lock/plebian-os/apt-sources.lock
+        install -d -o root -g root -m 0700 -- "${lock_path%/*}"
+    else
+        mkdir -p -- "${lock_path%/*}"
+    fi
+    exec {lock_fd}>"$lock_path"
     flock -w "$APT_SOURCES_LOCK_TIMEOUT" "$lock_fd" \
         || die "another Plebian-OS apt source change is in progress"
     "$@"
