@@ -22,7 +22,7 @@ mkdir -p "$OUTDIR"
 if [[ "${SOURCE_DATE_EPOCH:-}" =~ ^[1-9][0-9]{8,11}$ ]]; then
     epoch="$SOURCE_DATE_EPOCH"
 else
-    epoch="$(git -C "$HERE" log -1 --format=%ct 2>/dev/null || true)"
+    epoch="$(dpkg-parsechangelog -l "$HERE/debian/changelog" -S Timestamp)"
 fi
 [ -n "${epoch:-}" ] || { echo "could not resolve SOURCE_DATE_EPOCH" >&2; exit 1; }
 export SOURCE_DATE_EPOCH="$epoch"
