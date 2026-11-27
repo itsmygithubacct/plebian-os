@@ -1907,8 +1907,14 @@ class PlayalongOrderTests(unittest.TestCase):
                              lambda kilix, archive, pin, **kwargs: calls.append(
                                  (pin['asset_id'], kwargs.get('offline')))), \
                 patch.object(installer, 'install_whisper_medium', record('medium')), \
+                patch.object(installer, 'install_neuronte_for_an_older_updater',
+                             return_value=0) as install_neuronte, \
                 patch('builtins.print'):
             self.assertEqual(installer.main(['--kilix', '/kilix', *extra]), 0)
+        if '--offline' in extra:
+            install_neuronte.assert_not_called()
+        else:
+            install_neuronte.assert_called_once_with()
         return calls
 
     def test_image_models_first_and_the_large_download_last(self):
