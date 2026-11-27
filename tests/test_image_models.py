@@ -1953,9 +1953,22 @@ class ImageWiringTests(unittest.TestCase):
         self.assertIn(
             '"$PLEBIAN_OS_LIBEXECDIR/image-models/install-image-models.py" \\\n'
             '            --install-paradee-runtime --offline', provision)
-        self.assertIn(
+        self.assertNotIn(
             'cp -a /cdrom/plebian-os/image-models/. '
             '/target/usr/libexec/plebian-os/image-models/', preseed)
+        self.assertIn(
+            'in-target /usr/bin/python3 -I /usr/libexec/plebian-os/image-models/'
+            'install-image-models.py --install-paradee-runtime --offline',
+            preseed)
+        rows = [
+            line.split()
+            for line in (ROOT / 'debian/install-map').read_text().splitlines()
+            if line.strip() and not line.startswith('#')
+        ]
+        self.assertIn(
+            ['plebian-os-tools', '0644', 'provision/install-image-models.py',
+             '/usr/libexec/plebian-os/image-models/install-image-models.py'],
+            rows)
         self.assertIn(
             'install -m 0644 "$HERE/provision/install-image-models.py" \\\n'
             '    "$EXTRACT/plebian-os/image-models/install-image-models.py"', remaster)
@@ -1982,8 +1995,17 @@ class ImageWiringTests(unittest.TestCase):
         self.assertIn(
             'cp /cdrom/plebian-os/espeak-ng-1.52.0.tar.gz '
             '/target/usr/share/plebian-os/notices/espeak-ng/espeak-ng-1.52.0.tar.gz', preseed)
-        self.assertIn('espeakng-loader-0.2.4-LICENSE', preseed)
-        self.assertIn('espeakng-loader-0.2.4-build.sh', preseed)
+        install_map = (ROOT / 'debian/install-map').read_text()
+        for notice in (
+            'espeakng-loader-0.2.4-LICENSE',
+            'espeakng-loader-0.2.4-build.txt',
+            'espeakng-loader-0.2.4-build.sh',
+        ):
+            self.assertNotIn(f'cp /cdrom/plebian-os/{notice}', preseed)
+            self.assertIn(
+                f'/usr/share/plebian-os/notices/espeak-ng/{notice}', install_map)
+            self.assertIn(
+                f'/usr/libexec/plebian-os/image-models/bundles/{notice}', install_map)
 
 
 if __name__ == '__main__':
