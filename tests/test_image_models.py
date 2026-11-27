@@ -1062,10 +1062,34 @@ class ParadeeUpgradeTests(unittest.TestCase):
             self.assertEqual((self.docs / name).read_bytes(), (bundles / name).read_bytes())
         self.assertEqual((self.docs / self.espeak['filename']).read_bytes(),
                          self.upstream[self.espeak['url']])
-        # The same files the image installs.
+        # Loader texts ship in plebian-os-tools. The source tarball is an
+        # image file: preseed copies it, and plebian-os-image-files records it.
         preseed = (ROOT / 'preseed' / 'preseed.cfg').read_text()
-        for name in installer.ESPEAK_NOTICES + (self.espeak['filename'],):
-            self.assertIn('/target' + str(installer.ESPEAK_DOCS / name), preseed)
+        remaster = (ROOT / 'build' / 'remaster-iso.sh').read_text()
+        rows = [
+            line.split()
+            for line in (ROOT / 'debian/install-map').read_text().splitlines()
+            if line.strip() and not line.startswith('#')
+        ]
+        for name in installer.ESPEAK_NOTICES:
+            notice = str(installer.ESPEAK_DOCS / name)
+            self.assertNotIn('cp /cdrom/plebian-os/' + name, preseed)
+            self.assertNotIn('/target' + notice, preseed)
+            self.assertIn(
+                ['plebian-os-tools', '0644', 'provision/bundles/' + name, notice],
+                rows)
+            self.assertIn(
+                ['plebian-os-tools', '0644', 'provision/bundles/' + name,
+                 '/usr/libexec/plebian-os/image-models/bundles/' + name],
+                rows)
+        source = self.espeak['filename']
+        source_dest = str(installer.ESPEAK_DOCS / source)
+        self.assertIn(
+            'cp /cdrom/plebian-os/' + source + ' /target' + source_dest, preseed)
+        self.assertIn(
+            '--file "$EXTRACT/plebian-os/' + source + ':' + source_dest + '"',
+            remaster)
+        self.assertFalse(any(source in field for row in rows for field in row))
         self.downloads.clear()
         self.assertTrue(self.run_root()[0])
         self.assertEqual(self.downloads, [])
