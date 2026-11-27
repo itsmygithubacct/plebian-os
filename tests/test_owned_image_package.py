@@ -18,6 +18,11 @@ BUILDER = ROOT / "build" / "package-owned-image.sh"
 REMASTER = ROOT / "build" / "remaster-iso.sh"
 PRESEED = ROOT / "preseed" / "preseed.cfg"
 PATH = "/usr/local/sbin:/usr/sbin:/sbin:/usr/bin:/bin"
+IMAGE_PIN = (
+    "Package: plebian-os-image-files\n"
+    "Pin: release n=0.2.4\n"
+    "Pin-Priority: -1\n"
+)
 
 
 def run(args, **kwargs):
@@ -26,7 +31,7 @@ def run(args, **kwargs):
         check=False,
         capture_output=True,
         text=True,
-        env={**os.environ, "PATH": PATH},
+        env={**os.environ, "PATH": PATH, "SOURCE_DATE_EPOCH": "1700000000"},
         **kwargs,
     )
 
@@ -97,7 +102,12 @@ class OwnedImagePackage(unittest.TestCase):
                 ["dpkg-deb", "-I", str(output), "conffiles"],
                 check=True, capture_output=True, text=True,
             ).stdout
-            self.assertEqual(conffiles, "/etc/plebian-os/build-info.env\n")
+            self.assertEqual(
+                conffiles,
+                "/etc/apt/preferences.d/plebian-os-image-files\n"
+                "/etc/apt/sources.list.d/plebian-os-image-files.list\n"
+                "/etc/plebian-os/build-info.env\n",
+            )
             md5 = subprocess.run(
                 ["dpkg-deb", "-I", str(output), "md5sums"],
                 check=True, capture_output=True, text=True,
@@ -109,7 +119,10 @@ class OwnedImagePackage(unittest.TestCase):
                 check=True, capture_output=True, text=True,
             ).stdout
             self.assertIn("Package: plebian-os-image-files\n", control)
-            self.assertIn("Version: 0.2.4~test\n", control)
+            self.assertRegex(
+                control,
+                r"(?m)^Version: 0\.2\.4~test\+image\.[0-9a-f]{64}\n",
+            )
             self.assertIn(
                 "Maintainer: itsmygithubacct <itsmygithubacct@users.noreply.github.com>\n",
                 control,
@@ -313,6 +326,338 @@ class OwnedImagePackage(unittest.TestCase):
             self.assertEqual(query.count("plebian-os-image-files:"), 3)
             self.assertFalse((installed / "usr/lib/kilix/pd/lib/python3.13/site-packages/pip/__pycache__").exists())
 
+    def _identity_deb(self, root, profile, name):
+        source = root / f"{profile}.profile"
+        source.write_text(profile + "\n")
+        output = root / name
+        completed = run([
+            "--version", "0.2.4~alpha3+ask8",
+            "--output", str(output),
+            "--record", f"{source}:/etc/plebian-os/identity-profile",
+        ])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        return output
+
+    def _field(self, deb, name):
+        return subprocess.run(
+            ["dpkg-deb", "-f", str(deb), name],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def _pool_relative(self, deb):
+        package = self._field(deb, "Package")
+        version = self._field(deb, "Version")
+        architecture = self._field(deb, "Architecture")
+        filename = f"{package}_{version}_{architecture}.deb"
+        return Path("pool/main") / package[0] / package / filename
+
+    def _data_file(self, deb, rel):
+        with tempfile.TemporaryDirectory() as dest:
+            subprocess.run(["dpkg-deb", "-x", str(deb), dest], check=True)
+            return (Path(dest) / rel).read_text()
+
+    def _publish_suite(self, tree, deb, suite):
+        dest = tree / self._pool_relative(deb)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(deb.read_bytes())
+        binary = tree / "dists" / suite / "main" / "binary-amd64"
+        binary.mkdir(parents=True)
+        packages = subprocess.run(
+            ["apt-ftparchive", "packages", "pool"],
+            check=True, capture_output=True, text=True, cwd=tree,
+        )
+        (binary / "Packages").write_text(packages.stdout)
+        release = subprocess.run(
+            [
+                "apt-ftparchive",
+                "-o", "APT::FTPArchive::Release::Origin=Plebian-OS",
+                "-o", "APT::FTPArchive::Release::Label=Plebian-OS",
+                "-o", f"APT::FTPArchive::Release::Suite={suite}",
+                "-o", f"APT::FTPArchive::Release::Codename={suite}",
+                "-o", "APT::FTPArchive::Release::Architectures=amd64",
+                "-o", "APT::FTPArchive::Release::Components=main",
+                "release", f"dists/{suite}",
+            ],
+            check=True, capture_output=True, text=True, cwd=tree,
+        )
+        (tree / "dists" / suite / "Release").write_text(release.stdout)
+        self.assertIn(f"Codename: {suite}\n", release.stdout)
+        self.assertIn(f"Suite: {suite}\n", release.stdout)
+
+    def _apt(self, installed, argv):
+        # sourceparts is empty so apt does not read the packaged
+        # file:/var/lib/plebian-os/image-package list. That path is the host.
+        empty = installed / "var/empty"
+        empty.mkdir(parents=True, exist_ok=True)
+        (installed / "var/lib/apt/lists/partial").mkdir(parents=True, exist_ok=True)
+        (installed / "var/cache/apt/archives/partial").mkdir(parents=True, exist_ok=True)
+        return subprocess.run(
+            [
+                argv[0],
+                f"-o", f"Dir={installed}",
+                f"-o", f"Dir::Etc::sourceparts={empty}",
+                "-o", "Acquire::Languages=none",
+                "-o", "APT::Color=false",
+                *argv[1:],
+            ],
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH},
+        )
+
+    def test_payload_identity_is_reproducible_and_profiles_do_not_collide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            minimal = self._identity_deb(root, "minimal", "minimal.deb")
+            repeat = self._identity_deb(root, "minimal", "minimal-repeat.deb")
+            workstation = self._identity_deb(root, "workstation", "workstation.deb")
+            minimal_hash = hashlib.sha256(minimal.read_bytes()).hexdigest()
+            self.assertEqual(minimal_hash, hashlib.sha256(repeat.read_bytes()).hexdigest())
+            self.assertEqual(self._field(minimal, "Version"), self._field(repeat, "Version"))
+            workstation_hash = hashlib.sha256(workstation.read_bytes()).hexdigest()
+            self.assertNotEqual(minimal_hash, workstation_hash)
+            minimal_version = self._field(minimal, "Version")
+            workstation_version = self._field(workstation, "Version")
+            self.assertNotEqual(minimal_version, workstation_version)
+            self.assertNotIn("+image.", IMAGE_PIN)
+            for deb in (minimal, repeat, workstation):
+                self.assertEqual(
+                    self._data_file(deb, "etc/apt/preferences.d/plebian-os-image-files"),
+                    IMAGE_PIN,
+                )
+            for deb, version in (
+                (minimal, minimal_version),
+                (workstation, workstation_version),
+            ):
+                self.assertEqual(self._field(deb, "Package"), "plebian-os-image-files")
+                self.assertEqual(self._field(deb, "Architecture"), "amd64")
+                self.assertTrue(version.startswith("0.2.4~alpha3+ask8+image."))
+                self.assertEqual(len(version.split("+image.", 1)[1]), 64)
+            minimal_pool = self._pool_relative(minimal)
+            workstation_pool = self._pool_relative(workstation)
+            self.assertNotEqual(minimal_pool, workstation_pool)
+            archive = root / "archive"
+            for deb, relative in ((minimal, minimal_pool), (workstation, workstation_pool)):
+                dest = archive / relative
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(deb.read_bytes())
+            self.assertNotEqual(
+                (archive / minimal_pool).read_bytes(),
+                (archive / workstation_pool).read_bytes(),
+            )
+            listed = subprocess.run(
+                ["apt-ftparchive", "packages", "pool"],
+                check=True, capture_output=True, text=True, cwd=archive,
+            ).stdout
+            self.assertIn("Version: " + minimal_version, listed)
+            self.assertIn("Version: " + workstation_version, listed)
+            scanned = subprocess.run(
+                ["dpkg-scanpackages", "--multiversion", "pool", "/dev/null"],
+                check=False, capture_output=True, text=True, cwd=archive,
+            )
+            self.assertEqual(scanned.returncode, 0, scanned.stderr)
+            self.assertNotIn("is repeat", scanned.stderr)
+            self.assertIn("Version: " + minimal_version, scanned.stdout)
+            self.assertIn("Version: " + workstation_version, scanned.stdout)
+
+            # Debian version order is not Python string order once a digit run
+            # follows a letter. dpkg decides which image is the upgrade.
+            lower_is_minimal = subprocess.run(
+                ["dpkg", "--compare-versions", minimal_version, "lt", workstation_version],
+                check=False,
+            ).returncode == 0
+            if lower_is_minimal:
+                lower_version, lower_deb, lower_profile = minimal_version, minimal, "minimal"
+                higher_version, higher_deb, higher_profile = (
+                    workstation_version, workstation, "workstation")
+            else:
+                lower_version, lower_deb, lower_profile = (
+                    workstation_version, workstation, "workstation")
+                higher_version, higher_deb, higher_profile = minimal_version, minimal, "minimal"
+            installed = root / "installed"
+            admin = installed / "var/lib/dpkg"
+            (admin / "updates").mkdir(parents=True)
+            (admin / "info").mkdir()
+            (admin / "status").write_text("")
+            (admin / "available").write_text("")
+
+            def install(deb):
+                result = subprocess.run(
+                    ["dpkg", f"--root={installed}", "--force-not-root",
+                     "--force-script-chrootless", "--install", str(deb)],
+                    check=False, capture_output=True, text=True,
+                    env={**os.environ, "PATH": PATH},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result
+
+            install(lower_deb)
+            identity = installed / "etc/plebian-os/identity-profile"
+            self.assertEqual(identity.read_text(), lower_profile + "\n")
+            self.assertEqual(
+                subprocess.run(
+                    ["dpkg-query", f"--root={installed}", "-W", "-f=${Version}",
+                     "plebian-os-image-files"],
+                    check=True, capture_output=True, text=True,
+                    env={**os.environ, "PATH": PATH},
+                ).stdout,
+                lower_version,
+            )
+            install(higher_deb)
+            self.assertEqual(identity.read_text(), higher_profile + "\n")
+            self.assertEqual(
+                subprocess.run(
+                    ["dpkg-query", f"--root={installed}", "-W", "-f=${Version}",
+                     "plebian-os-image-files"],
+                    check=True, capture_output=True, text=True,
+                    env={**os.environ, "PATH": PATH},
+                ).stdout,
+                higher_version,
+            )
+            install(higher_deb)
+            self.assertEqual(identity.read_text(), higher_profile + "\n")
+
+            disc = root / "disc-apt"
+            pooled = disc / self._pool_relative(higher_deb)
+            pooled.parent.mkdir(parents=True)
+            pooled.write_bytes(higher_deb.read_bytes())
+            retained = subprocess.run(
+                [str(ROOT / "build" / "retain-image-package"), str(disc)],
+                check=False, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH, "PLEBIAN_OS_IMAGE_ROOT": str(installed)},
+            )
+            self.assertEqual(retained.returncode, 0, retained.stderr)
+            state = installed / "var/lib/plebian-os/image-package"
+            kept = state / pooled.name
+            self.assertEqual(kept.read_bytes(), higher_deb.read_bytes())
+            packages = (state / "Packages").read_text()
+            self.assertIn("Version: " + higher_version, packages)
+            self.assertIn("Filename: " + pooled.name, packages)
+            self.assertNotIn(lower_version, packages)
+            self.assertEqual(
+                retained.stdout,
+                f"retain-image-package: kept {pooled.name}\n",
+            )
+            selection = subprocess.run(
+                ["dpkg", f"--root={installed}", "--get-selections"],
+                check=True, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH},
+            ).stdout
+            selected = [line.split() for line in selection.splitlines()]
+            self.assertIn(["plebian-os-image-files", "install"], selected)
+            self.assertNotIn(["plebian-os-image-files", "hold"], selected)
+
+            # The installed image is the lower one. Suite 0.2.4 publishes the
+            # higher one. The same version is not also published in 0.2.5:
+            # apt applies one priority to a version, so a 0.2.4 pin of -1
+            # would cover that version in every suite that carries it.
+            apt_root = root / "apt-root"
+            apt_admin = apt_root / "var/lib/dpkg"
+            (apt_admin / "updates").mkdir(parents=True)
+            (apt_admin / "info").mkdir()
+            (apt_admin / "status").write_text("")
+            (apt_admin / "available").write_text("")
+            apt_install = subprocess.run(
+                ["dpkg", f"--root={apt_root}", "--force-not-root",
+                 "--force-script-chrootless", "--install", str(lower_deb)],
+                check=False, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH},
+            )
+            self.assertEqual(apt_install.returncode, 0, apt_install.stderr)
+            self.assertEqual(
+                (apt_root / "etc/apt/preferences.d/plebian-os-image-files").read_text(),
+                IMAGE_PIN,
+            )
+            packaged_list = apt_root / "etc/apt/sources.list.d/plebian-os-image-files.list"
+            self.assertEqual(
+                packaged_list.read_text(),
+                "deb [trusted=yes] file:/var/lib/plebian-os/image-package ./\n",
+            )
+            apt_disc = root / "apt-disc"
+            apt_pooled = apt_disc / self._pool_relative(lower_deb)
+            apt_pooled.parent.mkdir(parents=True)
+            apt_pooled.write_bytes(lower_deb.read_bytes())
+            apt_retained = subprocess.run(
+                [str(ROOT / "build" / "retain-image-package"), str(apt_disc)],
+                check=False, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH, "PLEBIAN_OS_IMAGE_ROOT": str(apt_root)},
+            )
+            self.assertEqual(apt_retained.returncode, 0, apt_retained.stderr)
+            local_repo = apt_root / "var/lib/plebian-os/image-package"
+            public = root / "public-0.2.4"
+            later = root / "public-0.2.5"
+            self._publish_suite(public, higher_deb, "0.2.4")
+            self._publish_suite(later, higher_deb, "0.2.5")
+
+            def use_sources(tree, suite):
+                (apt_root / "etc/apt/sources.list").write_text(
+                    f"deb [trusted=yes] file:{local_repo} ./\n"
+                    f"deb [trusted=yes] file:{tree} {suite} main\n"
+                )
+                updated = self._apt(apt_root, ["apt-get", "update"])
+                self.assertEqual(updated.returncode, 0, updated.stderr + updated.stdout)
+
+            def policy():
+                result = self._apt(apt_root, ["apt-cache", "policy", "plebian-os-image-files"])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def queried_version():
+                return subprocess.run(
+                    ["dpkg-query", f"--root={apt_root}", "-W", "-f=${Version}",
+                     "plebian-os-image-files"],
+                    check=True, capture_output=True, text=True,
+                    env={**os.environ, "PATH": PATH},
+                ).stdout
+
+            use_sources(public, "0.2.4")
+            pinned = policy()
+            self.assertIn("Candidate: " + lower_version, pinned)
+            self.assertIn(higher_version + " -1\n", pinned)
+            upgrade = self._apt(apt_root, ["apt-get", "-s", "upgrade"])
+            self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
+            self.assertIn(
+                "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.",
+                upgrade.stdout,
+            )
+            self.assertNotIn(higher_version, upgrade.stdout)
+            reinstall = self._apt(
+                apt_root, ["apt-get", "-s", "install", "--reinstall", "plebian-os-image-files"])
+            self.assertEqual(reinstall.returncode, 0, reinstall.stderr)
+            self.assertIn(
+                "0 upgraded, 0 newly installed, 1 reinstalled, 0 to remove and 0 not upgraded.",
+                reinstall.stdout,
+            )
+            self.assertIn(lower_version, reinstall.stdout)
+            self.assertNotIn(higher_version, reinstall.stdout)
+            self.assertNotIn("Plebian-OS:0.2.4", reinstall.stdout)
+            self.assertEqual(queried_version(), lower_version)
+
+            use_sources(later, "0.2.5")
+            opened = policy()
+            self.assertIn("Candidate: " + higher_version, opened)
+            self.assertNotIn(higher_version + " -1\n", opened)
+            later_upgrade = self._apt(apt_root, ["apt-get", "-s", "upgrade"])
+            self.assertEqual(later_upgrade.returncode, 0, later_upgrade.stderr)
+            self.assertIn(
+                "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.",
+                later_upgrade.stdout,
+            )
+            self.assertIn("Plebian-OS:0.2.5", later_upgrade.stdout)
+            self.assertIn(higher_version, later_upgrade.stdout)
+            # -s is a simulation. The installed package stays the lower image.
+            self.assertEqual(queried_version(), lower_version)
+            self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
+
+            refused = subprocess.run(
+                [str(BUILDER), "--version", "1", "--output", str(root / "no-epoch.deb"),
+                 "--record", f"{root / 'minimal.profile'}:/etc/plebian-os/identity-profile"],
+                check=False, capture_output=True, text=True,
+                env={key: value for key, value in os.environ.items()
+                     if key != "SOURCE_DATE_EPOCH"} | {"PATH": PATH},
+            )
+            self.assertNotEqual(refused.returncode, 0, refused.stderr)
+            self.assertIn("SOURCE_DATE_EPOCH", refused.stderr)
+
     def test_remaster_builds_the_image_package_before_the_disc_repository(self):
         remaster = REMASTER.read_text()
         preseed = PRESEED.read_text()
@@ -347,7 +692,16 @@ class OwnedImagePackage(unittest.TestCase):
         self.assertLess(package, materialize)
         self.assertLess(materialize, tree)
         self.assertLess(tree, invoke)
+        renamed = remaster.index('mv -- "$image_deb" "$image_final"')
+        self.assertLess(invoke, renamed)
+        self.assertLess(renamed, fetch)
+        self.assertIn('image_payload_version="$(dpkg-deb -f "$image_deb" Version)"', remaster)
         self.assertIn("plebian-os-image-files", preseed)
+        self.assertIn(
+            "in-target /usr/libexec/plebian-os/retain-image-package "
+            "/mnt/cdrom/plebian-os/apt",
+            preseed,
+        )
         self.assertIn(
             "cp /cdrom/plebian-os/paradee-8m-v1.2.tar "
             "/target/var/lib/plebian-os/payloads/paradee-8m-v1.2.tar",
