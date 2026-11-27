@@ -6,7 +6,8 @@ tests/run_f109_guard_mutations.py. This runner is the release A4 gate.
 It copies the repository, disables one shipped guard at a time, and
 requires the corresponding control to fail its assertion. A zero exit
 means every declared mutant was killed. A survivor exits 1. A baseline
-failure, an ambiguous edit, or a test error exits 2.
+failure, an ambiguous edit, or a test error exits 2. A baseline that
+skips or runs no tests is a failure even when its status is zero.
 """
 
 import os
@@ -22,6 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CASE = "tests.test_current_a4_guards.CurrentReleaseGuardTests."
 FAILED = re.compile(r"^FAILED \((.*)\)\s*$", re.M)
+RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
+OK_SUMMARY = re.compile(r"^OK(?: \((.*)\))?$", re.M)
 
 
 @dataclass(frozen=True)
@@ -317,6 +320,41 @@ def run_tests(root: Path, tests: tuple[str, ...], scratch: str) -> subprocess.Co
     )
 
 
+def mutation_scratch() -> str | None:
+    """Directory for mutant trees.
+
+    ``TMPDIR`` is the caller's choice. When it is unset, the platform
+    temporary directory is used. A missing directory is a setup failure.
+    """
+    configured = os.environ.get("TMPDIR", "")
+    candidate = configured if configured else tempfile.gettempdir()
+    if os.path.isdir(candidate) and os.access(candidate, os.W_OK):
+        return candidate
+    print(f"mutation scratch is not writable: {candidate}", file=sys.stderr)
+    return None
+
+
+def baseline_passed(result: subprocess.CompletedProcess[str], expected: int) -> bool:
+    """True only when every requested control ran and none were skipped.
+
+    Unittest returns 0 when every selected test was skipped. A result that
+    reports no tests can also be handed back with status 0. Neither result
+    exercised the guards.
+    """
+    if expected < 1 or result.returncode != 0:
+        return False
+    text = result.stdout + "\n" + result.stderr
+    if "NO TESTS RAN" in text:
+        return False
+    ran = RAN.findall(text)
+    summaries = OK_SUMMARY.findall(text)
+    if not ran or not summaries:
+        return False
+    if int(ran[-1]) != expected:
+        return False
+    return summaries[-1] == ""
+
+
 def outcome(result: subprocess.CompletedProcess[str]) -> str:
     text = result.stdout + "\n" + result.stderr
     if result.returncode == 0:
@@ -384,14 +422,13 @@ def main() -> int:
             return 2
         seen[key] = mutation.name
 
-    scratch = os.environ.get("TMPDIR", "/home/pleb/scratch-workers")
-    if not os.path.isdir(scratch) or not os.access(scratch, os.W_OK):
-        print(f"mutation scratch is not writable: {scratch}", file=sys.stderr)
+    scratch = mutation_scratch()
+    if scratch is None:
         return 2
 
     unique_tests = tuple(dict.fromkeys(test for item in MUTATIONS for test in item.tests))
     baseline = run_tests(ROOT, unique_tests, scratch)
-    if baseline.returncode != 0 or outcome(baseline) != "pass":
+    if not baseline_passed(baseline, len(unique_tests)):
         print("baseline controls failed; mutation result is invalid", file=sys.stderr)
         sys.stderr.write(baseline.stdout + baseline.stderr)
         return 2

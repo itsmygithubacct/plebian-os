@@ -16,6 +16,7 @@ import re
 import shutil
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
 from qual import gates, lanes, rootns
@@ -565,6 +566,27 @@ def _a3(os_clone, os_commit, evidence, fixture_spec, runner, probe) -> list[dict
     return rows
 
 
+def _configured_temp_dir() -> Path:
+    """Writable temporary directory named by the process, or the platform default."""
+    for key in ("TMPDIR", "TEMP", "TMP"):
+        value = os.environ.get(key, "")
+        if value and Path(value).is_dir() and os.access(value, os.W_OK):
+            return Path(value)
+    return Path(tempfile.gettempdir())
+
+
+def _a4_scratch(evidence: Path) -> Path:
+    """Where release A4 writes mutation copies.
+
+    A normal qualification run already has ``evidence/scratch``. A direct
+    call uses configured temporary storage.
+    """
+    scratch = Path(evidence) / "scratch"
+    if scratch.is_dir() and os.access(scratch, os.W_OK):
+        return scratch
+    return _configured_temp_dir()
+
+
 def _a4(os_clone, os_commit, evidence, fixture_spec, runner) -> list[dict]:
     log = evidence / "a4" / "mutations.log"
     if fixture_spec is not None:
@@ -574,9 +596,8 @@ def _a4(os_clone, os_commit, evidence, fixture_spec, runner) -> list[dict]:
         # Release A4 kills the packaged update and install guards.
         command = ["python3", "tests/run_current_a4_mutations.py"]
     env = _job_env({})
-    scratch = Path("/home/pleb/scratch-workers")
-    if fixture_spec is None and scratch.is_dir() and os.access(scratch, os.W_OK):
-        env["TMPDIR"] = str(scratch)
+    if fixture_spec is None:
+        env["TMPDIR"] = str(_a4_scratch(evidence))
     status, text = runner(command, os_clone, log, env)
     return [gates.gate_row("A4", os_commit, status, log, name="mutations", text=text)]
 

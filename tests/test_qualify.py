@@ -194,6 +194,7 @@ class QualifyTests(unittest.TestCase):
 
         def runner(command, cwd, log, env):
             captured["command"] = list(command)
+            captured["env"] = dict(env)
             log.parent.mkdir(parents=True, exist_ok=True)
             text = "mutations killed: 4/4\n"
             log.write_text(text)
@@ -207,6 +208,74 @@ class QualifyTests(unittest.TestCase):
             "F109 selector mutations killed:",
             (self.evidence / "a4" / "mutations.log").read_text(),
         )
+        self.assertEqual(captured["env"]["TMPDIR"], str(qualify_run._a4_scratch(self.evidence)))
+        self.assertNotIn("scratch-workers", captured["env"]["TMPDIR"])
+        self.assertTrue(Path(captured["env"]["TMPDIR"]).is_dir())
+
+    def test_normal_a4_uses_the_qualification_scratch(self):
+        from qual.qualify_run import _a4
+
+        scratch = self.evidence / "scratch"
+        scratch.mkdir(parents=True)
+        scratch.chmod(0o700)
+        other = self.root / "configured-temp"
+        other.mkdir()
+        saved = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = str(other)
+        self.addCleanup(_restore_env, {"TMPDIR": saved})
+        captured = {}
+
+        def runner(command, cwd, log, env):
+            captured["env"] = dict(env)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            text = "mutations killed: 1/1\n"
+            log.write_text(text)
+            return 0, text
+
+        rows = _a4(self.root, "a" * 40, self.evidence, None, runner)
+        self.assertEqual(captured["env"]["TMPDIR"], str(scratch))
+        self.assertTrue(rows[0]["passed"])
+
+    def test_normal_a4_uses_configured_temp_when_scratch_is_absent(self):
+        from qual.qualify_run import _a4
+
+        self.assertFalse((self.evidence / "scratch").exists())
+        configured = self.root / "configured-temp"
+        configured.mkdir()
+        saved = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = str(configured)
+        self.addCleanup(_restore_env, {"TMPDIR": saved})
+        captured = {}
+
+        def runner(command, cwd, log, env):
+            captured["env"] = dict(env)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            text = "mutations killed: 1/1\n"
+            log.write_text(text)
+            return 0, text
+
+        _a4(self.root, "a" * 40, self.evidence, None, runner)
+        self.assertEqual(captured["env"]["TMPDIR"], str(configured))
+        self.assertNotIn("scratch-workers", captured["env"]["TMPDIR"])
+
+    def test_fixture_a4_does_not_set_a_mutation_scratch(self):
+        from qual.qualify_run import _a4
+
+        captured = {}
+
+        def runner(command, cwd, log, env):
+            captured["env"] = dict(env)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            text = "mutations killed: 1/1\n"
+            log.write_text(text)
+            return 0, text
+
+        _a4(self.root, "a" * 40, self.evidence, self.spec(), runner)
+        self.assertNotIn("TMPDIR", captured["env"])
+
+    def test_release_a4_sources_do_not_name_a_private_worker_directory(self):
+        for relative in ("qual/qualify_run.py", "tests/run_current_a4_mutations.py"):
+            self.assertNotIn("scratch-workers", (ROOT / relative).read_text())
 
     def test_missing_pin_is_a_failed_gate_not_a_skip(self):
         self._passthrough()
