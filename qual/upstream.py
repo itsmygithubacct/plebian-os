@@ -12,7 +12,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from qual.gitutil import rev_parse
+from qual.gitutil import rev_parse, run
 
 
 def git_env() -> dict[str, str]:
@@ -77,7 +77,17 @@ def _slug(url: str) -> str:
 
 
 def _has(repo: Path, sha: str) -> bool:
-    return rev_parse(repo, sha) == sha
+    """True when ``sha`` is an object in ``repo``.
+
+    ``rev-parse SHA^{commit}`` peels an annotated tag to a different commit, so
+    that equality test reports a present tag object as missing. A missing tag
+    object then makes a complete local checkout look incomplete, and a
+    local-only commit is reported as unreachable.
+    """
+    if not sha:
+        return False
+    completed = run(repo, "cat-file", "-e", sha, check=False)
+    return completed.returncode == 0
 
 
 def open_objects(
@@ -98,7 +108,7 @@ def open_objects(
     needed = [sha for sha in (required or []) if sha]
 
     def complete(repo: Path) -> bool:
-        return _has(repo, commit) and all(_has(repo, sha) for sha in needed)
+        return rev_parse(repo, commit) == commit and all(_has(repo, sha) for sha in needed)
 
     if local is not None and complete(local):
         return local
@@ -125,7 +135,7 @@ def open_objects(
             check=False,
             env=env,
         )
-        if completed.returncode != 0 or not _has(dest, commit):
+        if completed.returncode != 0 or not complete(dest):
             return None
     return dest
 

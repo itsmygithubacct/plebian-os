@@ -233,6 +233,45 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(report["decisions"][0]["status"], "side-branch")
         self.assertEqual(self.out.read_text(), "OLD\n")
 
+    def test_annotated_tag_does_not_hide_a_local_only_commit(self):
+        repo = self.root / "tagged"
+        init_repo(repo)
+        git(repo, "checkout", "-q", "-b", "release")
+        release = commit_file(repo, "release.txt", "release\n", "release")
+        git(repo, "tag", "-a", "v0.2.3", "-m", "v0.2.3")
+        git(repo, "checkout", "-q", "main")
+        bare = self.root / "tagged.git"
+        bare_clone(repo, bare)
+        local_only = commit_file(repo, "local.txt", "local\n", "local only")
+        url = file_url(bare)
+        catalog = self.catalog([{"key": "LOCAL_REF", "url": url, "fallback": "release"}])
+        status, report = generate(
+            "0.2.4~rc1",
+            catalog,
+            self.base,
+            self.out,
+            {url: repo},
+            self.scratch,
+            {"LOCAL_REF": local_only},
+        )
+        self.assertEqual(status, 1, report)
+        self.assertEqual(report["decisions"][0]["status"], "local-only")
+        self.assertFalse(self.out.exists())
+        accepted = self.root / "tagged-accepted.env"
+        status, report = generate(
+            "0.2.4~rc1",
+            self.catalog([{"key": "RELEASE_REF", "url": url, "fallback": "none"}]),
+            self.base,
+            accepted,
+            {url: repo},
+            self.scratch / "tagged-release",
+            {"RELEASE_REF": release},
+        )
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["decisions"][0]["status"], "accepted")
+        self.assertIn("refs/tags/v0.2.3", report["decisions"][0]["refs"])
+        self.assertIn(f"RELEASE_REF={release}\n", accepted.read_text())
+
     def test_local_only_pin_is_rejected(self):
         repo = self.root / "local"
         init_repo(repo)
