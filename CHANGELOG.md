@@ -6,6 +6,9 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
 ## [0.2.4] — Unreleased
 
+- The desktop depends on ffmpeg so dictation can decode and chunk audio on
+  an offline install. The installer disc carries ffmpeg 7.1.5-0+deb13u1 and
+  the eight packages apt still adds for it.
 - The desktop installs what Kilix's local models need to build llama.cpp on
   first use: build-essential, CMake, pkg-config, rsync, glslc, the Vulkan and
   SPIR-V headers, and OpenBLAS. The installer disc carries them (56 more

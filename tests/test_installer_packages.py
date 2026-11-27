@@ -315,7 +315,7 @@ class DiscClosureTests(unittest.TestCase):
             "accountsservice", "ca-certificates", "curl", "git", "lightdm", "lightdm-gtk-greeter",
             "pulseaudio", "pulseaudio-utils", "python3", "python3-venv", "sudo", "systemd", "xserver-xorg",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
-            "libopenblas-dev",
+            "libopenblas-dev", "ffmpeg",
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
@@ -330,6 +330,13 @@ class DiscClosureTests(unittest.TestCase):
                               "libopenblas-dev", "libgfortran5"}, debian)
         self.assertLessEqual({"build-essential", "g++", "cmake", "glslc", "libvulkan-dev",
                               "spirv-headers"}, debian)
+        # ffmpeg is the dictation decoder. Its libraries were already on the
+        # disc; these are the binary and the packages apt still has to add.
+        self.assertLessEqual({
+            "ffmpeg", "libavdevice61", "libcdio19t64", "libcdio-cdda2t64",
+            "libcdio-paranoia2t64", "libusb-1.0-0", "libdc1394-25",
+            "libopenal-data", "libopenal1",
+        }, debian)
         self.assertEqual(
             project,
             direct_project | {
