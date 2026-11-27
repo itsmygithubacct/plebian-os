@@ -2558,6 +2558,11 @@ for neuronte in "$EXTRACT"/plebian-os/neuronte-*.tar.xz; do
     [ -f "$neuronte" ] || continue
     image_cmd+=(--payload "$neuronte:${neuronte##*/}")
 done
+echo "==> installing the locked Paradee wheels into the image package"
+python3 "$HERE/provision/install-image-models.py" \
+    --materialize-paradee-venv "$WORK/paradee-venv" \
+    --paradee-wheels "$WORK/paradee-wheels"
+image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")
 "${image_cmd[@]}"
 echo "==> adding the pinned Debian and project dependencies"
 "$HERE/build/fetch-disc-closure.sh" "$pkg_debs"

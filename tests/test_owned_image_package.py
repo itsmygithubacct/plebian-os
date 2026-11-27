@@ -204,6 +204,115 @@ class OwnedImagePackage(unittest.TestCase):
             ])
             self.assertEqual(skipped.returncode, 0, skipped.stderr)
 
+    def test_tree_owns_modules_and_leaves_bytecode_unpackaged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tree = root / "venv"
+            module = tree / "lib/python3.13/site-packages/onnxruntime"
+            pip = tree / "lib/python3.13/site-packages/pip"
+            module.mkdir(parents=True)
+            pip.mkdir(parents=True)
+            (module / "__init__.py").write_text("__version__ = '1'\n")
+            (pip / "__init__.py").write_text("def main():\n    return 0\n")
+            cache = pip / "__pycache__"
+            cache.mkdir()
+            (cache / "__init__.cpython-313.pyc").write_bytes(b"pyc")
+            (module / "__init__.pyc").write_bytes(b"legacy")
+            binary = tree / "bin/python"
+            binary.parent.mkdir()
+            binary.write_bytes(b"#!/usr/bin/python3.13\n")
+            binary.chmod(0o755)
+            script = tree / "bin/pip"
+            script.write_text("#!/usr/lib/kilix/pd/bin/python\n")
+            script.chmod(0o755)
+            (tree / "pyvenv.cfg").write_text("home = /usr/bin\n")
+            (tree / "lib64").symlink_to("lib")
+            outside = tree / "bin/escape"
+            outside.symlink_to("/tmp/outside")
+            output = root / "owned.deb"
+            refused = run([
+                "--version", "1", "--output", str(output),
+                "--tree", f"{tree}:/usr/lib/kilix/pd",
+            ])
+            self.assertNotEqual(refused.returncode, 0, refused.stderr)
+            self.assertIn("refusing symlink target outside /usr", refused.stderr)
+            outside.unlink()
+            local = tree / "lib/escape"
+            local.symlink_to("../../../../tmp/outside")
+            refused = run([
+                "--version", "1", "--output", str(output),
+                "--tree", f"{tree}:/usr/lib/kilix/pd",
+            ])
+            self.assertNotEqual(refused.returncode, 0, refused.stderr)
+            self.assertIn("refusing symlink target", refused.stderr)
+            local.unlink()
+            completed = run([
+                "--version", "1", "--output", str(output),
+                "--tree", f"{tree}:/usr/lib/kilix/pd",
+            ])
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            listed = subprocess.run(
+                ["dpkg-deb", "-c", str(output)],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            self.assertIn("./usr/lib/kilix/pd/lib/python3.13/site-packages/pip/__init__.py", listed)
+            self.assertIn(
+                "./usr/lib/kilix/pd/lib/python3.13/site-packages/onnxruntime/__init__.py",
+                listed,
+            )
+            self.assertIn("./usr/lib/kilix/pd/bin/pip", listed)
+            self.assertIn("./usr/lib/kilix/pd/bin/python", listed)
+            self.assertIn("./usr/lib/kilix/pd/lib64 -> lib", listed)
+            self.assertNotIn(".pyc", listed)
+            self.assertNotIn("__pycache__", listed)
+            python_row = next(
+                line for line in listed.splitlines()
+                if line.endswith("./usr/lib/kilix/pd/bin/python")
+            )
+            self.assertIn("rwxr-xr-x", python_row)
+            module_row = next(
+                line for line in listed.splitlines()
+                if line.endswith("site-packages/onnxruntime/__init__.py")
+            )
+            self.assertIn("rw-r--r--", module_row)
+            md5 = subprocess.run(
+                ["dpkg-deb", "-I", str(output), "md5sums"],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            self.assertIn("usr/lib/kilix/pd/lib/python3.13/site-packages/pip/__init__.py", md5)
+            self.assertNotIn(".pyc", md5)
+            installed = root / "installed"
+            admin = installed / "var/lib/dpkg"
+            (admin / "updates").mkdir(parents=True)
+            (admin / "info").mkdir()
+            (admin / "status").write_text("")
+            (admin / "available").write_text("")
+            install = subprocess.run(
+                ["dpkg", f"--root={installed}", "--force-not-root",
+                 "--force-script-chrootless", "--install", str(output)],
+                check=False, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH},
+            )
+            self.assertEqual(install.returncode, 0, install.stderr)
+            verify = subprocess.run(
+                ["dpkg", f"--root={installed}", f"--admindir={admin}",
+                 "--verify", "--verify-format=rpm"],
+                check=False, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH},
+            )
+            self.assertEqual(verify.returncode, 0, verify.stderr)
+            self.assertEqual(verify.stdout, "")
+            query = subprocess.run(
+                ["dpkg-query", f"--root={installed}", "-S",
+                 "/usr/lib/kilix/pd/lib/python3.13/site-packages/pip/__init__.py",
+                 "/usr/lib/kilix/pd/lib/python3.13/site-packages/onnxruntime/__init__.py",
+                 "/usr/lib/kilix/pd/bin/python"],
+                check=True, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH},
+            ).stdout
+            self.assertEqual(query.count("plebian-os-image-files:"), 3)
+            self.assertFalse((installed / "usr/lib/kilix/pd/lib/python3.13/site-packages/pip/__pycache__").exists())
+
     def test_remaster_builds_the_image_package_before_the_disc_repository(self):
         remaster = REMASTER.read_text()
         preseed = PRESEED.read_text()
@@ -228,8 +337,16 @@ class OwnedImagePackage(unittest.TestCase):
             '--untar "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:/usr/lib/kilix/paradee:'
             'onnx/paradee_int8.onnx,config.json,notices/LICENSE-apache-2.0.txt"',
             'neuronte-*.tar.xz',
+            '--materialize-paradee-venv "$WORK/paradee-venv"',
+            '--tree "$WORK/paradee-venv:/usr/lib/kilix/pd"',
         ):
             self.assertIn(argument, remaster)
+        materialize = remaster.index('--materialize-paradee-venv "$WORK/paradee-venv"')
+        tree = remaster.index('--tree "$WORK/paradee-venv:/usr/lib/kilix/pd"')
+        invoke = remaster.index('"${image_cmd[@]}"')
+        self.assertLess(package, materialize)
+        self.assertLess(materialize, tree)
+        self.assertLess(tree, invoke)
         self.assertIn("plebian-os-image-files", preseed)
         self.assertIn(
             "cp /cdrom/plebian-os/paradee-8m-v1.2.tar "

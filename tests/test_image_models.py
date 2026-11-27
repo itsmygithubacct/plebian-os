@@ -1,4 +1,5 @@
 """Basic Pitch, Demucs and page OCR are on the image; they, Whisper medium.en and LFM2 install by default."""
+import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -10,10 +11,12 @@ import re
 import shutil
 import socket
 import stat
+import subprocess
 import tarfile
 import sys
 import tempfile
 import unittest
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -649,6 +652,73 @@ class ParadeeWheelTests(unittest.TestCase):
         self.assertTrue(python.is_file())
         self.assertIn('--no-index', calls[1])
         self.assertEqual(calls[1][0], str(python))
+
+    def test_materialize_rewrites_the_prefix_and_drops_bytecode(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        wheelhouse = root / 'wheels'
+        wheelhouse.mkdir()
+        filename = 'paradee_probe-1.0.0-py3-none-any.whl'
+        payload = b"marker = 'owned'\n"
+        metadata = b'Metadata-Version: 2.1\nName: paradee-probe\nVersion: 1.0.0\n'
+        wheel_meta = (
+            b'Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n'
+        )
+        dist = 'paradee_probe-1.0.0.dist-info'
+
+        def digest(data):
+            encoded = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')
+            return f'sha256={encoded}'
+
+        record = (
+            f'paradee_probe/__init__.py,{digest(payload)},{len(payload)}\n'
+            f'{dist}/METADATA,{digest(metadata)},{len(metadata)}\n'
+            f'{dist}/WHEEL,{digest(wheel_meta)},{len(wheel_meta)}\n'
+            f'{dist}/RECORD,,\n'
+        ).encode()
+        blob_path = wheelhouse / filename
+        with zipfile.ZipFile(blob_path, 'w') as archive:
+            archive.writestr('paradee_probe/__init__.py', payload)
+            archive.writestr(f'{dist}/METADATA', metadata)
+            archive.writestr(f'{dist}/WHEEL', wheel_meta)
+            archive.writestr(f'{dist}/RECORD', record)
+        blob = blob_path.read_bytes()
+        lock = {'wheels': [{
+            'name': 'paradee_probe', 'version': '1.0.0', 'filename': filename,
+            'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest(),
+        }]}
+        with self.assertRaisesRegex(ValueError, 'under /usr'):
+            installer.materialize_paradee_venv(wheelhouse, lock, '/usr/lib/kilix/pd')
+        built = installer.materialize_paradee_venv(wheelhouse, lock, root / 'stage')
+        self.assertFalse((built / 'bin/python').is_symlink())
+        self.assertTrue(os.access(built / 'bin/python', os.X_OK))
+        self.assertEqual(os.readlink(built / 'lib64'), 'lib')
+        self.assertEqual(list(built.rglob('*.pyc')), [])
+        self.assertEqual(list(built.rglob('__pycache__')), [])
+        pip_script = (built / 'bin/pip').read_bytes()
+        self.assertTrue(pip_script.startswith(b'#!/usr/lib/kilix/pd/bin/python'))
+        self.assertNotIn(str(built).encode(), pip_script)
+        config = (built / 'pyvenv.cfg').read_text()
+        self.assertIn('/usr/lib/kilix/pd', config)
+        self.assertNotIn(str(built), config)
+        probe = built / 'lib/python3.13/site-packages/paradee_probe/__init__.py'
+        self.assertEqual(probe.read_bytes(), payload)
+        subprocess.run(
+            [str(built / 'bin/python'), '-c', 'import pip, paradee_probe'],
+            check=True,
+        )
+        site = built / 'lib/python3.13/site-packages'
+        records = list(site.glob('pip-*.dist-info/RECORD'))
+        self.assertEqual(len(records), 1)
+        matched = [
+            line for line in records[0].read_text().splitlines()
+            if (site / line.split(',', 1)[0]).resolve() == (built / 'bin/pip').resolve()
+        ]
+        self.assertEqual(len(matched), 1)
+        digest_text = digest(pip_script)
+        self.assertIn(digest_text, matched[0])
+        self.assertNotIn('.pyc', records[0].read_text())
 
 
 class ParadeeUpgradeTests(unittest.TestCase):
