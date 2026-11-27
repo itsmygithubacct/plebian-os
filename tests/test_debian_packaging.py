@@ -1,11 +1,13 @@
-"""The Debian packages install the same files the updater deploys.
+"""The Debian packages install the files the checkout updater deploys.
 
 debian/install-map is the only list debian/rules installs from. The updater
-carries its own list of the same files. These tests hold the two equal, with
-the installed locations written here as literals, so neither list can move a
-file or change a mode without the other. The packages also install the
-archive key, Qt pin, desktop defaults, tasksel descriptor, one-way converter,
-image-model pins, espeak notices, Zell helper and offline network unit.
+carries its own list of the same files, plus the closure selector. The
+selector stays on the checkout deploy list and is absent from the package.
+These tests hold that difference exact, with the installed locations written
+here as literals, so neither list can move a file or change a mode without
+the other. The packages also install the archive key, Qt pin, desktop
+defaults, tasksel descriptor, one-way converter, image-model pins, espeak
+notices, Zell helper and offline network unit.
 """
 import hashlib
 import re
@@ -128,11 +130,19 @@ class DebianPackagingTests(unittest.TestCase):
         core = [row for row in rows
                 if row[0] != KEYRING and row[3] not in extra]
         packaged = {(destination, mode) for _, mode, _, destination in core}
-        self.assertEqual(packaged, updater_deploy_set())
+        selector = {("/usr/bin/plebian-os-select-closure", "0755")}
+        self.assertTrue(selector.isdisjoint(packaged))
+        self.assertEqual(packaged | selector, updater_deploy_set())
         self.assertEqual(len(packaged), len(core), "duplicate destination")
-        self.assertEqual(len(packaged), 31)
+        self.assertEqual(len(packaged), 30)
         self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
-        self.assertEqual(len(rows), 63)
+        self.assertEqual(len(rows), 62)
+        self.assertNotIn(
+            ("plebian-os-tools", "0755",
+             "provision/plebian-os-select-closure.sh",
+             "/usr/bin/plebian-os-select-closure"),
+            rows,
+        )
         self.assertEqual(
             {row[3] for row in rows if row[3] in OWNED_EXTRAS},
             OWNED_EXTRAS,

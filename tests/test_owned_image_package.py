@@ -25,6 +25,16 @@ IMAGE_PIN = (
 )
 
 
+def changelog_version():
+    """The image package version is the tools package version from the changelog.
+
+    build/remaster-iso.sh passes that version to package-owned-image.sh.
+    A fixture that names an older revision would no longer match assembly.
+    """
+    first = (ROOT / "debian/changelog").read_text().splitlines()[0]
+    return first.split("(", 1)[1].split(")", 1)[0]
+
+
 def run(args, **kwargs):
     return subprocess.run(
         [str(BUILDER), *args],
@@ -339,7 +349,7 @@ class OwnedImagePackage(unittest.TestCase):
         source.write_text(profile + "\n")
         output = root / name
         completed = run([
-            "--version", "0.2.4~alpha3+ask8",
+            "--version", changelog_version(),
             "--output", str(output),
             "--record", f"{source}:/etc/plebian-os/identity-profile",
         ])
@@ -438,7 +448,7 @@ class OwnedImagePackage(unittest.TestCase):
             ):
                 self.assertEqual(self._field(deb, "Package"), "plebian-os-image-files")
                 self.assertEqual(self._field(deb, "Architecture"), "amd64")
-                self.assertTrue(version.startswith("0.2.4~alpha3+ask8+image."))
+                self.assertTrue(version.startswith(changelog_version() + "+image."))
                 self.assertEqual(len(version.split("+image.", 1)[1]), 64)
             minimal_pool = self._pool_relative(minimal)
             workstation_pool = self._pool_relative(workstation)
@@ -674,6 +684,11 @@ class OwnedImagePackage(unittest.TestCase):
         package = remaster.index('"$HERE/build/package-owned-image.sh"')
         fetch = remaster.index('"$HERE/build/fetch-disc-closure.sh" "$pkg_debs"')
         sign = remaster.index('"$HERE/build/write-disc-apt.sh" "$pkg_debs"')
+        self.assertIn(
+            'image_version="$(dpkg-parsechangelog -l "$HERE/debian/changelog" -S Version)"',
+            remaster,
+        )
+        self.assertIn('--version "$image_version"', remaster)
         self.assertLess(build, package)
         self.assertLess(package, fetch)
         self.assertLess(fetch, sign)

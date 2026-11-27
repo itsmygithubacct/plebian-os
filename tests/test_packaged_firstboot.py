@@ -213,6 +213,30 @@ verify_kilix_voice_install
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("provisioning installed speech-model dictation assets during this run", result.stderr)
 
+    def test_packaged_provision_leaves_the_selector_uninstalled(self):
+        for dry in (False, True):
+            with self.subTest(dry=dry):
+                result = self.shell("install_closure_selector", dry=dry)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("packaged install does not install the closure selector", result.stdout)
+                self.assertNotIn("install -m 0755", result.stdout)
+                self.assertFalse((self.root / "bin/plebian-os-select-closure").exists())
+
+    def test_checkout_provision_still_installs_the_selector(self):
+        body = 'SELF_DIR="$(cd "$(dirname "$1")" && pwd)"\ninstall_closure_selector'
+        planned = self.shell(body, kilix="config-files", dry=True)
+        self.assertEqual(planned.returncode, 0, planned.stderr)
+        self.assertIn("install -m 0755", planned.stdout)
+        self.assertIn("plebian-os-select-closure", planned.stdout)
+        self.assertNotIn("does not install the closure selector", planned.stdout)
+        self.assertFalse((self.root / "bin/plebian-os-select-closure").exists())
+        installed = self.shell(body, kilix="config-files")
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        selector = self.root / "bin/plebian-os-select-closure"
+        self.assertTrue(selector.is_file())
+        self.assertEqual(selector.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(selector.read_bytes(), (PROVISION.parent / "plebian-os-select-closure.sh").read_bytes())
+
     def test_packaged_release_checks_installed_versions_without_checkout_commits(self):
         commits = section('    if [ "$PACKAGED_PLEB" = 0 ]; then\n        pleb_commit=', '    kilix95_commit=')
         versions = section('    pleb_version="$(as_user env ', '    if [ -f "$KILIX95_DIR/main.py" ]; then')

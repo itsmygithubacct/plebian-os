@@ -10,7 +10,6 @@ plebian-os-release   0644 releases/@VERSION@.env                              /u
 
 plebian-os-tools     0755 provision/plebian-os-convert-0.2.3                  /usr/sbin/plebian-os-convert-0.2.3
 plebian-os-tools     0755 provision/plebian-os-update.sh                      /usr/bin/plebian-os-update
-plebian-os-tools     0755 provision/plebian-os-select-closure.sh              /usr/bin/plebian-os-select-closure
 plebian-os-tools     0755 provision/plebian-os-nvidia-driver                  /usr/bin/plebian-os-nvidia-driver
 plebian-os-tools     0755 provision/install-deps.sh                           /usr/sbin/plebian-os-install-deps
 plebian-os-tools     0755 provision/plebian-os-passwd                         /usr/sbin/plebian-os-passwd
