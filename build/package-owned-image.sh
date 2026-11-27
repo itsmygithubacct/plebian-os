@@ -24,6 +24,11 @@
 # Another version stays at the archive priority. The retained deb is the
 # reinstall source. The dpkg selection stays install: a hold makes
 # apt-get -y remove exit 100.
+# retain-image-package runs python3. python3 is not Essential, so the
+# package depends on it, and that dependency is part of the version digest.
+# flock is /usr/bin/flock from util-linux, which is Essential: yes, so the
+# package does not depend on util-linux. An ordinary reinstall leaves a
+# conffile deleted when the administrator removed it.
 set -euo pipefail
 umask 022
 
@@ -411,6 +416,8 @@ if [ -e "$profile_path" ]; then
     [[ "$profile_hash" =~ ^[0-9a-f]{64}$ ]] || die "identity profile hash was not computed"
     package="${PACKAGE}+${profile_hash}"
 fi
+# python3 is not Essential. util-linux, which provides flock, is.
+dependencies=python3
 manifest="$work/manifest"
 {
     printf 'package %s\n' "$package"
@@ -422,6 +429,7 @@ manifest="$work/manifest"
     printf 'architecture %s\n' "$arch"
     printf 'maintainer %s\n' "$MAINTAINER"
     printf 'section misc\n'
+    printf 'depends %s\n' "$dependencies"
     printf 'priority optional\n'
     printf 'description\n'
     cat "$description"
@@ -479,6 +487,7 @@ chmod 0644 "$pkg/DEBIAN/md5sums"
         printf 'Provides: %s\n' "$PACKAGE"
     fi
     printf 'Section: misc\n'
+    printf 'Depends: %s\n' "$dependencies"
     printf 'Priority: optional\n'
     printf 'Description: %s\n' "$(head -n 1 -- "$description")"
     tail -n +2 -- "$description"

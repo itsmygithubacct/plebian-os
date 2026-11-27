@@ -29,6 +29,13 @@ def image_pin(package, version):
     )
 
 
+PYTHON_STATUS = (
+    "Package: python3\nStatus: install ok installed\nArchitecture: all\n"
+    "Version: 3.13\nMaintainer: Fixture <fixture@example.invalid>\n"
+    "Description: Installed interpreter in the target fixture\n\n"
+)
+
+
 def run(args, **kwargs):
     return subprocess.run(
         [str(BUILDER), *args],
@@ -146,6 +153,8 @@ class OwnedImagePackage(unittest.TestCase):
                 "Maintainer: itsmygithubacct <itsmygithubacct@users.noreply.github.com>\n",
                 control,
             )
+            self.assertIn("Depends: python3\n", control)
+            self.assertNotIn("util-linux", control)
 
             installed = root / "installed"
             for rel, body in (
@@ -156,10 +165,24 @@ class OwnedImagePackage(unittest.TestCase):
                 path = installed / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(body)
+            bare = root / "bare"
+            bare_admin = bare / "var/lib/dpkg"
+            (bare_admin / "updates").mkdir(parents=True)
+            (bare_admin / "info").mkdir()
+            (bare_admin / "status").write_text("")
+            (bare_admin / "available").write_text("")
+            unmet = subprocess.run(
+                ["dpkg", f"--root={bare}", "--force-not-root",
+                 "--force-script-chrootless", "--install", str(output)],
+                check=False, capture_output=True, text=True,
+                env={**os.environ, "PATH": PATH},
+            )
+            self.assertNotEqual(unmet.returncode, 0)
+            self.assertIn("depends on python3", unmet.stderr)
             admin = installed / "var/lib/dpkg"
             (admin / "updates").mkdir(parents=True)
             (admin / "info").mkdir()
-            (admin / "status").write_text("")
+            (admin / "status").write_text(PYTHON_STATUS)
             (admin / "available").write_text("")
             install = subprocess.run(
                 ["dpkg", f"--root={installed}", "--force-not-root",
@@ -318,7 +341,7 @@ class OwnedImagePackage(unittest.TestCase):
             admin = installed / "var/lib/dpkg"
             (admin / "updates").mkdir(parents=True)
             (admin / "info").mkdir()
-            (admin / "status").write_text("")
+            (admin / "status").write_text(PYTHON_STATUS)
             (admin / "available").write_text("")
             install = subprocess.run(
                 ["dpkg", f"--root={installed}", "--force-not-root",
@@ -560,7 +583,7 @@ class OwnedImagePackage(unittest.TestCase):
             admin = installed / "var/lib/dpkg"
             (admin / "updates").mkdir(parents=True)
             (admin / "info").mkdir()
-            (admin / "status").write_text("")
+            (admin / "status").write_text(PYTHON_STATUS)
             (admin / "available").write_text("")
 
             def install(deb):
@@ -608,7 +631,7 @@ class OwnedImagePackage(unittest.TestCase):
             conflict_admin = conflict / "var/lib/dpkg"
             (conflict_admin / "updates").mkdir(parents=True)
             (conflict_admin / "info").mkdir()
-            (conflict_admin / "status").write_text("")
+            (conflict_admin / "status").write_text(PYTHON_STATUS)
             (conflict_admin / "available").write_text("")
             first = subprocess.run(
                 ["dpkg", f"--root={conflict}", "--force-not-root",
@@ -644,6 +667,7 @@ class OwnedImagePackage(unittest.TestCase):
             kept = state / pooled.name
             self.assertEqual(kept.read_bytes(), higher_deb.read_bytes())
             packages = (state / "Packages").read_text()
+            self.assertIn("Depends: python3\n", packages)
             self.assertIn("Package: " + minimal_package, packages)
             self.assertIn("Provides: plebian-os-image-files", packages)
             self.assertIn("Version: " + higher_version, packages)
@@ -669,7 +693,7 @@ class OwnedImagePackage(unittest.TestCase):
             apt_admin = apt_root / "var/lib/dpkg"
             (apt_admin / "updates").mkdir(parents=True)
             (apt_admin / "info").mkdir()
-            (apt_admin / "status").write_text("")
+            (apt_admin / "status").write_text(PYTHON_STATUS)
             (apt_admin / "available").write_text("")
             apt_install = subprocess.run(
                 ["dpkg", f"--root={apt_root}", "--force-not-root",
@@ -853,7 +877,7 @@ class OwnedImagePackage(unittest.TestCase):
         admin = root / "var/lib/dpkg"
         (admin / "updates").mkdir(parents=True)
         (admin / "info").mkdir()
-        (admin / "status").write_text("")
+        (admin / "status").write_text(PYTHON_STATUS)
         (admin / "available").write_text("")
         installed = subprocess.run(
             ["dpkg", f"--root={root}", "--force-not-root",
@@ -892,6 +916,7 @@ class OwnedImagePackage(unittest.TestCase):
             packages = (state / "Packages").read_bytes()
             self.assertIn(b"Filename: " + pooled.name.encode(), packages)
             self.assertIn(b"SHA256: ", packages)
+            self.assertIn(b"Depends: python3\n", packages)
             published_inode = published.stat().st_ino
             leftover = state / "previous.deb"
             leftover.write_bytes(b"previous-deb\n")
@@ -1132,6 +1157,84 @@ class OwnedImagePackage(unittest.TestCase):
             self.assertIn("Held packages were changed", held.stderr + held.stdout)
             self.assertEqual(self._status(installed, package), "hold ok installed")
             self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
+
+    def test_reinstall_leaves_a_deleted_conffile_removed(self):
+        # offline-reinstall-q8QPyd: the retained archive reinstalled the same
+        # version after the disc was gone, and dpkg left identity-profile
+        # deleted. Ordinary reinstall restores a removed regular file.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            deb = self._identity_deb(root, "minimal", "minimal.deb")
+            package = self._field(deb, "Package")
+            version = self._field(deb, "Version")
+            self.assertEqual(self._field(deb, "Depends"), "python3")
+            installed = root / "installed"
+            self._install_image(installed, deb)
+            identity = installed / "etc/plebian-os/identity-profile"
+            helper = installed / "usr/libexec/plebian-os/retain-image-package"
+            self.assertEqual(identity.read_bytes(), b"minimal\n")
+            helper_bytes = helper.read_bytes()
+            disc = root / "disc"
+            pooled = disc / self._pool_relative(deb)
+            pooled.parent.mkdir(parents=True)
+            pooled.write_bytes(deb.read_bytes())
+            retained = self._retain(installed, disc)
+            self.assertEqual(retained.returncode, 0, retained.stderr)
+            local_repo = installed / "var/lib/plebian-os/image-package"
+            self.assertIn(b"Depends: python3\n", (local_repo / "Packages").read_bytes())
+            (installed / "etc/apt/sources.list").write_text(
+                f"deb [trusted=yes] file:{local_repo} ./\n"
+            )
+            updated = self._apt(installed, ["apt-get", "update"])
+            self.assertEqual(updated.returncode, 0, updated.stderr + updated.stdout)
+            identity.unlink()
+            reinstall = self._apt_change(
+                installed, ["-y", "install", "--reinstall", package])
+            self.assertEqual(reinstall.returncode, 0, reinstall.stderr + reinstall.stdout)
+            self.assertIn("1 reinstalled", reinstall.stdout)
+            self.assertIn("Get:1 file:", reinstall.stdout)
+            self.assertIn(local_repo.name, reinstall.stdout)
+            self.assertFalse(identity.exists())
+            self.assertEqual(
+                subprocess.run(
+                    ["dpkg-query", f"--root={installed}", "-W", "-f=${Version}", package],
+                    check=True, capture_output=True, text=True,
+                    env={**os.environ, "PATH": PATH},
+                ).stdout,
+                version,
+            )
+            helper.unlink()
+            restored = self._apt_change(
+                installed, ["-y", "install", "--reinstall", package])
+            self.assertEqual(restored.returncode, 0, restored.stderr + restored.stdout)
+            self.assertEqual(helper.read_bytes(), helper_bytes)
+            self.assertFalse(identity.exists())
+            self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
+
+    def test_flock_comes_from_an_essential_package(self):
+        builder = BUILDER.read_text()
+        depends_at = builder.index("printf 'depends %s\\n' \"$dependencies\"")
+        digest_at = builder.index('digest="$(sha256sum -- "$manifest"')
+        self.assertLess(depends_at, digest_at)
+        self.assertIn("\ndependencies=python3\n", builder)
+        flock = subprocess.run(
+            ["sh", "-c", "command -v flock"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        owner = subprocess.run(
+            ["dpkg-query", "-S", flock],
+            check=True, capture_output=True, text=True,
+        ).stdout.split(":", 1)[0]
+        essential = subprocess.run(
+            ["dpkg-query", "-W", "-f=${Essential}", owner],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(essential, "yes", owner)
+        python_essential = subprocess.run(
+            ["dpkg-query", "-W", "-f=${Essential}", "python3"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(python_essential, "no")
 
     def test_recorded_version_is_preferred_over_the_alternate_profile(self):
         # Two flat archives, as in the verified preference check. The recorded

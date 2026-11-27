@@ -109,6 +109,7 @@ if [ -L "$lock" ]; then
     exit 1
 fi
 exec 9>"$lock"
+# python3 is a Depends of this package. flock is Essential util-linux.
 flock 9
 
 find "$state" -mindepth 1 -maxdepth 1 -type d -name '.stage.*' -exec rm -rf -- {} +
@@ -178,6 +179,9 @@ rows = [
     "Architecture: " + got_arch,
     "Maintainer: " + field("Maintainer"),
 ]
+depends = field("Depends")
+if depends:
+    rows.append("Depends: " + depends)
 provides = field("Provides")
 if provides:
     rows.append("Provides: " + provides)
