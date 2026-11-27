@@ -286,6 +286,8 @@ class GenerateTests(unittest.TestCase):
         git(publisher, "config", "user.email", "fixture@example.invalid")
         commit_file(publisher, "upstream.txt", "published\n", "published advance")
         git(publisher, "push", "-q", "origin", "HEAD:main")
+        commit_file(publisher, "merge.txt", "temporary merge\n", "review merge")
+        git(publisher, "push", "-q", "origin", "HEAD:refs/pull/1/merge")
         local_only = commit_file(repo, "local.txt", "local\n", "local only")
         url = file_url(bare)
         status, report = generate(

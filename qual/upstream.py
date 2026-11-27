@@ -54,7 +54,7 @@ def resolve_submodule_url(parent: str, url: str) -> str:
 def ls_remote(url: str) -> dict[str, str]:
     assert_fetchable(url)
     completed = subprocess.run(
-        ["git", "ls-remote", url],
+        ["git", "ls-remote", url, "refs/heads/*", "refs/tags/*"],
         text=True,
         capture_output=True,
         check=False,
