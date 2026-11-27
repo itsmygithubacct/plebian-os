@@ -4,7 +4,8 @@ debian/install-map is the only list debian/rules installs from. The updater
 carries its own list of the same files. These tests hold the two equal, with
 the installed locations written here as literals, so neither list can move a
 file or change a mode without the other. The packages also install the
-archive key, Qt pin, desktop defaults, tasksel descriptor and one-way converter.
+archive key, Qt pin, desktop defaults, tasksel descriptor, one-way converter,
+image-model pins, espeak notices, Zell helper and offline network unit.
 """
 import hashlib
 import re
@@ -55,6 +56,32 @@ DROPINS = {
 KEYRING = "plebian-archive-keyring"
 KEY_FINGERPRINT = "1730239E771FE87ED7AB9BCFEDC605E76D3B99B0"
 QT_PIN = "/etc/apt/preferences.d/plebian-os-qt-runtime"
+IMAGE_MODEL_PINS = (
+    "basic-pitch-model.json",
+    "command-model.json",
+    "demucs-model.json",
+    "paradee-model.json",
+    "en-core-web-sm-model.json",
+    "playalong-models.json",
+    "pp-ocrv6-small-det-model.json",
+    "pp-ocrv6-small-rec-model.json",
+    "paradee-wheels.json",
+    "espeak-ng-source.json",
+)
+ESPEAK_NOTICES = (
+    "espeakng-loader-0.2.4-LICENSE",
+    "espeakng-loader-0.2.4-build.txt",
+    "espeakng-loader-0.2.4-build.sh",
+)
+OWNED_EXTRAS = {
+    "/usr/libexec/plebian-os/image-models/install-image-models.py",
+    *(f"/usr/libexec/plebian-os/image-models/{name}" for name in IMAGE_MODEL_PINS),
+    *(f"/usr/libexec/plebian-os/image-models/bundles/{name}" for name in ESPEAK_NOTICES),
+    *(f"/usr/share/plebian-os/notices/espeak-ng/{name}" for name in ESPEAK_NOTICES),
+    "/usr/share/plebian-os/zell-runtime.json",
+    "/usr/sbin/install-zell-runtime.py",
+    "/etc/systemd/system/plebian-os-offline-network.service",
+}
 
 
 def install_map():
@@ -94,14 +121,37 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual([row for row in rows if row[3] == converter], [
             ("plebian-os-tools", "0755", "provision/plebian-os-convert-0.2.3", converter),
         ])
-        extra = {"/etc/apt/sources.list.d/plebian.sources", QT_PIN, TASKSEL_DESC, converter, *DROPINS}
+        extra = {
+            "/etc/apt/sources.list.d/plebian.sources",
+            QT_PIN, TASKSEL_DESC, converter, *DROPINS, *OWNED_EXTRAS,
+        }
         core = [row for row in rows
                 if row[0] != KEYRING and row[3] not in extra]
         packaged = {(destination, mode) for _, mode, _, destination in core}
         self.assertEqual(packaged, updater_deploy_set())
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 31)
-        self.assertEqual(len(rows), 43)
+        self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
+        self.assertEqual(len(rows), 63)
+        self.assertEqual(
+            {row[3] for row in rows if row[3] in OWNED_EXTRAS},
+            OWNED_EXTRAS,
+        )
+
+    def test_offline_network_unit_matches_the_installer_text(self):
+        script = (ROOT / "provision/plebian-os-offline-install").read_text()
+        marker = "cat > \"$unit_dir/$unit_name.new\" <<'EOF'\n"
+        start = script.index(marker) + len(marker)
+        end = script.index("\nEOF\n", start)
+        packaged = (ROOT / "provision/plebian-os-offline-network.service").read_text()
+        self.assertEqual(packaged, script[start:end] + "\n")
+        rows = [row for row in install_map()
+                if row[3] == "/etc/systemd/system/plebian-os-offline-network.service"]
+        self.assertEqual(rows, [(
+            "plebian-os-tools", "0644",
+            "provision/plebian-os-offline-network.service",
+            "/etc/systemd/system/plebian-os-offline-network.service",
+        )])
 
     def test_desktop_base_records_the_qualified_qt_pin(self):
         rows = [row for row in install_map() if row[3] == QT_PIN]

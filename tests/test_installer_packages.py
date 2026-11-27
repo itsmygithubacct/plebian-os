@@ -79,8 +79,9 @@ class InstallerPackageTests(unittest.TestCase):
         self.assertIsNotNone(match)
         installed = match.group(1).split()
         declared = control_packages()
-        self.assertEqual(installed, declared)
-        self.assertEqual(set(installed), set(declared))
+        image_package = "plebian-os-image-files"
+        self.assertEqual(installed, [*declared, image_package])
+        self.assertNotIn(image_package, declared)
         self.assertEqual(
             declared,
             [

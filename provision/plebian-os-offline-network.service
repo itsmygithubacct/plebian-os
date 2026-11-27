@@ -1,0 +1,27 @@
+# Written by the Plebian-OS installer for an install with no network package
+# source. dhcpcd from Debian's base system configures wired interfaces until
+# first-boot provisioning has installed NetworkManager; provisioning then stops
+# and disables this unit and NetworkManager manages networking.
+[Unit]
+Description=Plebian-OS offline install: wired DHCP until NetworkManager is provisioned
+ConditionPathExists=/etc/plebian-os/offline-install
+ConditionPathExists=!/etc/plebian-os/offline-network-handed-off
+Wants=network.target
+Before=network.target network-online.target
+
+[Service]
+# Manager mode keeps running when no lease arrives (an unplugged cable), and
+# configures an interface whenever its link comes up. -w -t 30 holds
+# network-online.target, and so first boot, for up to 30 s for an address.
+# Debian's /etc/dhcpcd.conf sets "persistent", so dhcpcd would leave its
+# addresses behind when it exits. Stopping releases the leases and removes
+# them instead, so the NetworkManager started next configures the interfaces
+# itself rather than adopting an address that nothing renews.
+Type=forking
+PIDFile=/run/dhcpcd/pid
+ExecStart=/usr/sbin/dhcpcd -M -w -t 30 -z en* -z eth*
+ExecStop=/usr/sbin/dhcpcd -k
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

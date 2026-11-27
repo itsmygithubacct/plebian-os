@@ -1,6 +1,7 @@
 # What each binary package installs: PACKAGE MODE SOURCE DESTINATION.
 # debian/rules installs exactly these rows and nothing else.
-# The converter, archive key, Qt pin, desktop drop-ins and tasksel descriptor are package-only files.
+# The converter, archive key, Qt pin, desktop drop-ins, tasksel descriptor,
+# image-model pins, espeak notices, Zell helper and offline network unit are package-only files.
 # @VERSION@ is the content of the top-level VERSION file.
 
 plebian-os-release   0644 VERSION                                             /usr/share/plebian-os/VERSION
@@ -30,6 +31,26 @@ plebian-os-tools     0644 provision/native_runtime.py                         /u
 plebian-os-tools     0755 provision/plebian-os-waydroid-setup                 /usr/lib/plebian-os/waydroid/plebian-os-waydroid-setup
 plebian-os-tools     0644 provision/waydroid-closure.env                      /usr/lib/plebian-os/waydroid/waydroid-closure.env
 plebian-os-tools     0644 provision/waydroid-closure.sha256                   /usr/lib/plebian-os/waydroid/waydroid-closure.sha256
+plebian-os-tools     0644 provision/install-image-models.py                   /usr/libexec/plebian-os/image-models/install-image-models.py
+plebian-os-tools     0644 provision/basic-pitch-model.json                    /usr/libexec/plebian-os/image-models/basic-pitch-model.json
+plebian-os-tools     0644 provision/command-model.json                        /usr/libexec/plebian-os/image-models/command-model.json
+plebian-os-tools     0644 provision/demucs-model.json                         /usr/libexec/plebian-os/image-models/demucs-model.json
+plebian-os-tools     0644 provision/paradee-model.json                        /usr/libexec/plebian-os/image-models/paradee-model.json
+plebian-os-tools     0644 provision/en-core-web-sm-model.json                 /usr/libexec/plebian-os/image-models/en-core-web-sm-model.json
+plebian-os-tools     0644 provision/playalong-models.json                     /usr/libexec/plebian-os/image-models/playalong-models.json
+plebian-os-tools     0644 provision/pp-ocrv6-small-det-model.json             /usr/libexec/plebian-os/image-models/pp-ocrv6-small-det-model.json
+plebian-os-tools     0644 provision/pp-ocrv6-small-rec-model.json             /usr/libexec/plebian-os/image-models/pp-ocrv6-small-rec-model.json
+plebian-os-tools     0644 provision/paradee-wheels.json                       /usr/libexec/plebian-os/image-models/paradee-wheels.json
+plebian-os-tools     0644 provision/espeak-ng-source.json                     /usr/libexec/plebian-os/image-models/espeak-ng-source.json
+plebian-os-tools     0644 provision/bundles/espeakng-loader-0.2.4-LICENSE     /usr/libexec/plebian-os/image-models/bundles/espeakng-loader-0.2.4-LICENSE
+plebian-os-tools     0644 provision/bundles/espeakng-loader-0.2.4-build.txt   /usr/libexec/plebian-os/image-models/bundles/espeakng-loader-0.2.4-build.txt
+plebian-os-tools     0644 provision/bundles/espeakng-loader-0.2.4-build.sh    /usr/libexec/plebian-os/image-models/bundles/espeakng-loader-0.2.4-build.sh
+plebian-os-tools     0644 provision/bundles/espeakng-loader-0.2.4-LICENSE     /usr/share/plebian-os/notices/espeak-ng/espeakng-loader-0.2.4-LICENSE
+plebian-os-tools     0644 provision/bundles/espeakng-loader-0.2.4-build.txt   /usr/share/plebian-os/notices/espeak-ng/espeakng-loader-0.2.4-build.txt
+plebian-os-tools     0644 provision/bundles/espeakng-loader-0.2.4-build.sh    /usr/share/plebian-os/notices/espeak-ng/espeakng-loader-0.2.4-build.sh
+plebian-os-tools     0644 provision/zell-runtime.json                         /usr/share/plebian-os/zell-runtime.json
+plebian-os-tools     0755 provision/install-zell-runtime.py                   /usr/sbin/install-zell-runtime.py
+plebian-os-tools     0644 provision/plebian-os-offline-network.service        /etc/systemd/system/plebian-os-offline-network.service
 
 plebian-os-firstboot 0755 provision/plebian-os-provision.sh                   /usr/sbin/plebian-os-provision
 plebian-os-firstboot 0755 provision/plebian-os-firstboot-attempt              /usr/sbin/plebian-os-firstboot-attempt

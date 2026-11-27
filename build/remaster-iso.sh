@@ -2529,6 +2529,41 @@ echo "==> building the Plebian-OS packages"
 pkg_debs="$WORK/core-debs"
 mkdir -p "$pkg_debs"
 "$HERE/build/build-debs.sh" "$pkg_debs"
+echo "==> packaging per-image files so dpkg owns them"
+image_version="$(dpkg-parsechangelog -l "$HERE/debian/changelog" -S Version)"
+image_arch="$(dpkg --print-architecture)"
+image_deb="$pkg_debs/plebian-os-image-files_${image_version}_${image_arch}.deb"
+image_cmd=(
+    "$HERE/build/package-owned-image.sh"
+    --version "$image_version"
+    --output "$image_deb"
+    --record "$EXTRACT/plebian-os/build-info.env:/etc/plebian-os/build-info.env"
+    --record "$EXTRACT/plebian-os/identity-profile:/etc/plebian-os/identity-profile"
+    --record "$EXTRACT/plebian-os/firstboot.env:/etc/default/plebian-os"
+    --payload "$EXTRACT/plebian-os/default-models.tar.xz:default-models.tar.xz"
+    --payload "$EXTRACT/plebian-os/basic-pitch-icassp-2022-onnx.tar.xz:basic-pitch-icassp-2022-onnx.tar.xz"
+    --payload "$EXTRACT/plebian-os/demucs-htdemucs-6s.tar:demucs-htdemucs-6s.tar"
+    --payload "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:paradee-8m-v1.2.tar"
+    --payload "$EXTRACT/plebian-os/en-core-web-sm-3.8.0.tar:en-core-web-sm-3.8.0.tar"
+    --payload "$EXTRACT/plebian-os/pp-ocrv6-small-det.tar:pp-ocrv6-small-det.tar"
+    --payload "$EXTRACT/plebian-os/pp-ocrv6-small-rec.tar:pp-ocrv6-small-rec.tar"
+    --payload "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz:zell-0.1.1-x86_64.tar.xz"
+    --payload-dir "$EXTRACT/plebian-os/paradee-wheels:paradee-wheels"
+    --payload-dir-if "$EXTRACT/plebian-os/source-carrier:source-carrier"
+    --payload-if "$EXTRACT/plebian-os/ollama-runtime-carrier.tar.xz:ollama-runtime-carrier.tar.xz"
+    --file "$EXTRACT/plebian-os/espeak-ng-1.52.0.tar.gz:/usr/share/plebian-os/notices/espeak-ng/espeak-ng-1.52.0.tar.gz"
+    --untar "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:/usr/lib/kilix/paradee:onnx/paradee_int8.onnx,config.json,notices/LICENSE-apache-2.0.txt"
+)
+for neuronte in "$EXTRACT"/plebian-os/neuronte-*.tar.xz; do
+    [ -f "$neuronte" ] || continue
+    image_cmd+=(--payload "$neuronte:${neuronte##*/}")
+done
+echo "==> installing the locked Paradee wheels into the image package"
+python3 "$HERE/provision/install-image-models.py" \
+    --materialize-paradee-venv "$WORK/paradee-venv" \
+    --paradee-wheels "$WORK/paradee-wheels"
+image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")
+"${image_cmd[@]}"
 echo "==> adding the pinned Debian and project dependencies"
 "$HERE/build/fetch-disc-closure.sh" "$pkg_debs"
 "$HERE/build/fetch-disc-closure.sh" --project "$pkg_debs"

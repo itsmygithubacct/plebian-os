@@ -61,10 +61,16 @@ class ZellRuntimeTests(unittest.TestCase):
         remaster = (ROOT/'build/remaster-iso.sh').read_text()
         preseed = (ROOT/'preseed/preseed.cfg').read_text()
         provision = (ROOT/'provision/plebian-os-provision.sh').read_text()
-        for source in (remaster, preseed, provision):
+        for source in (remaster, provision):
             self.assertIn('zell-0.1.1-x86_64.tar.xz', source)
             self.assertIn('zell-runtime.json', source)
             self.assertIn('install-zell-runtime.py', source)
+        self.assertIn('zell-0.1.1-x86_64.tar.xz', preseed)
+        self.assertNotIn('cp /cdrom/plebian-os/zell-runtime.json', preseed)
+        self.assertNotIn('cp /cdrom/plebian-os/install-zell-runtime.py', preseed)
+        install_map = (ROOT / 'debian/install-map').read_text()
+        self.assertIn('/usr/share/plebian-os/zell-runtime.json', install_map)
+        self.assertIn('/usr/sbin/install-zell-runtime.py', install_map)
         self.assertIn('python3-numpy', preseed)
         deps=(ROOT/'provision/install-deps.sh').read_text()
         for package in ('upower','bluez','scrot','brightnessctl','power-profiles-daemon','nftables','wtmpdb','smartmontools'):

@@ -19,8 +19,10 @@ installed from 0.2.2, gets them on an online upgrade. The root step
 (--install-paradee-runtime) downloads the pinned files and builds the same
 archives, checks each against its image pin, and only then puts it where the
 image would have. The Paradee wheels are downloaded and checked against the
-hash lock the same way. A failed download changes nothing, and the next
-upgrade tries again. The desktop user's step then installs both from those
+hash lock the same way. The image build installs that lock into a virtualenv
+and ships the immutable tree in plebian-os-image-files. Bytecode written by a
+later import is not part of that tree. A failed download changes nothing, and
+the next upgrade tries again. The desktop user's step then installs both from those
 archives, as on a fresh install.
 
 The espeakng-loader wheel in that interpreter bundles libespeak-ng
@@ -61,6 +63,7 @@ receipt in the image, and never answers terms that need a typed agreement. An
 existing Ask selection is left unchanged, and so is the v9 directory.
 """
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -109,7 +112,8 @@ PARADEE_CONFIG_URL = (
     'ed2934d4df8a4fd891e29584c5e1104649409765/config.json')
 PARADEE_LICENCE_SOURCE = Path(__file__).resolve().parent / 'bundles' / 'paradee-8m-v1.2-LICENSE-apache-2.0.txt'
 PARADEE_RUNTIME = Path('/usr/lib/kilix/paradee')
-PARADEE_PYTHON = Path('/usr/lib/kilix/pd/bin/python')
+PARADEE_VENV = Path('/usr/lib/kilix/pd')
+PARADEE_PYTHON = PARADEE_VENV / 'bin' / 'python'
 PARADEE_WHEELHOUSE = SHARED_BASIC_PITCH / 'paradee-wheels'
 PARADEE_WHEEL_LOCK = 'paradee-wheels.json'
 ESPEAK_SOURCE_PIN = 'espeak-ng-source.json'
@@ -602,6 +606,152 @@ def verify_paradee_wheels(wheelhouse, lock):
             data = stream.read(item['bytes'] + 1)
         if len(data) != item['bytes'] or hashlib.sha256(data).hexdigest() != item['sha256']:
             raise ValueError('Paradee wheel size or checksum mismatch: ' + item['filename'])
+
+
+def _strip_generated_bytecode(root):
+    """Remove import caches. The shipped modules stay."""
+    removed = set()
+    for current, directories, files in os.walk(root, followlinks=False):
+        for name in list(directories):
+            cache = Path(current) / name
+            if name != '__pycache__' or cache.is_symlink():
+                continue
+            for path in cache.rglob('*'):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                removed.add(path.relative_to(root).as_posix())
+            shutil.rmtree(cache)
+            directories.remove(name)
+        for name in files:
+            if not name.endswith(('.pyc', '.pyo')):
+                continue
+            path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            removed.add(path.relative_to(root).as_posix())
+            path.unlink()
+    return removed
+
+
+def _rewrite_installed_prefix(root, built, installed):
+    """Point shebangs and the virtualenv command at the installed prefix.
+
+    The tree is built in a staging directory so the image build does not write
+    /usr/lib/kilix/pd on the build machine. Text under bin/ and pyvenv.cfg are
+    the files that record that staging path.
+    """
+    built_text = str(built).encode()
+    installed_text = str(installed).encode()
+    if built_text == installed_text:
+        return set()
+    changed = set()
+    for current, directories, files in os.walk(root, followlinks=False):
+        directories[:] = [
+            name for name in directories
+            if not (Path(current) / name).is_symlink()
+        ]
+        for name in files:
+            path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            relative = path.relative_to(root).as_posix()
+            if name not in {
+                'pyvenv.cfg', 'activate', 'activate.csh', 'activate.fish', 'Activate.ps1',
+            } and not relative.startswith('bin/'):
+                continue
+            data = path.read_bytes()
+            if b'\0' in data or built_text not in data:
+                continue
+            path.write_bytes(data.replace(built_text, installed_text))
+            changed.add(path)
+    return changed
+
+
+def _record_digest(data):
+    digest = hashlib.sha256(data).digest()
+    return 'sha256=' + base64.urlsafe_b64encode(digest).decode().rstrip('=')
+
+
+def _refresh_wheel_records(root, removed, changed):
+    """Keep each wheel RECORD equal to the files that remain after rewriting."""
+    lib = root / 'lib'
+    sites = [path for path in lib.glob('python*/site-packages')
+             if path.is_dir() and not path.is_symlink()]
+    if len(sites) != 1:
+        raise ValueError('Paradee virtualenv has no single site-packages')
+    site = sites[0]
+    removed_rel = set()
+    for rel in removed:
+        path = root / rel
+        try:
+            removed_rel.add(path.relative_to(site).as_posix())
+        except ValueError:
+            continue
+    changed_resolved = {path.resolve() for path in changed}
+    for record in site.glob('*.dist-info/RECORD'):
+        if record.is_symlink() or not record.is_file():
+            raise ValueError('Paradee wheel RECORD is not a regular file: ' + str(record))
+        lines = []
+        dirty = False
+        for line in record.read_text().splitlines():
+            rel = line.split(',', 1)[0]
+            if (rel in removed_rel or '/__pycache__/' in rel
+                    or rel.endswith(('.pyc', '.pyo'))):
+                dirty = True
+                continue
+            target = site / rel
+            if (target.is_file() and not target.is_symlink()
+                    and target.resolve() in changed_resolved):
+                data = target.read_bytes()
+                lines.append(f'{rel},{_record_digest(data)},{len(data)}')
+                dirty = True
+                continue
+            lines.append(line)
+        if dirty:
+            record.write_text('\n'.join(lines) + '\n')
+
+
+def materialize_paradee_venv(wheelhouse, lock, dest, base_python=None):
+    """Install the locked wheels into a staging virtualenv for the image package.
+
+    The copy lands at dest. Its shebangs name /usr/lib/kilix/pd, where the
+    package installs it. Generated bytecode is omitted. dest must not be under
+    /usr: the build machine's own Paradee tree is not a place to write.
+    """
+    dest = Path(dest)
+    built = dest.resolve()
+    if built == PARADEE_VENV or built.as_posix().startswith('/usr/'):
+        raise ValueError('refusing to materialize the Paradee virtualenv under /usr')
+    if built.exists():
+        raise ValueError('Paradee virtualenv destination already exists: ' + str(built))
+    base = Path(sys.executable if base_python is None else base_python)
+    if not base.exists() and not base.is_symlink():
+        raise ValueError('Paradee base Python is missing: ' + str(base))
+    resolved_base = base.resolve()
+    if resolved_base.is_symlink() or not resolved_base.is_file():
+        raise ValueError('Paradee base Python is not a regular file')
+    previous_umask = os.umask(0o022)
+    try:
+        subprocess.run([str(resolved_base), '-I', '-m', 'venv', '--copies', str(built)], check=True)
+        python = built / 'bin' / 'python'
+        if python.is_symlink() or not python.is_file():
+            raise ValueError('Paradee virtualenv Python was not created')
+        verify_paradee_wheels(wheelhouse, lock)
+        with tempfile.TemporaryDirectory(prefix='plebian-paradee-wheels-') as temporary:
+            requirements = Path(temporary) / 'requirements.txt'
+            requirements.write_text(wheel_requirements(lock))
+            subprocess.run([
+                str(python), '-I', '-m', 'pip', 'install', '--disable-pip-version-check',
+                '--no-index', '--no-deps', '--find-links', str(wheelhouse),
+                '--require-hashes', '--ignore-requires-python', '-r', str(requirements),
+            ], check=True)
+        removed = _strip_generated_bytecode(built)
+        changed = _rewrite_installed_prefix(built, built, PARADEE_VENV)
+        _refresh_wheel_records(built, removed, changed)
+        publish_paradee_venv(built)
+    finally:
+        os.umask(previous_umask)
+    return built
 
 
 def install_paradee_venv(wheelhouse, lock, python):
@@ -1403,6 +1553,8 @@ def main(argv=None):
     parser.add_argument('--paradee-python', type=Path, default=PARADEE_PYTHON)
     parser.add_argument('--verify-paradee-wheels', type=Path, metavar='DIR',
                         help='check the hash-locked Paradee wheelhouse and exit')
+    parser.add_argument('--materialize-paradee-venv', type=Path, metavar='DEST',
+                        help='install the locked Paradee wheels into a staging virtualenv and exit')
     args = parser.parse_args(argv)
     basic_pin = _load_pin('basic-pitch-model.json')
     command_pin = _load_pin('command-model.json')
@@ -1422,6 +1574,11 @@ def main(argv=None):
     if args.verify_paradee_wheels is not None:
         verify_paradee_wheels(args.verify_paradee_wheels, load_wheel_lock())
         print('Paradee wheelhouse verified: ' + str(args.verify_paradee_wheels))
+        return 0
+    if args.materialize_paradee_venv is not None:
+        built = materialize_paradee_venv(
+            args.paradee_wheels, load_wheel_lock(), args.materialize_paradee_venv)
+        print('Paradee virtualenv materialized: ' + str(built))
         return 0
     if args.build_demucs_archive is not None:
         if args.demucs_weights is None:
