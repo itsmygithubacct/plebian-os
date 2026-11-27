@@ -4,9 +4,9 @@
 # Copy the installed plebian-os-image-files deb out of the disc apt repository
 # and write a flat Packages index next to that copy. Apt can reinstall this
 # exact version after the disc source is removed. The packaged preference
-# refuses the same package from the 0.2.4 archive. This script does not hold
-# the package: a hold still lets apt-get install --reinstall select a higher
-# version from that archive.
+# refuses the same package from the 0.2.4 archive. The dpkg selection recorded
+# here is install. apt-get -y remove exits 100 when that package is held, so
+# this script does not hold it.
 #
 # The new deb and index are staged and checked in a private directory. The
 # deb is published first and is not rewritten when the same bytes are already
@@ -239,6 +239,16 @@ else
 fi
 mv -f -- "$stage/Packages" "$state/Packages"
 chmod 0644 -- "$state/Packages"
+
+# The repository is in place. Record install now, including when an earlier
+# copy of this script had set hold. apt-get -y remove exits 100 for a hold.
+selection_file="$stage/selection"
+printf '%s install\n' "$package" > "$selection_file"
+if [ -n "$root" ]; then
+    dpkg --root="$root" --force-not-root --set-selections < "$selection_file"
+else
+    dpkg --set-selections < "$selection_file"
+fi
 
 # The new deb and index are visible. Only then drop the previous repository
 # files. A retry finds them still present when this step was not reached.

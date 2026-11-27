@@ -882,6 +882,185 @@ class OwnedImagePackage(unittest.TestCase):
             self.assertEqual(published.read_bytes(), deb.read_bytes())
             self.assertFalse(any(state.glob(".stage.*")))
 
+    def _set_selection(self, root, package, selection):
+        completed = subprocess.run(
+            ["dpkg", f"--root={root}", "--force-not-root", "--set-selections"],
+            input=f"{package} {selection}\n",
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH},
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def _selection(self, root, package):
+        text = subprocess.run(
+            ["dpkg", f"--root={root}", "--get-selections", package],
+            check=True, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH},
+        ).stdout
+        return [line.split() for line in text.splitlines()]
+
+    def _status(self, root, package):
+        return subprocess.run(
+            ["dpkg-query", f"--root={root}", "-W", "-f=${Status}", package],
+            check=True, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH},
+        ).stdout
+
+    def _apt_change(self, installed, args):
+        # Dir= does not pass --root to dpkg. These options keep the change
+        # inside the private root and skip host apt hooks.
+        (installed / "var/log/apt").mkdir(parents=True, exist_ok=True)
+        conf = installed / "apt-local.conf"
+        conf.write_text(
+            "#clear DPkg::Pre-Invoke;\n"
+            "#clear DPkg::Post-Invoke;\n"
+            "#clear DPkg::Pre-Install-Pkgs;\n"
+            "#clear APT::Update::Pre-Invoke;\n"
+            "#clear APT::Update::Post-Invoke;\n"
+            'DPkg::Options {"--root=%s"; "--force-not-root"; '
+            '"--force-script-chrootless"; "--log=%s";};\n'
+            % (installed, installed / "var/log/dpkg.log")
+        )
+        return subprocess.run(
+            [
+                "apt-get", "-c", str(conf),
+                "-o", f"Dir={installed}",
+                "-o", f"Dir::Etc::sourceparts={installed / 'var/empty'}",
+                "-o", "Acquire::Languages=none",
+                "-o", "APT::Color=false",
+                "-o", "APT::Sandbox::User=root",
+                *args,
+            ],
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH, "DEBIAN_FRONTEND": "noninteractive"},
+        )
+
+    def test_remove_keeps_the_source_conffile_and_reinstalls_offline(self):
+        script = (ROOT / "build" / "retain-image-package").read_text()
+        self.assertNotIn("apt-mark", script)
+        self.assertIn("printf '%s install\\n' \"$package\"", script)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plain = self._identity_deb(root, "minimal", "plain.deb")
+            revised = self._identity_deb(root, "minimal", "revised.deb", extra="revised\n")
+            plain_version = self._field(plain, "Version")
+            revised_version = self._field(revised, "Version")
+            order = subprocess.run(
+                ["dpkg", "--compare-versions", plain_version, "lt", revised_version],
+                check=False,
+            )
+            if order.returncode == 0:
+                lower, higher = plain, revised
+                lower_version, higher_version = plain_version, revised_version
+            else:
+                lower, higher = revised, plain
+                lower_version, higher_version = revised_version, plain_version
+            package = self._field(lower, "Package")
+            installed = root / "installed"
+            self._install_image(installed, lower)
+            disc = root / "disc"
+            pooled = disc / self._pool_relative(lower)
+            pooled.parent.mkdir(parents=True)
+            pooled.write_bytes(lower.read_bytes())
+            self._set_selection(installed, package, "hold")
+            retained = self._retain(installed, disc)
+            self.assertEqual(retained.returncode, 0, retained.stderr)
+            self.assertEqual(self._selection(installed, package), [[package, "install"]])
+            local_repo = installed / "var/lib/plebian-os/image-package"
+            public = root / "public-0.2.4"
+            self._publish_suite(public, higher, "0.2.4")
+            (installed / "etc/apt/sources.list").write_text(
+                f"deb [trusted=yes] file:{local_repo} ./\n"
+                f"deb [trusted=yes] file:{public} 0.2.4 main\n"
+            )
+            updated = self._apt(installed, ["apt-get", "update"])
+            self.assertEqual(updated.returncode, 0, updated.stderr + updated.stdout)
+            policy = self._apt(installed, ["apt-cache", "policy", package])
+            self.assertEqual(policy.returncode, 0, policy.stderr)
+            self.assertIn("Candidate: " + lower_version, policy.stdout)
+            self.assertIn(higher_version + " -1\n", policy.stdout)
+
+            source = installed / "etc/apt/sources.list.d/plebian-os-image-files.list"
+            preference = installed / "etc/apt/preferences.d/plebian-os-image-files"
+            identity = installed / "etc/plebian-os/identity-profile"
+            source_bytes = source.read_bytes()
+            preference_bytes = preference.read_bytes()
+            identity_bytes = identity.read_bytes()
+            self.assertEqual(
+                source_bytes,
+                b"deb [trusted=yes] file:/var/lib/plebian-os/image-package ./\n",
+            )
+            self.assertEqual(preference_bytes, IMAGE_PIN.encode())
+
+            reinstall = self._apt_change(
+                installed, ["-y", "install", "--reinstall", "plebian-os-image-files"])
+            self.assertEqual(reinstall.returncode, 0, reinstall.stderr + reinstall.stdout)
+            self.assertIn(
+                "0 upgraded, 0 newly installed, 1 reinstalled, 0 to remove and 0 not upgraded.",
+                reinstall.stdout,
+            )
+            self.assertIn("Get:1 file:", reinstall.stdout)
+            self.assertIn(lower_version, reinstall.stdout)
+            self.assertNotIn(higher_version, reinstall.stdout)
+            self.assertEqual(self._status(installed, package), "install ok installed")
+
+            # Apt 3.0.4 does not remove a package through its Provides name:
+            # apt-get -y remove plebian-os-image-files reports 0 to remove.
+            # The explicit remove is the installed package name.
+            virtual = self._apt_change(
+                installed, ["-y", "remove", "plebian-os-image-files"])
+            self.assertEqual(virtual.returncode, 0, virtual.stderr + virtual.stdout)
+            self.assertIn(
+                "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.",
+                virtual.stdout,
+            )
+            self.assertEqual(self._status(installed, package), "install ok installed")
+            removed = self._apt_change(
+                installed, ["-y", "remove", package])
+            self.assertEqual(removed.returncode, 0, removed.stderr + removed.stdout)
+            self.assertIn(
+                "0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.",
+                removed.stdout,
+            )
+            self.assertNotIn("Held packages were changed", removed.stdout)
+            self.assertNotIn("Held packages were changed", removed.stderr)
+            self.assertEqual(self._status(installed, package), "deinstall ok config-files")
+            self.assertEqual(source.read_bytes(), source_bytes)
+            self.assertEqual(preference.read_bytes(), preference_bytes)
+            self.assertEqual(identity.read_bytes(), identity_bytes)
+            self.assertFalse(
+                (installed / "usr/libexec/plebian-os/retain-image-package").exists()
+            )
+
+            again = self._apt_change(
+                installed, ["-y", "install", "plebian-os-image-files"])
+            self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
+            self.assertIn(
+                "0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.",
+                again.stdout,
+            )
+            self.assertIn("Get:1 file:", again.stdout)
+            self.assertIn(lower_version, again.stdout)
+            self.assertNotIn(higher_version, again.stdout)
+            self.assertEqual(self._status(installed, package), "install ok installed")
+            self.assertEqual(self._selection(installed, package), [[package, "install"]])
+            self.assertEqual(
+                subprocess.run(
+                    ["dpkg-query", f"--root={installed}", "-W", "-f=${Version}", package],
+                    check=True, capture_output=True, text=True,
+                    env={**os.environ, "PATH": PATH},
+                ).stdout,
+                lower_version,
+            )
+
+            self._set_selection(installed, package, "hold")
+            held = self._apt_change(
+                installed, ["-y", "remove", package])
+            self.assertEqual(held.returncode, 100, held.stdout + held.stderr)
+            self.assertIn("Held packages were changed", held.stderr + held.stdout)
+            self.assertEqual(self._status(installed, package), "hold ok installed")
+            self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
+
     def test_remaster_builds_the_image_package_before_the_disc_repository(self):
         remaster = REMASTER.read_text()
         preseed = PRESEED.read_text()
@@ -927,10 +1106,21 @@ class OwnedImagePackage(unittest.TestCase):
             remaster,
         )
         self.assertIn("plebian-os-image-files", preseed)
-        self.assertIn(
+        retain_at = preseed.index(
             "in-target /usr/libexec/plebian-os/retain-image-package "
-            "/mnt/cdrom/plebian-os/apt",
-            preseed,
+            "/mnt/cdrom/plebian-os/apt"
+        )
+        index_update = (
+            "in-target apt-get update "
+            "-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/plebian-os-image-files.list "
+            "-o Dir::Etc::sourceparts=/var/empty -o APT::Get::List-Cleanup=false"
+        )
+        self.assertLess(retain_at, preseed.index(index_update))
+        self.assertLess(
+            preseed.index(index_update),
+            preseed.index(
+                "rm -f /target/etc/apt/sources.list.d/plebian-os-installer.list"
+            ),
         )
         self.assertIn(
             "cp /cdrom/plebian-os/paradee-8m-v1.2.tar "

@@ -19,7 +19,8 @@
 # pool directories both stay in the index. The package Provides the base name.
 # /etc/apt/preferences.d/plebian-os-image-files refuses every such name from
 # the 0.2.4 archive. The retained deb is the reinstall source. A later suite
-# is not pinned.
+# is not pinned. The dpkg selection stays install: a hold makes
+# apt-get -y remove exit 100.
 set -euo pipefail
 umask 022
 
