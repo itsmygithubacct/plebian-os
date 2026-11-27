@@ -9,7 +9,7 @@ from pathlib import Path
 
 UPDATER = Path(__file__).resolve().parents[1] / "provision/plebian-os-update.sh"
 PACKAGES = ("task-pleb-desktop", "pleb-desktop", "pleb", "kilix")
-ROLLBACK = "install the previous release's frozen suite"
+RECOVERY = "dpkg --configure -a"
 STUB = r"""#!/bin/sh
 set -eu
 name=${0##*/}
@@ -100,8 +100,9 @@ class PackagedAptUpdateTests(unittest.TestCase):
                 self.assertEqual(self.recorded_calls(), calls)
                 for package in installed:
                     self.assertIn(f"{package}:\n  Installed: 0.2.4-1\n  Candidate: 0.2.5-1", result.stdout)
-                self.assertIn(ROLLBACK, result.stdout)
-                self.assertIn("snapshot", result.stdout)
+                self.assertIn("apt remove", result.stdout)
+                self.assertIn(RECOVERY, result.stdout)
+                self.assertNotIn("frozen suite", result.stdout)
                 self.assertFalse(self.data.exists())
 
     def test_source_check_recovery_and_unknown_flags_leave_snapshot_alone(self):
@@ -111,7 +112,8 @@ class PackagedAptUpdateTests(unittest.TestCase):
         marker.write_text("original\n")
         for args, success, message in (
             (("--check-source-checkouts",), True, "apt owns updates"),
-            (("--recover-interrupted",), False, ROLLBACK),
+            (("--recover-interrupted",), False, RECOVERY),
+            (("--help",), True, RECOVERY),
             (("--revalidate-current",), False, "checkout installation"),
             (("--typo",), False, "--typo"),
             (("--check-source-checkouts", "--typo"), False, "--typo"),
@@ -120,6 +122,7 @@ class PackagedAptUpdateTests(unittest.TestCase):
                 result = self.update(*args)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
                 self.assertIn(message, result.stdout if success else result.stderr)
+                self.assertNotIn("frozen suite", result.stdout + result.stderr)
                 self.assertEqual(self.recorded_calls(), [])
                 self.assertEqual(marker.read_text(), "original\n")
                 self.assertEqual(list(snapshot.parent.iterdir()), [snapshot])
@@ -130,7 +133,8 @@ class PackagedAptUpdateTests(unittest.TestCase):
                 self.calls.unlink(missing_ok=True)
                 result = self.update("--restart", FAIL_APT=step, TEST_UID="0")
                 self.assertEqual(result.returncode, 42, result.stderr)
-                self.assertNotIn(ROLLBACK, result.stdout)
+                self.assertNotIn(RECOVERY, result.stdout)
+                self.assertNotIn("frozen suite", result.stdout)
                 command = "apt-cache" if step == "policy" else "apt-get"
                 self.assertEqual(self.recorded_calls()[-1].split()[:2], [command, step])
                 if step == "update":

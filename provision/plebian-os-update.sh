@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # plebian-os-update.sh — refresh the whole Plebian-OS software stack.
 #
-# With task-pleb-desktop installed, apt updates the packaged stack. To roll
-# back, install the previous release's frozen suite.
+# With task-pleb-desktop installed, apt updates the packaged stack. Recovery
+# is apt remove and apt install --reinstall. An interrupted install is
+# recovered with dpkg --configure -a.
 #
 # On a checkout installation, this script pulls or pins kilix, the optional
 # desktop provider, and pleb, then re-runs `pleb install`. It updates the pleb
@@ -175,7 +176,7 @@ package_is_installed() {
 }
 
 packaged_os_update() {
-    local rollback="To roll back, install the previous release's frozen suite. Only checkout updates create a recovery snapshot."
+    local recovery="Recovery is apt remove and apt install --reinstall. An interrupted install is recovered with dpkg --configure -a."
     local package restart=0
     local -a installed_packages=() elevate=()
 
@@ -186,13 +187,13 @@ packaged_os_update() {
     if [ "$#" -eq 1 ]; then
         case "$1" in
             --check-source-checkouts) echo "apt owns updates on this packaged installation."; return 0 ;;
-            --recover-interrupted) echo "$rollback" >&2; return 1 ;;
+            --recover-interrupted) echo "$recovery" >&2; return 1 ;;
             --restart) restart=1 ;;
             --revalidate-current) echo "--revalidate-current requires a checkout installation." >&2; return 1 ;;
             --version|-V) printf 'plebian-os-update '; cat "$PLEBIAN_OS_DATADIR/VERSION"; return ;;
             -h|--help)
                 echo "Usage: plebian-os-update [--restart | --check-source-checkouts]"
-                echo "$rollback"
+                echo "$recovery"
                 return 0 ;;
             *) printf 'unknown packaged update option: %s\n' "$1" >&2; return 2 ;;
         esac
@@ -213,7 +214,7 @@ packaged_os_update() {
     echo "apt-get upgrade can also upgrade other installed Debian packages."
     # Preserve apt's automatic-install marks on the named dependencies.
     "${elevate[@]}" apt-get upgrade --only-upgrade "${installed_packages[@]}" || return
-    echo "$rollback"
+    echo "$recovery"
     if [ "$restart" = 1 ]; then
         restart_lightdm_session
     fi

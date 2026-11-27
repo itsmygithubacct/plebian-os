@@ -41,6 +41,10 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 - `releases/0.2.4-notes.md` records the unpublished kilix-llm stack (llama.cpp
   v1.0.0, draft-and-judge, and the model catalogue) and the PuzzLLM harness
   choice. Kilix's install pin does not move to those branches in this tree.
+- On a packaged installation, `plebian-os-update` says recovery is apt
+  remove and reinstall, and that an interrupted install is recovered with
+  `dpkg --configure -a`. It does not run that command and it does not offer
+  a frozen-suite rollback.
 - A root-owned `/etc/plebian-os/ollama-runtime-host-managed` file tells the
   provisioner and the updater to leave that machine's Ollama runtime alone.
   A symlink is ignored.
