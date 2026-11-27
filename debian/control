@@ -58,7 +58,7 @@ Depends: kilix (>= 0.2.3+packaging15), kilix-95 (>= 0.2.3+packaging6),
  accountsservice, lightdm, lightdm-gtk-greeter, pulseaudio, pulseaudio-utils,
  python3-venv, xserver-xorg, fprintd,
  build-essential, cmake, pkg-config, rsync, glslc, libvulkan-dev, spirv-headers,
- libopenblas-dev,
+ libopenblas-dev, ffmpeg,
  plebian-desktop-base (= ${binary:Version}), ${misc:Depends}
 Description: Pleb desktop
  This metapackage installs the Pleb and Kilix 95 desktop, the multiplexer,
@@ -71,6 +71,11 @@ Description: Pleb desktop
  It installs Debian fprintd so Kilix fingerlock can reach a USB reader through
  the system D-Bus service. The installer disc carries that daemon and the
  libraries it depends on. The fingerprint PAM module is not a dependency.
+ .
+ It installs ffmpeg so dictation can decode and chunk audio when the machine
+ has no network package source. The installer disc carries that program and
+ the libraries it still needs. Speech models stay a separate, consented
+ install.
 
 Package: task-pleb-desktop
 Architecture: all
