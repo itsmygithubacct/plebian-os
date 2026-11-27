@@ -337,15 +337,19 @@ class DiscClosureTests(unittest.TestCase):
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
-            "kilix-needle", "pleb",
+            "kilix-needle", "pleb", "tmux-tui",
         }
         self.assertEqual(outside_dependencies(), direct_debian | direct_project)
         self.assertLessEqual(direct_debian | {"xauth", "xvfb", "libsdl2-image-2.0-0"}, debian)
+        self.assertLessEqual({"tmux", "libevent-core-2.1-7t64", "libjemalloc2"}, debian)
         # numpy needs libblas.so.3 and liblapack.so.3. Since the desktop
         # installs OpenBLAS for llama.cpp, OpenBLAS provides both (and would
         # win the alternatives anyway), so reference BLAS is not on the disc.
+        # A current trixie apt re-solve can emit libblas3 and liblapack3 beside
+        # OpenBLAS; those rows stay off this disc.
         self.assertLessEqual({"python3-numpy", "python3-numpy-dev", "libopenblas0-pthread",
                               "libopenblas-dev", "libgfortran5"}, debian)
+        self.assertFalse({"libblas3", "liblapack3"} & debian)
         self.assertLessEqual({"build-essential", "g++", "cmake", "glslc", "libvulkan-dev",
                               "spirv-headers"}, debian)
         # Voice install checks these before it fetches. unzip is the one the
@@ -367,6 +371,7 @@ class DiscClosureTests(unittest.TestCase):
                 "kilix-engine", "kilix-ml", "kilix-mpv", "kilix-native", "kilix-transcript-clean",
                 "kilix-tui-utils",
                 "libkilix-encodec", "libonnxruntime1.21", "libonnxruntime-dev",
+                "tmux-cli",
             },
         )
         self.assertFalse(debian & project)

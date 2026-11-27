@@ -6,6 +6,7 @@
 # The desktop installs Kilix 95, Amp, and the Kilix Ask runtime and catalog.
 # Kilix also requires its engine, native helpers and terminal utilities.
 # The multiplexer uses EnCodec and the patched ONNX Runtime.
+# Tmux Manager is tmux-tui and tb is tmux-cli. Debian supplies tmux.
 # FILE SHA256 BYTES URL
 kilix-95_0.2.3+packaging6_all.deb e84a723f4427ada66a39318bd6074ff2d2cd320efdbf77afeeb78e7f7e41c0f1 25626796 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-95/kilix-95_0.2.3+packaging6_all.deb
 kilix-amp_0.20261029+packaging4_amd64.deb b7f5397d6f6be61701c8ef70bfa6a2cdfb82e052dda42132655be7bc5711405e 2775760 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-amp/kilix-amp_0.20261029+packaging4_amd64.deb
@@ -23,3 +24,5 @@ libkilix-encodec_0.1.5+git320ce65ba2e4.d9a1335db520_amd64.deb 217ac761a022067dee
 libonnxruntime-dev_1.21.0+dfsg-1+kilix1_amd64.deb b0ce49106fc12e73a07c62ed27e4d119c36cb58102e51310c416d235a91b7026 96548 https://itsmygithubacct.github.io/plebian-apt/pool/main/l/libonnxruntime-dev/libonnxruntime-dev_1.21.0+dfsg-1+kilix1_amd64.deb
 libonnxruntime1.21_1.21.0+dfsg-1+kilix1_amd64.deb 8e0fbcd748da21a7f35c467c02d04b0a62cc37d3de48249a99f5bd14d5f46fa3 4037280 https://itsmygithubacct.github.io/plebian-apt/pool/main/l/libonnxruntime1.21/libonnxruntime1.21_1.21.0+dfsg-1+kilix1_amd64.deb
 pleb_0.2.3+packaging3_amd64.deb 6a5a48a542d5f22b8b2928e780453e6dcf08d10bf0c295a4f0ded668eb34476a 1882300 https://itsmygithubacct.github.io/plebian-apt/pool/main/p/pleb/pleb_0.2.3+packaging3_amd64.deb
+tmux-cli_0.7.9.8+packaging1_all.deb e189cc07cadb053269f18c5b4f9e7e6db68d7dd9555dfe6417b5b3d1a9d7a099 67688 https://itsmygithubacct.github.io/plebian-apt/pool/main/t/tmux-cli/tmux-cli_0.7.9.8+packaging1_all.deb
+tmux-tui_0.2.0+packaging1_all.deb b64398874e1ae0e641d846e0a3444e362167e0c54545c1545aa1de0ef226563a 11896 https://itsmygithubacct.github.io/plebian-apt/pool/main/t/tmux-tui/tmux-tui_0.2.0+packaging1_all.deb

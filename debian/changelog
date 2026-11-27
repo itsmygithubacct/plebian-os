@@ -1,3 +1,10 @@
+plebian-os (0.2.4~alpha3+ask16) UNRELEASED; urgency=medium
+
+  * Install Tmux Manager with the desktop and carry tmux, tmux-cli and
+    tmux-tui on the offline installer disc.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 13:24:00 -0000
+
 plebian-os (0.2.4~alpha3+ask15) UNRELEASED; urgency=medium
 
   * Leave the Zell 0.1.1 archive off a fresh image. The Kilix package

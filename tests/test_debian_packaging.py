@@ -301,7 +301,7 @@ class DebianPackagingTests(unittest.TestCase):
             "kilix (>= 0.2.3+packaging15)", "kilix-95 (>= 0.2.3+packaging6)",
             "kilix-amp (>= 0.20261029+packaging4)", "kilix-content (>= 0.4.0+packaging3)",
             "kilix-engine (>= 0.48.2+git20261123.c76d1297-1)", "kilix-multiplexer",
-            "kilix-needle (>= 0.20261116+packaging7)", "pleb",
+            "kilix-needle (>= 0.20261116+packaging7)", "pleb", "tmux-tui",
             "accountsservice", "lightdm", "lightdm-gtk-greeter", "pulseaudio",
             "pulseaudio-utils", "python3-venv", "xserver-xorg", "fprintd",
             # llama.cpp's first-use build (kilix llama): CPU, Vulkan, OpenBLAS
