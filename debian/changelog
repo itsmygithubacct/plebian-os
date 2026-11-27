@@ -1,3 +1,11 @@
+plebian-os (0.2.4~alpha3+ask8.1) UNRELEASED; urgency=medium
+
+  * Give the revised first-boot and update scripts a distinct package
+    version. Include the versioned APT source and desktop integration
+    changes in the same build.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 11:13:05 -0000
+
 plebian-os (0.2.4~alpha3+ask8) UNRELEASED; urgency=medium
 
   * Depend on the C++ toolchain, CMake, pkg-config, rsync, glslc, the Vulkan
