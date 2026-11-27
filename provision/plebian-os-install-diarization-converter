@@ -116,6 +116,47 @@ def inventory(root):
     return records
 
 
+def stage_converter(archive, payload):
+    payload.mkdir(mode=0o755)
+    process = subprocess.Popen(["/usr/bin/zstd", "--decompress", "--stdout", str(archive)], stdout=subprocess.PIPE)
+    try:
+        with process.stdout:
+            extract_payload(process.stdout, payload)
+            # Consume the trailer so the decompressor also checks its checksum.
+            while process.stdout.read(1024 * 1024):
+                pass
+        if process.wait() != 0:
+            raise ValueError("converter decompression failed")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def verify_packaged_converter():
+    executable = DESTINATION / "bin/kilix-diarization-convert"
+    owner = subprocess.run(
+        ["/usr/bin/dpkg-query", "-S", str(executable)],
+        capture_output=True, text=True, check=False,
+    )
+    if owner.returncode:
+        return False
+    package, separator, filename = owner.stdout.strip().partition(": ")
+    if not separator or filename != str(executable) or not (
+        package == "plebian-os-image-files"
+        or package.startswith("plebian-os-image-files+")
+    ):
+        raise ValueError("unexpected package owner for the diarization converter")
+    verification = subprocess.run(
+        ["/usr/bin/dpkg", "--verify", package], capture_output=True, text=True, check=False,
+    )
+    if verification.returncode or verification.stdout or verification.stderr:
+        raise ValueError("installed image package failed dpkg verification")
+    if not os.access(executable, os.X_OK):
+        raise ValueError("packaged diarization converter is not executable")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, help="use a local copy of the exact pinned archive")
@@ -136,6 +177,9 @@ def main():
         )
         if dependency.returncode or dependency.stdout.strip() != "installed":
             raise ValueError(f"install the Debian {package} package before the converter")
+    if verify_packaged_converter():
+        print("Exact converter already installed by the image package")
+        return
     secure_directory(DESTINATION.parent)
     lock_fd = os.open(DESTINATION.parent / ".diarization-converter.lock",
                       os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -158,20 +202,7 @@ def main():
                                 "--output", str(archive), ARCHIVE_URL], check=True)
             verify_archive(archive)
             payload = stage / "payload"
-            payload.mkdir(mode=0o755)
-            process = subprocess.Popen(["/usr/bin/zstd", "--decompress", "--stdout", str(archive)], stdout=subprocess.PIPE)
-            try:
-                with process.stdout:
-                    extract_payload(process.stdout, payload)
-                    # Consume the trailer so the decompressor also checks its checksum.
-                    while process.stdout.read(1024 * 1024):
-                        pass
-                if process.wait() != 0:
-                    raise ValueError("converter decompression failed")
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
+            stage_converter(archive, payload)
             if os.path.lexists(DESTINATION):
                 secure_directory(DESTINATION)
                 if inventory(DESTINATION) != inventory(payload):

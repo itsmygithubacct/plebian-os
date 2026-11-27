@@ -2573,6 +2573,10 @@ if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
     image_cmd+=(--tree "$WORK/image-ollama/runtime:/usr/lib/plebian-os/ollama"
                 --tree "$WORK/image-ollama/doc:/usr/share/doc/ollama-runtime")
     image_cmd+=(--tree "$WORK/image-pocket-converter:/usr/lib/plebian-os/ollama")
+    if [ "$image_arch" = amd64 ]; then
+        python3 "$HERE/build/stage-image-diarization.py" "$WORK/image-diarization"
+        image_cmd+=(--tree "$WORK/image-diarization:/usr/lib/plebian-os/kilix-diarization-convert")
+    fi
 fi
 if [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ]; then
     bash "$HERE/build/stage-image-uv.sh" "$PLEBIAN_OS_UV_VERSION" "$image_arch" "$WORK/image-uv"
