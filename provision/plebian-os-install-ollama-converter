@@ -686,6 +686,22 @@ def publish_wrapper() -> None:
         temporary.unlink(missing_ok=True)
 
 
+def stage_converter_generation(archive_stage: Path, destination: Path) -> None:
+    source_stage = destination
+    source_stage.mkdir(mode=0o700)
+    extract_selected_tree(archive_stage, source_stage)
+    (source_stage / "transformers").mkdir(mode=0o755)
+    write_exclusive(
+        source_stage / "transformers" / "__init__.py",
+        STUB_SOURCE.encode("utf-8"),
+    )
+    write_exclusive(source_stage / "runner.py", RUNNER_SOURCE.encode("utf-8"))
+    write_exclusive(source_stage / "NOTICE", NOTICE_SOURCE.encode("utf-8"))
+    count, digest = selected_tree_records(source_stage)
+    if count != CONVERTER_TREE_FILES or digest != CONVERTER_TREE_SHA256:
+        fail("selected converter tree failed its aggregate pin")
+
+
 def install(archive: Path | None) -> bool:
     verify_packages()
     ensure_root_path(SESSION_ROOT, final_mode=0o700)
@@ -712,18 +728,7 @@ def install(archive: Path | None) -> bool:
             else:
                 copy_and_verify_archive(archive, archive_stage)
             source_stage = work / GENERATION_NAME
-            source_stage.mkdir(mode=0o700)
-            extract_selected_tree(archive_stage, source_stage)
-            (source_stage / "transformers").mkdir(mode=0o755)
-            write_exclusive(
-                source_stage / "transformers" / "__init__.py",
-                STUB_SOURCE.encode("utf-8"),
-            )
-            write_exclusive(source_stage / "runner.py", RUNNER_SOURCE.encode("utf-8"))
-            write_exclusive(source_stage / "NOTICE", NOTICE_SOURCE.encode("utf-8"))
-            count, digest = selected_tree_records(source_stage)
-            if count != CONVERTER_TREE_FILES or digest != CONVERTER_TREE_SHA256:
-                fail("selected converter tree failed its aggregate pin")
+            stage_converter_generation(archive_stage, source_stage)
             publish_generation(source_stage)
             verify_generation()
         publish_wrapper()

@@ -2569,8 +2569,10 @@ image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")
 if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
     python3 "$HERE/build/stage-image-ollama.py" "$OLLAMA_MANIFEST" "$OLLAMA_CARRIER" \
         "$PLEBIAN_OS_VERSION" "$WORK/image-ollama"
+    python3 "$HERE/build/stage-image-pocket-converter.py" "$WORK/image-pocket-converter"
     image_cmd+=(--tree "$WORK/image-ollama/runtime:/usr/lib/plebian-os/ollama"
                 --tree "$WORK/image-ollama/doc:/usr/share/doc/ollama-runtime")
+    image_cmd+=(--tree "$WORK/image-pocket-converter:/usr/lib/plebian-os/ollama")
 fi
 if [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ]; then
     bash "$HERE/build/stage-image-uv.sh" "$PLEBIAN_OS_UV_VERSION" "$image_arch" "$WORK/image-uv"
