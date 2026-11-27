@@ -464,8 +464,8 @@ manifest="$work/manifest"
         elif [ -d "$path" ]; then
             printf 'dir %s %s\n' "$rel" "$(stat -c %a -- "$path")"
         elif [ -f "$path" ]; then
-            printf 'file %s %s %s\n' "$rel" "$(stat -c %a -- "$path")" \
-                "$(sha256sum -- "$path" | awk '{print $1}')"
+            checksum="$(sha256sum -- "$path")"
+            printf 'file %s %s %s\n' "$rel" "$(stat -c %a -- "$path")" "${checksum%% *}"
         else
             die "unsupported payload entry: $rel"
         fi
@@ -485,9 +485,8 @@ pref="$pkg/etc/apt/preferences.d/plebian-os-image-files"
 chmod 0644 "$pref"
 (
     cd "$pkg"
-    find . -type f ! -path './DEBIAN/*' -printf '%P\n' | LC_ALL=C sort | while IFS= read -r rel; do
-        md5sum -- "$rel"
-    done
+    find . -type f ! -path './DEBIAN/*' -printf '%P\0' |
+        LC_ALL=C sort -z | xargs -0 -r md5sum --
 ) > "$pkg/DEBIAN/md5sums"
 chmod 0644 "$pkg/DEBIAN/md5sums"
 {
