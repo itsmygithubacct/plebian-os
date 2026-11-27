@@ -4,6 +4,7 @@ The builder is exercised on tiny fixtures. It does not download models and it
 does not run the remaster.
 """
 import hashlib
+import io
 import os
 import stat
 import subprocess
@@ -719,6 +720,65 @@ class OwnedImagePackage(unittest.TestCase):
             )
             self.assertNotEqual(refused.returncode, 0, refused.stderr)
             self.assertIn("SOURCE_DATE_EPOCH", refused.stderr)
+
+    def _build_at_epoch(self, root, name, epoch, record, archive=None):
+        output = root / name
+        args = [
+            "--version", "0.2.4~alpha3+ask8",
+            "--output", str(output),
+            "--record", f"{record}:/etc/plebian-os/identity-profile",
+        ]
+        if archive is not None:
+            args += ["--untar", f"{archive}:/usr/lib/kilix/paradee:config.json"]
+        completed = subprocess.run(
+            [str(BUILDER), *args],
+            check=False, capture_output=True, text=True,
+            env={**os.environ, "PATH": PATH, "SOURCE_DATE_EPOCH": epoch},
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        return output
+
+    def test_archive_epoch_changes_the_version_and_staging_time_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            record = root / "profile"
+            record.write_text("minimal\n")
+            first = self._build_at_epoch(root, "epoch-0.deb", "1700000000", record)
+            second = self._build_at_epoch(root, "epoch-1.deb", "1700000001", record)
+            self.assertEqual(self._field(first, "Package"), self._profile_package("minimal"))
+            self.assertEqual(self._field(second, "Package"), self._field(first, "Package"))
+            self.assertNotEqual(self._field(first, "Version"), self._field(second, "Version"))
+            self.assertNotEqual(
+                hashlib.sha256(first.read_bytes()).hexdigest(),
+                hashlib.sha256(second.read_bytes()).hexdigest(),
+            )
+
+            def archive_at(path, mtime):
+                body = b"{}\n"
+                info = tarfile.TarInfo("config.json")
+                info.size = len(body)
+                info.mtime = mtime
+                info.mode = 0o644
+                with tarfile.open(path, "w") as tar:
+                    tar.addfile(info, io.BytesIO(body))
+
+            early_tar = root / "early.tar"
+            late_tar = root / "late.tar"
+            archive_at(early_tar, 1000000000)
+            archive_at(late_tar, 1600000000)
+            os.utime(record, (1000000000, 1000000000))
+            early = self._build_at_epoch(
+                root, "early.deb", "1700000000", record, early_tar)
+            os.utime(record, (1690000000, 1690000000))
+            late = self._build_at_epoch(
+                root, "late.deb", "1700000000", record, late_tar)
+            self.assertEqual(self._field(early, "Version"), self._field(late, "Version"))
+            self.assertEqual(self._field(early, "Package"), self._field(late, "Package"))
+            self.assertEqual(
+                hashlib.sha256(early.read_bytes()).hexdigest(),
+                hashlib.sha256(late.read_bytes()).hexdigest(),
+            )
+            self.assertNotEqual(self._field(early, "Version"), self._field(first, "Version"))
 
     def test_remaster_builds_the_image_package_before_the_disc_repository(self):
         remaster = REMASTER.read_text()
