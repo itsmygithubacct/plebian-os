@@ -17,9 +17,11 @@
 # plebian-os-image-files+<sha256 of that file>. dpkg-scanpackages without
 # --multiversion keeps one version of each name, so two profiles in separate
 # pool directories both stay in the index. The package Provides the base name.
-# /etc/apt/preferences.d/plebian-os-image-files refuses every such name from
-# the 0.2.4 archive. The retained deb is the reinstall source. A later suite
-# is not pinned. The dpkg selection stays install: a hold makes
+# /etc/apt/preferences.d/plebian-os-image-files is written after the payload
+# digest. It pins this package's exact version at priority 990, and its bytes
+# are not part of that digest: the version would otherwise name itself.
+# Another version stays at the archive priority. The retained deb is the
+# reinstall source. The dpkg selection stays install: a hold makes
 # apt-get -y remove exit 100.
 set -euo pipefail
 umask 022
@@ -357,17 +359,10 @@ printf '%s\n' 'deb [trusted=yes] file:/var/lib/plebian-os/image-package ./' \
     > "$pkg/etc/apt/sources.list.d/plebian-os-image-files.list"
 chmod 0644 "$pkg/etc/apt/sources.list.d/plebian-os-image-files.list"
 file_count=$((file_count + 1))
-# Static text. The payload digest must not appear here: this file is part of
-# the digest. Codename 0.2.4 is the public archive. The disc suite is trixie,
-# and a later suite is a different codename, so neither is refused.
+# Claim the path now so the conffiles list names it. The file itself is
+# written after the digest: its text contains the version.
 claim /etc/apt/preferences.d/plebian-os-image-files
-install -D -m 0644 /dev/null "$pkg/etc/apt/preferences.d/plebian-os-image-files"
-cat > "$pkg/etc/apt/preferences.d/plebian-os-image-files" <<'EOF'
-Package: plebian-os-image-files plebian-os-image-files+*
-Pin: release n=0.2.4
-Pin-Priority: -1
-EOF
-chmod 0644 "$pkg/etc/apt/preferences.d/plebian-os-image-files"
+install -d -m 0755 "$pkg/etc/apt/preferences.d"
 file_count=$((file_count + 1))
 
 conffiles="$pkg/DEBIAN/conffiles"
@@ -381,14 +376,6 @@ if [ ! -s "$conffiles" ]; then
 else
     chmod 0644 "$conffiles"
 fi
-
-(
-    cd "$pkg"
-    find . -type f ! -path './DEBIAN/*' -printf '%P\n' | LC_ALL=C sort | while IFS= read -r rel; do
-        md5sum -- "$rel"
-    done
-) > "$pkg/DEBIAN/md5sums"
-chmod 0644 "$pkg/DEBIAN/md5sums"
 
 arch="$(dpkg --print-architecture)"
 description="$work/description"
@@ -404,8 +391,10 @@ Plebian-OS files staged for one installer image
  Staging the same bytes earlier or later does not change the package.
  An identity profile adds its sha256 to the package name, so an index that
  keeps one version of each name keeps every profile.
- This package is not taken from the 0.2.4 archive. Reinstall uses the
- retained copy, and a later suite can still upgrade it.
+ This package pins its own version at priority 990. That preference is
+ written after the digest, so the version is not an input to itself.
+ Another version stays at the archive priority. Reinstall uses the retained
+ copy. The package is not held.
 EOF
 # The digest covers everything that distinguishes two images except the
 # Version field itself. Version is base+image.<digest>, so it cannot be an
@@ -444,6 +433,10 @@ manifest="$work/manifest"
         find . -mindepth 1 ! -path './DEBIAN' ! -path './DEBIAN/*' -printf '%P\n'
     ) | LC_ALL=C sort | while IFS= read -r rel; do
         [ -n "$rel" ] || die "refusing an empty payload path"
+        # The preference text contains the digest of this manifest.
+        if [ "$rel" = "etc/apt/preferences.d/plebian-os-image-files" ]; then
+            continue
+        fi
         path="$pkg/$rel"
         if [ -L "$path" ]; then
             printf 'symlink %s %s\n' "$rel" "$(readlink -- "$path")"
@@ -460,6 +453,22 @@ manifest="$work/manifest"
 digest="$(sha256sum -- "$manifest" | awk '{print $1}')"
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || die "payload digest was not computed"
 version="${base_version}+image.${digest}"
+# Outside the hashed payload. dpkg still owns it: conffiles already names
+# the path, and md5sums is written from the tree after this file exists.
+pref="$pkg/etc/apt/preferences.d/plebian-os-image-files"
+{
+    printf 'Package: %s\n' "$package"
+    printf 'Pin: version %s\n' "$version"
+    printf 'Pin-Priority: 990\n'
+} > "$pref"
+chmod 0644 "$pref"
+(
+    cd "$pkg"
+    find . -type f ! -path './DEBIAN/*' -printf '%P\n' | LC_ALL=C sort | while IFS= read -r rel; do
+        md5sum -- "$rel"
+    done
+) > "$pkg/DEBIAN/md5sums"
+chmod 0644 "$pkg/DEBIAN/md5sums"
 {
     printf 'Package: %s\n' "$package"
     printf 'Version: %s\n' "$version"
