@@ -409,6 +409,24 @@ class GenerateTests(unittest.TestCase):
         self.assertFalse(report["decisions"][0]["accepted"])
         self.assertFalse(self.out.exists())
 
+        local_commit = commit_file(parent, "local.txt", "local\n", "local parent")
+        status, report = generate(
+            "0.2.4~rc1",
+            self.catalog([{"key": "KILIX_REF", "url": url, "submodules": True}]),
+            self.base,
+            self.out,
+            {url: parent},
+            self.scratch / "local-parent",
+            {"KILIX_REF": local_commit},
+        )
+        self.assertEqual(status, 1, report)
+        decision, = report["decisions"]
+        self.assertEqual(decision["status"], "local-only")
+        child_decision, = decision["submodules"]
+        self.assertEqual(child_decision["commit"], side)
+        self.assertEqual(child_decision["status"], "side-branch")
+        self.assertFalse(self.out.exists())
+
     def test_published_submodule_is_accepted(self):
         child = self.root / "child-ok"
         child_tip = init_repo(child)

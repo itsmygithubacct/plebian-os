@@ -157,9 +157,7 @@ def resolve_spec(spec: PinSpec, advertised: dict[str, str], repo: Path | None) -
     if via and via not in refs:
         refs = [via, *refs]
     decision = Decision(spec.key, spec.url, chosen, status, refs, how)
-    if status != "accepted":
-        return decision
-    if spec.contains:
+    if status == "accepted" and spec.contains:
         if repo is None:
             decision.status = "missing-ancestor"
             decision.detail = f"{spec.contains} could not be resolved"
@@ -176,8 +174,9 @@ def resolve_spec(spec: PinSpec, advertised: dict[str, str], repo: Path | None) -
         decision.detail = f"contains {required}"
     if spec.submodules:
         if repo is None:
-            decision.status = "unreachable"
-            decision.detail = "submodule check has no local objects"
+            if status == "accepted":
+                decision.status = "unreachable"
+                decision.detail = "submodule check has no local objects"
             return decision
         decision.submodules = [
             Decision(path, "", sha, "pending", detail="gitlink")
