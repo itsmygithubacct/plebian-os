@@ -1,3 +1,10 @@
+plebian-os (0.2.4~rc1~dev1) UNRELEASED; urgency=medium
+
+  * Integrate package lock waiting and ordered rollback records with the
+    offline desktop installer and its packaged updater.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 27 Nov 2026 21:14:55 -0000
+
 plebian-os (0.2.4~alpha3+ask16) UNRELEASED; urgency=medium
 
   * Install Tmux Manager with the desktop and carry tmux, tmux-cli and
