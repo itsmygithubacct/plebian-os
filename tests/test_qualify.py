@@ -113,7 +113,7 @@ class QualifyTests(unittest.TestCase):
         return {
             "lanes": lanes_spec,
             "a3": {"command": command(0)},
-            "a4": {"command": ["python3", "-c", "print('F109 selector mutations killed: 11/11')"]},
+            "a4": {"command": ["python3", "-c", "print('mutations killed: 11/11')"]},
             "a6": {"command": command(1 if fail_a6 else 0)},
         }
 
@@ -180,6 +180,33 @@ class QualifyTests(unittest.TestCase):
         self.assertIn("--setenv=QUAL_CONTEXT=clean-console", recorded)
         clean = [row for row in payload["gates"] if row["context"] == "clean-console"]
         self.assertEqual(len(clean), len(lanes.LANES))
+
+    def test_normal_a4_runs_the_current_release_guards(self):
+        from qual.gates import counts_from
+        from qual.qualify_run import _a4
+
+        self.assertEqual(counts_from("mutations killed: 4/4\n"), {"killed": 4, "total": 4})
+        self.assertEqual(
+            counts_from("F109 selector mutations killed: 11/11\n"),
+            {"killed": 11, "total": 11},
+        )
+        captured = {}
+
+        def runner(command, cwd, log, env):
+            captured["command"] = list(command)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            text = "mutations killed: 4/4\n"
+            log.write_text(text)
+            return 0, text
+
+        rows = _a4(self.root, "a" * 40, self.evidence, None, runner)
+        self.assertEqual(captured["command"], ["python3", "tests/run_current_a4_mutations.py"])
+        self.assertEqual(rows[0]["counts"], {"killed": 4, "total": 4})
+        self.assertTrue(rows[0]["passed"])
+        self.assertNotIn(
+            "F109 selector mutations killed:",
+            (self.evidence / "a4" / "mutations.log").read_text(),
+        )
 
     def test_missing_pin_is_a_failed_gate_not_a_skip(self):
         self._passthrough()

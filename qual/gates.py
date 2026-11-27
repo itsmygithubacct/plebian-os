@@ -9,7 +9,9 @@ from pathlib import Path
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
 FAIL_LINE = re.compile(r"^FAILED \((.*)\)$", re.M)
 OK_LINE = re.compile(r"^OK(?: \(skipped=(\d+)\))?$", re.M)
-KILLED = re.compile(r"^F109 selector mutations killed: (\d+)/(\d+)$", re.M)
+# The optional prefix keeps counts for the retired selector runner.
+# Release logs use the bare line. check_req28 rejects the prefixed form.
+KILLED = re.compile(r"^(?:F109 selector )?mutations killed: (\d+)/(\d+)$", re.M)
 
 
 def counts_from(text: str) -> dict:

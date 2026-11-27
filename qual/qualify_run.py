@@ -570,7 +570,9 @@ def _a4(os_clone, os_commit, evidence, fixture_spec, runner) -> list[dict]:
     if fixture_spec is not None:
         command = _command_list(fixture_spec["a4"]["command"])
     else:
-        command = ["python3", "tests/run_f109_guard_mutations.py"]
+        # Historical selector mutants remain in tests/run_f109_guard_mutations.py.
+        # Release A4 kills the packaged update and install guards.
+        command = ["python3", "tests/run_current_a4_mutations.py"]
     env = _job_env({})
     scratch = Path("/home/pleb/scratch-workers")
     if fixture_spec is None and scratch.is_dir() and os.access(scratch, os.W_OK):
