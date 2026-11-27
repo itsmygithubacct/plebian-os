@@ -449,27 +449,48 @@ manifest="$work/manifest"
         printf 'conffiles\n'
         cat "$conffiles"
     fi
-    (
-        cd "$pkg"
-        find . -mindepth 1 ! -path './DEBIAN' ! -path './DEBIAN/*' -printf '%P\n'
-    ) | LC_ALL=C sort | while IFS= read -r rel; do
-        [ -n "$rel" ] || die "refusing an empty payload path"
-        # The preference text contains the digest of this manifest.
-        if [ "$rel" = "etc/apt/preferences.d/plebian-os-image-files" ]; then
-            continue
-        fi
-        path="$pkg/$rel"
-        if [ -L "$path" ]; then
-            printf 'symlink %s %s\n' "$rel" "$(readlink -- "$path")"
-        elif [ -d "$path" ]; then
-            printf 'dir %s %s\n' "$rel" "$(stat -c %a -- "$path")"
-        elif [ -f "$path" ]; then
-            checksum="$(sha256sum -- "$path")"
-            printf 'file %s %s %s\n' "$rel" "$(stat -c %a -- "$path")" "${checksum%% *}"
-        else
-            die "unsupported payload entry: $rel"
-        fi
-    done
+    python3 - "$pkg" <<'PY'
+import hashlib
+import os
+import stat
+import sys
+
+root = os.fsencode(sys.argv[1])
+def fail_walk(error):
+    raise error
+
+
+paths = []
+for directory, children, files in os.walk(root, onerror=fail_walk, followlinks=False):
+    if directory == root:
+        children.remove(b"DEBIAN")
+    paths.extend(os.path.relpath(os.path.join(directory, name), root) for name in children + files)
+
+output = sys.stdout.buffer
+for rel in sorted(paths):
+    if b"\n" in rel:
+        raise ValueError(f"newline in image package path: {rel!r}")
+    # The preference text contains the digest of this manifest.
+    if rel == b"etc/apt/preferences.d/plebian-os-image-files":
+        continue
+    path = os.path.join(root, rel)
+    mode = os.lstat(path).st_mode
+    permissions = f"{stat.S_IMODE(mode):o}".encode()
+    if stat.S_ISLNK(mode):
+        target = os.readlink(path).rstrip(b"\n")
+        output.write(b"symlink " + rel + b" " + target + b"\n")
+    elif stat.S_ISDIR(mode):
+        output.write(b"dir " + rel + b" " + permissions + b"\n")
+    elif stat.S_ISREG(mode):
+        with open(path, "rb") as stream:
+            checksum = hashlib.file_digest(stream, "sha256").hexdigest().encode()
+        # Keep the escape marker that sha256sum included in the old manifest.
+        if b"\\" in path or b"\r" in path:
+            checksum = b"\\" + checksum
+        output.write(b"file " + rel + b" " + permissions + b" " + checksum + b"\n")
+    else:
+        raise ValueError(f"unsupported image package entry: {rel!r}")
+PY
 } > "$manifest"
 digest="$(sha256sum -- "$manifest" | awk '{print $1}')"
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || die "payload digest was not computed"
