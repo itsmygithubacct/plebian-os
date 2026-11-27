@@ -136,6 +136,27 @@ def _user_runtime_dir() -> str | None:
     return None
 
 
+def _environment_assignment(key: str, value: str) -> str:
+    if not key or any(char in key for char in "= \n\0") or any(char in value for char in "\n\0"):
+        raise SystemExit(f"refusing environment assignment {key!r}")
+    return f"{key}={value}"
+
+
+def _clean_payload(env: dict[str, str], command: list[str]) -> list[str]:
+    """Start ``command`` with only the assignments in ``env``.
+
+    GNU env treats the first argument without ``=`` as the command. A command
+    name that itself contains ``=`` would be consumed as another assignment.
+    """
+    if not command or "=" in command[0]:
+        raise SystemExit("refusing: transient command name must not contain '='")
+    argv = ["/usr/bin/env", "-i", "--"]
+    for key, value in env.items():
+        argv.append(_environment_assignment(key, value))
+    argv.extend(command)
+    return argv
+
+
 def systemd_user_argv(unit: str, command: list[str], cwd: Path, env: dict[str, str]) -> list[str]:
     directory = Path(cwd).resolve()
     argv = [
@@ -145,6 +166,7 @@ def systemd_user_argv(unit: str, command: list[str], cwd: Path, env: dict[str, s
         "--collect",
         "--quiet",
         "--pipe",
+        "--expand-environment=no",
         f"--working-directory={directory}",
         f"--unit={unit}",
         "-p",
@@ -153,11 +175,16 @@ def systemd_user_argv(unit: str, command: list[str], cwd: Path, env: dict[str, s
         "UMask=0022",
     ]
     for key, value in env.items():
-        if not key or any(char in key for char in "= \n\0") or any(char in value for char in "\n\0"):
-            raise SystemExit(f"refusing environment assignment {key!r}")
-        argv.append(f"--setenv={key}={value}")
+        argv.append(f"--setenv={_environment_assignment(key, value)}")
+    # The user manager copies its environment into every user service.
+    # --setenv adds the job variables on top of that block. The payload
+    # command therefore starts under env -i with only ``env``: the documented
+    # build/test environment, or the private test environment when the caller
+    # passed one. Expansion stays off so those assignments remain literal.
+    # The systemd-run client is a separate process and keeps the runtime
+    # directory and session bus address in its own block.
     argv.append("--")
-    argv.extend(command)
+    argv.extend(_clean_payload(env, command))
     return argv
 
 

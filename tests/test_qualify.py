@@ -252,8 +252,55 @@ class QualifyTests(unittest.TestCase):
         self.assertIn("UMask=0022", argv)
         split = argv.index("--")
         self.assertLess(argv.index("--pipe"), split)
+        self.assertLess(argv.index("--expand-environment=no"), split)
         self.assertLess(argv.index(f"--working-directory={cwd.resolve()}"), split)
-        self.assertEqual(argv[split + 1 :], ["python3", "-c", "raise SystemExit(0)"])
+        self.assertEqual(
+            argv[split + 1 :],
+            [
+                "/usr/bin/env",
+                "-i",
+                "--",
+                "PATH=/usr/bin:/bin",
+                "QUAL_COMMIT=abc",
+                "QUAL_CONTEXT=clean-console",
+                "python3",
+                "-c",
+                "raise SystemExit(0)",
+            ],
+        )
+
+    def test_transient_command_starts_from_the_supplied_environment_only(self):
+        cwd = self.root / "private-cwd"
+        cwd.mkdir()
+        env = {
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "LANG": "C.UTF-8",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ASKPASS": "/bin/true",
+            "QUAL_CONTEXT": "clean-console",
+            "PLEBIAN_QUAL_PRIVATE": "scratch",
+        }
+        argv = systemd_user_argv("unit-private", ["python3", "-c", "raise SystemExit(0)"], cwd, env)
+        split = argv.index("--")
+        self.assertEqual(
+            argv[split + 1 :],
+            [
+                "/usr/bin/env",
+                "-i",
+                "--",
+                *[f"{key}={value}" for key, value in env.items()],
+                "python3",
+                "-c",
+                "raise SystemExit(0)",
+            ],
+        )
+        client = argv[:split]
+        for key, value in env.items():
+            self.assertIn(f"--setenv={key}={value}", client)
+        self.assertFalse(any(item.startswith("--setenv=DISPLAY=") for item in client))
+        self.assertFalse(any(item.startswith("--setenv=SSH_AUTH_SOCK=") for item in client))
+        with self.assertRaises(SystemExit):
+            systemd_user_argv("unit-bad", ["FOO=bar"], cwd, env)
 
     def test_job_env_finds_runtime_dir_without_inventing_a_session_bus(self):
         saved = {key: os.environ.get(key) for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
@@ -304,17 +351,24 @@ class QualifyTests(unittest.TestCase):
             self.assertEqual(env["XDG_RUNTIME_DIR"], str(runtime))
         script = (
             "import os, sys\n"
+            "expected = set(sys.argv[1].split(','))\n"
+            "keys = set(os.environ)\n"
+            "desktop = [name for name in ('DISPLAY', 'SSH_AUTH_SOCK', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DESKTOP_SESSION') if name in keys]\n"
             "sys.stdout.write('stdout-marker\\n')\n"
             "sys.stdout.write('cwd=' + os.getcwd() + '\\n')\n"
             "sys.stdout.write('QUAL_COMMIT=' + os.environ.get('QUAL_COMMIT', '') + '\\n')\n"
             "sys.stdout.write('QUAL_CONTEXT=' + os.environ.get('QUAL_CONTEXT', '') + '\\n')\n"
             "sys.stdout.write('PATH=' + os.environ.get('PATH', '') + '\\n')\n"
+            "sys.stdout.write('desktop_keys_present=' + ','.join(desktop) + '\\n')\n"
+            "sys.stdout.write('env_exact=' + str(keys == expected) + '\\n')\n"
+            "sys.stdout.write('missing=' + ','.join(sorted(expected - keys)) + '\\n')\n"
+            "sys.stdout.write('extra=' + ','.join(sorted(keys - expected)) + '\\n')\n"
             "sys.stderr.write('stderr-marker\\n')\n"
         )
         token = self.root.name
         argv = systemd_user_argv(
             f"plebian-qual-a2-cwd-{token}",
-            ["python3", "-c", script],
+            ["python3", "-c", script, ",".join(env)],
             work,
             env,
         )
@@ -342,6 +396,12 @@ class QualifyTests(unittest.TestCase):
         self.assertIn("QUAL_COMMIT=abc123", text)
         self.assertIn("QUAL_CONTEXT=clean-console", text)
         self.assertIn("PATH=/usr/local/bin:/usr/bin:/bin", text)
+        self.assertIn("desktop_keys_present=\n", text)
+        self.assertIn("env_exact=True", text)
+        self.assertIn("missing=\n", text)
+        self.assertIn("extra=\n", text)
+        self.assertIn("/usr/bin/env", argv)
+        self.assertIn("-i", argv)
         fail_log = self.root / "fail.log"
         fail_argv = systemd_user_argv(
             f"plebian-qual-a2-fail-{token}",
