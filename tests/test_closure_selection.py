@@ -1572,8 +1572,8 @@ class ClosureSelectionTests(unittest.TestCase):
             record = self._recovery_records(base)[0]
             session.write_bytes((record / "session.env").read_bytes())
             session.with_name("closure.env").unlink()
-            selector = base / "root/usr/local/bin/plebian-os-select-closure"
-            updater = base / "root/usr/local/bin/plebian-os-update"
+            selector = base / "root/usr/bin/plebian-os-select-closure"
+            updater = base / "root/usr/bin/plebian-os-update"
             self.assertTrue(selector.exists() and updater.exists())
             result = self._run(base, "--rollback", env_extra=tagged)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -2743,7 +2743,7 @@ class ClosureSelectionTests(unittest.TestCase):
             clock, original, selected, older, newer = \
                 self._two_selections_in_one_second(base, epoch)
             env = base / "root/etc/pleb/session.env"
-            selector = base / "root/usr/local/bin/plebian-os-select-closure"
+            selector = base / "root/usr/bin/plebian-os-select-closure"
             self.assertTrue(older.name.startswith(
                 f"closure-rollback.{self._record_stamp(epoch)}."), older.name)
             self.assertTrue(newer.name.startswith(
@@ -2830,7 +2830,7 @@ class ClosureSelectionTests(unittest.TestCase):
                     self._two_selections_in_one_second(base, epoch)
                 newer = newer.rename(newer.with_name(name))
                 env = base / "root/etc/pleb/session.env"
-                selector = base / "root/usr/local/bin/plebian-os-select-closure"
+                selector = base / "root/usr/bin/plebian-os-select-closure"
                 installed = (env.read_bytes(), selector.read_bytes())
                 refused = self._run(base, "--rollback", env_extra=clock)
                 self.assertNotEqual(refused.returncode, 0)
