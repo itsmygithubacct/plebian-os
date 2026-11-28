@@ -777,7 +777,7 @@ DEP_GROUPS=(
     # SoundFont the renderer loads. (The player still reaches the image as a
     # hard dependency of libfluidsynth-dev below; disable_audio_holding_user_units
     # in plebian-os-provision.sh is what keeps its unit from running.)
-    "audio|pulseaudio pulseaudio-utils pulsemixer alsa-utils libfluidsynth3 fluid-soundfont-gm libsdl2-2.0-0 libsndfile1"
+    "audio|pulseaudio pulseaudio-utils pulsemixer alsa-utils libfluidsynth3 fluid-soundfont-gm timgm6mb-soundfont libsdl2-2.0-0 libsndfile1"
     # Read-aloud's synthesizer, plus the mbrola runtime its optional quality
     # tier drives. The mbrola *voice databases* (mbrola-us1) are non-free. The
     # image now enables the non-free component, so they are installable — but
