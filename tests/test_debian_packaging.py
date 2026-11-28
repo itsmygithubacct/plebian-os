@@ -312,6 +312,7 @@ class DebianPackagingTests(unittest.TestCase):
             # llama.cpp's first-use build (kilix llama): CPU, Vulkan, OpenBLAS
             "build-essential", "cmake", "pkg-config", "rsync", "glslc",
             "libvulkan-dev", "spirv-headers", "libopenblas-dev", "ffmpeg", "unzip",
+            "mesa-vulkan-drivers (>= 25.0.7-2+deb13u1)",
             "plebian-desktop-base (= ${binary:Version})", "${misc:Depends}",
         })
         self.assertIn("Depends: pleb-desktop (= ${binary:Version}), ${misc:Depends}",
