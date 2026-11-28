@@ -161,7 +161,20 @@ class QualifyTests(unittest.TestCase):
         os.environ["PLEBIAN_QUAL_SYSTEMD_RUN"] = str(wrapper)
         self.addCleanup(os.environ.pop, "PLEBIAN_QUAL_FIXTURE", None)
         self.addCleanup(os.environ.pop, "PLEBIAN_QUAL_SYSTEMD_RUN", None)
-        status = qualify("fixture", self.root, self.evidence, self.sources, fixture_spec=self.spec())
+        temporary = {}
+
+        def runner(command, cwd, log, env):
+            if env.get("QUAL_CONTEXT") in qualify_run.A2_CONTEXTS:
+                path = Path(env["TMPDIR"])
+                self.assertEqual(path, path.resolve())
+                self.assertLess(len(os.fsencode(path)), 32)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700)
+                temporary[cwd.name, env["QUAL_CONTEXT"]] = path
+            return qualify_run._run(command, cwd, log, env)
+
+        status = qualify(
+            "fixture", self.root, self.evidence, self.sources, fixture_spec=self.spec(), runner=runner,
+        )
         payload = json.loads((self.evidence / "GATES.json").read_text())
         self.assertEqual(status, 0, payload)
         self.assertTrue(payload["passed"])
@@ -184,12 +197,13 @@ class QualifyTests(unittest.TestCase):
         self.assertIn("--setenv=QUAL_CONTEXT=clean-console", recorded)
         environment = self.evidence / "scratch" / "environment" / last_lane
         for context in ("live", "clean-console"):
-            for name in ("home", "tmp"):
-                directory = environment / context / name
-                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
-                if context == "clean-console":
-                    key = "HOME" if name == "home" else "TMPDIR"
-                    self.assertIn(f"--setenv={key}={directory}", recorded)
+            directory = environment / context / "home"
+            self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+        self.assertIn(f"--setenv=HOME={environment / 'clean-console' / 'home'}", recorded)
+        self.assertIn(f"--setenv=TMPDIR={temporary[last_lane, 'clean-console']}", recorded)
+        self.assertEqual(len(temporary), len(lanes.LANES) * len(qualify_run.A2_CONTEXTS))
+        self.assertEqual(len(set(temporary.values())), len(temporary))
+        self.assertTrue(all(not path.exists() for path in temporary.values()))
         clean = [row for row in payload["gates"] if row["context"] == "clean-console"]
         self.assertEqual(len(clean), len(lanes.LANES))
 

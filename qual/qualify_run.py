@@ -424,51 +424,55 @@ def qualify(
                     )
                 )
         for context in A2_CONTEXTS:
-            context_root = scratch / "environment" / lane / context
-            home = context_root / "home"
-            temp = context_root / "tmp"
+            home = scratch / "environment" / lane / context / "home"
             _private_dir(home)
-            _private_dir(temp)
-            command_env = _job_env({
-                "HOME": str(home),
-                "TMPDIR": str(temp),
-                "QUAL_COMMIT": commit,
-                "QUAL_CONTEXT": context,
-            })
-            if lane == "kilix-95" and not fixture:
-                kilix_source = clones.get("KILIX_REF")
-                if kilix_source is None:
-                    rows.append(_failed(
-                        "A2", commit, log_dir / context / "runtime.log",
-                        "The pinned Kilix checkout was not staged.\n",
-                        lane=lane, context=context, name="full-with-runtime",
-                    ))
-                    continue
-                command_env["KILIX_HOME"] = str(kilix_source)
-            if context == "clean-console":
-                unit = f"plebian-qual-a2-{lane}-{commit[:12]}"
-                wrapped = []
-                for name, command in checks:
-                    argv = systemd_user_argv(f"{unit}-{name}", command, dest, command_env)
-                    if fixture and os.environ.get("PLEBIAN_QUAL_SYSTEMD_RUN"):
-                        argv = [os.environ["PLEBIAN_QUAL_SYSTEMD_RUN"], *argv]
-                    wrapped.append((name, argv))
-                use = wrapped
-            else:
-                use = checks
-            rows.extend(
-                run_checks(
-                    "A2",
-                    commit,
-                    dest,
-                    use,
-                    log_dir / context,
-                    lane=lane,
-                    context=context,
-                    runner=runner,
-                    env=command_env,
+            # Broker and D-Bus tests put Unix sockets beneath TMPDIR.
+            # A deeply nested evidence path can exceed the socket path limit.
+            with tempfile.TemporaryDirectory(prefix="pq-", dir="/var/tmp") as temp:
+                command_env = _job_env({
+                    "HOME": str(home),
+                    "TMPDIR": temp,
+                    "QUAL_COMMIT": commit,
+                    "QUAL_CONTEXT": context,
+                })
+                if lane == "kilix" and not fixture:
+                    command_env["KILIX_STATE_LIBRARY"] = str(
+                        home / ".local/gpu_terminal/kilix/build/libraries/kilix-state/libkilix-state.so"
+                    )
+                if lane == "kilix-95" and not fixture:
+                    kilix_source = clones.get("KILIX_REF")
+                    if kilix_source is None:
+                        rows.append(_failed(
+                            "A2", commit, log_dir / context / "runtime.log",
+                            "The pinned Kilix checkout was not staged.\n",
+                            lane=lane, context=context, name="full-with-runtime",
+                        ))
+                        continue
+                    command_env["KILIX_HOME"] = str(kilix_source)
+                if context == "clean-console":
+                    unit = f"plebian-qual-a2-{lane}-{commit[:12]}"
+                    wrapped = []
+                    for name, command in checks:
+                        argv = systemd_user_argv(f"{unit}-{name}", command, dest, command_env)
+                        if fixture and os.environ.get("PLEBIAN_QUAL_SYSTEMD_RUN"):
+                            argv = [os.environ["PLEBIAN_QUAL_SYSTEMD_RUN"], *argv]
+                        wrapped.append((name, argv))
+                    use = wrapped
+                else:
+                    use = checks
+                rows.extend(
+                    run_checks(
+                        "A2",
+                        commit,
+                        dest,
+                        use,
+                        log_dir / context,
+                        lane=lane,
+                        context=context,
+                        runner=runner,
+                        env=command_env,
+                    )
                 )
-            )
 
     rows.extend(
         _a3(

@@ -38,15 +38,25 @@ def commands_for(lane: str, workflow_runs: dict[str, str] | None = None) -> list
             ("state-c", ["make", "--no-print-directory", "-C", "third_party/kilix-state", "test"]),
             (
                 "state-python",
-                ["python3", "-m", "unittest", "discover", "-s", "third_party/kilix-state/python/tests", "-p", "test_*.py"],
+                [
+                    "env", "PYTHONPATH=third_party/kilix-state/python/src",
+                    "python3", "-m", "unittest", "discover",
+                    "-s", "third_party/kilix-state/python/tests", "-p", "test_*.py",
+                ],
             ),
             (
                 "telemetry",
-                ["python3", "-m", "unittest", "discover", "-s", "third_party/kilix-telemetry/tests", "-p", "test_*.py"],
+                [
+                    "env", "PYTHONPATH=third_party/kilix-telemetry/src",
+                    "python3", "-m", "unittest", "discover",
+                    "-s", "third_party/kilix-telemetry/tests", "-p", "test_*.py",
+                ],
             ),
             (
                 "transcript",
                 [
+                    "env",
+                    "PYTHONPATH=third_party/kilix-transcript-clean/src:third_party/kilix-transcript-clean/tests",
                     "python3",
                     "-m",
                     "unittest",
