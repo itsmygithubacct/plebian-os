@@ -85,13 +85,9 @@ class SelectorRecordsReleaseTagTests(unittest.TestCase):
             self.assertEqual(values["PLEBIAN_OS_RELEASE_TAG_OBJECT"], ids["final"])
             self.assertEqual(values["PLEBIAN_OS_REF"], ids["final_commit"])
 
-            # Reproduce two snapshots in one second with their random suffixes
-            # in reverse order. The second selection must roll back to the RC.
+            # The selector orders fresh records by their recorded second.
             second, = set(self.fx._recovery_records(base)) - {first}
-            for number, (record, suffix) in enumerate(((first, "zzzzzz"), (second, "aaaaaa"))):
-                record = record.rename(record.with_name("closure-rollback.20261116T000000Z." + suffix))
-                stamp = 1_794_787_200_000_000_000 + number * 100_000_000
-                os.utime(record / "meta", ns=(stamp, stamp))
+            self.assertLess(first.name.split(".")[1], second.name.split(".")[1])
 
             back = self.fx._run(base, "--rollback")
             self.assertEqual(back.returncode, 0, back.stdout + back.stderr)

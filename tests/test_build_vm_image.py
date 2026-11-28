@@ -1481,13 +1481,15 @@ class VmBuilderEnvTests(unittest.TestCase):
         module = ModuleType("kilix_content")
         module.Installer = Installer
         module.default_catalog = lambda: specs
-        with mock.patch.dict(sys.modules, {"kilix_content": module}), \
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"HOME": home}), \
+                mock.patch.dict(sys.modules, {"kilix_content": module}), \
                 mock.patch("builtins.print") as printed:
             exec(vm._catalog_build_script(), {})
 
         self.assertEqual(installed, ["game", "app"])
         self.assertEqual(len(roots), 2)
-        self.assertTrue(all(root.parent.parent == Path.home() for root in roots))
+        self.assertTrue(all(root.parent.parent == Path(home) for root in roots))
         self.assertEqual(len({root.parent for root in roots}), 2)
         self.assertEqual(left_behind, [])
         self.assertTrue(all(not root.parent.exists() for root in roots))
@@ -1518,7 +1520,9 @@ class VmBuilderEnvTests(unittest.TestCase):
         module = ModuleType("kilix_content")
         module.Installer = Installer
         module.default_catalog = lambda: specs
-        with mock.patch.dict(sys.modules, {"kilix_content": module}), \
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"HOME": home}), \
+                mock.patch.dict(sys.modules, {"kilix_content": module}), \
                 mock.patch("builtins.print") as printed, \
                 self.assertRaisesRegex(RuntimeError, "broken: build failed"):
             exec(vm._catalog_build_script(), {})

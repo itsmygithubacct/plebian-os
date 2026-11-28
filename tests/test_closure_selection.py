@@ -1153,11 +1153,16 @@ class ClosureSelectionTests(unittest.TestCase):
             owner.write_bytes(b"owner bytes\x00\xff")
             state = base / "home/.local/gpu_terminal/pleb/state"
             state.mkdir(parents=True)
+            admindir = base / "dpkg"
+            admindir.mkdir()
+            (admindir / "status").touch()
             lock = state / "update.lock"
             fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             try:
-                args = dict(check_ancestry=True, pass_fds=(fd,), env_extra={"PLEB_UPDATE_LOCK_FD": str(fd)})
+                args = dict(check_ancestry=True, pass_fds=(fd,), env_extra={
+                    "PLEB_UPDATE_LOCK_FD": str(fd), "DPKG_ADMINDIR": str(admindir),
+                })
                 refused = self._run(base, "0.1.8", "--offline", **args)
                 self.assertNotEqual(refused.returncode, 0)
                 self.assertIn("has local changes; refusing a whole-stack update", refused.stderr)

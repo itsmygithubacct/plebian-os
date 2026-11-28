@@ -43,6 +43,9 @@ PRELUDE = r"""
 set -euo pipefail
 export PLEBIAN_OS_PROVISION_LIB_ONLY=1
 source "$PROVISION"
+# The default fixture exercises source provisioning. The packaged case
+# overrides this decision explicitly.
+packages_provide_pleb_and_kilix() { return 1; }
 INSTALL_WAYDROID="$WANT_INSTALL_WAYDROID"
 DRY_RUN="$WANT_DRY_RUN"
 WAYDROID_CLOSURE_SHA256="$WANT_CLOSURE_SHA"

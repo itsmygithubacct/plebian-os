@@ -76,12 +76,15 @@ class UpdateLifecycleTests(unittest.TestCase):
         # works on a machine (or CI runner) without /usr/local/bin's selector.
         self.assertLess(UPDATE.index("-h|--help) sed -n"),
                         UPDATE.index('release_keys="$(selected_release_environment_keys)"'))
-        help_result = subprocess.run(
-            ["bash", str(UPDATE_PATH), "--help"],
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        with tempfile.TemporaryDirectory() as admindir:
+            (Path(admindir) / "status").touch()
+            help_result = subprocess.run(
+                ["bash", str(UPDATE_PATH), "--help"],
+                env={**os.environ, "DPKG_ADMINDIR": admindir},
+                text=True,
+                capture_output=True,
+                check=False,
+            )
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         self.assertIn(
             "Usage: plebian-os-update [--restart] [--revalidate-current]",
@@ -1336,7 +1339,11 @@ class SourceCheckoutPreflightTests(unittest.TestCase):
                 subprocess.run(git + ["-c", "user.name=test", "-c", "user.email=test@example.invalid",
                                       "commit", "-qm", "fixture"], check=True)
             data = home / "not-allocated-data"
+            admindir = home / "dpkg"
+            admindir.mkdir()
+            (admindir / "status").touch()
             env = {"HOME": str(home), "PATH": os.environ["PATH"], "LANG": "C",
+                   "DPKG_ADMINDIR": str(admindir),
                    "GPU_TERMINAL_HOME": str(data), "GPU_TERMINAL_SOURCE_HOME": str(home / "sources"),
                    "PLEB_DIR": str(repos["pleb"]), "KILIX_DIR": str(repos["kilix"]),
                    "KILIX95_DIR": str(repos["kilix95"]), "PLEBIAN_OS_DIR": str(repos["os"])}
