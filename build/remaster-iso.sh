@@ -2583,6 +2583,10 @@ if [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ]; then
     image_cmd+=(--tree "$WORK/image-uv:/usr")
 fi
 "${image_cmd[@]}"
+# The image package owns these bytes now. Release the private staging trees
+# before copying the signed package repository and writing the finished ISO.
+rm -rf -- "$WORK/paradee-venv" "$WORK/paradee-wheels" "$WORK/image-ollama" \
+    "$WORK/image-pocket-converter" "$WORK/image-diarization" "$WORK/image-uv"
 image_payload_package="$(dpkg-deb -f "$image_deb" Package)"
 image_payload_version="$(dpkg-deb -f "$image_deb" Version)"
 image_payload_arch="$(dpkg-deb -f "$image_deb" Architecture)"
@@ -2594,6 +2598,7 @@ echo "==> adding the pinned Debian and project dependencies"
 "$HERE/build/fetch-disc-closure.sh" --project "$pkg_debs"
 echo "==> signing the installer package repository"
 "$HERE/build/write-disc-apt.sh" "$pkg_debs" "$EXTRACT/plebian-os/apt"
+rm -rf -- "$pkg_debs"
 
 echo "==> refreshing installer media checksums"
 python3 "$INSTALLER_BRANDER" refresh-md5 "$EXTRACT"
