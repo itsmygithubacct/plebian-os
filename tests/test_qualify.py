@@ -352,6 +352,28 @@ class QualifyTests(unittest.TestCase):
         source_ref = subprocess.check_output(["git", "-C", source, "branch", "--show-current"], text=True)
         self.assertEqual(source_ref.strip(), "local-qa")
 
+    def test_shallow_local_source_falls_back_to_full_history(self):
+        key = "PLEBIAN_OS_REF"
+        source = self.sources[key]
+        previous = self.repos[key]
+        subprocess.run(
+            ["git", "-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "commit", "--allow-empty", "-m", "candidate"],
+            check=True, capture_output=True,
+        )
+        pin = subprocess.check_output(["git", "-C", source, "rev-parse", "HEAD"], text=True).strip()
+        shallow = self.root / "shallow"
+        subprocess.run(["git", "clone", "--depth", "1", source.as_uri(), shallow],
+                       check=True, capture_output=True)
+        dest = self.evidence / "scratch" / "exact"
+        with self.assertRaisesRegex(SystemExit, "incomplete history"):
+            scratch_clone(shallow, dest, pin)
+        catalog = {key: qualify_run.load_catalog(self.root / "qual" / "catalog.json")[0]}
+        complete = qualify_run._source_for(key, pin, {key: shallow}, catalog, self.evidence / "objects")
+        scratch_clone(complete, dest, pin)
+        history = subprocess.check_output(["git", "-C", dest, "rev-list", "--all"], text=True)
+        self.assertEqual(history.splitlines(), [pin, previous])
+
     def test_unprivileged_production_run_does_not_pass_the_release_gate(self):
         def runner(command, cwd, log, env):
             log.parent.mkdir(parents=True, exist_ok=True)

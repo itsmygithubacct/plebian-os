@@ -96,9 +96,20 @@ def _git_022(args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _complete_history(repo: Path, commit: str) -> bool:
+    if rev_parse(repo, commit) != commit:
+        return False
+    shallow = run(repo, "rev-parse", "--is-shallow-repository", check=False)
+    if shallow.returncode != 0 or shallow.stdout.strip() != "false":
+        return False
+    return run(repo, "rev-list", "--quiet", commit, check=False).returncode == 0
+
+
 def scratch_clone(source: Path, dest: Path, commit: str) -> None:
     if dest.exists():
         raise SystemExit(f"refusing to reuse scratch clone {dest}")
+    if not _complete_history(source, commit):
+        raise SystemExit(f"refusing: source has incomplete history for {commit}: {source}")
     _ensure_clone_parent(dest.parent)
     # The recursive hygiene scanner examines all refs. Fetch only the pinned
     # commit and its ancestry so source checkout branches cannot enter a run.
@@ -120,6 +131,8 @@ def scratch_clone(source: Path, dest: Path, commit: str) -> None:
     head = rev_parse(dest, "HEAD")
     if head != commit:
         raise SystemExit(f"refusing: scratch HEAD {head} != {commit}")
+    if not _complete_history(dest, commit):
+        raise SystemExit(f"refusing: scratch history is incomplete for {commit}")
     if porcelain(dest).strip():
         raise SystemExit(f"refusing: scratch tree {dest} is not clean")
 
@@ -290,8 +303,8 @@ def _materialize_submodules(dest: Path, sources: dict[str, Path], scratch: Path,
         except SystemExit as error:
             return str(error)
         source = sources.get(url) or sources.get(path)
-        if source is None or rev_parse(source, sha) != sha:
-            source = open_objects(url, sha, source, scratch / "submodules")
+        if source is None or not _complete_history(source, sha):
+            source = open_objects(url, sha, None, scratch / "submodules")
         if source is None:
             return f"submodule {path} {sha} is not available"
         target = dest / path
@@ -469,7 +482,7 @@ def qualify(
 
 def _source_for(key: str, commit: str, sources: dict[str, Path], catalog: dict, scratch: Path) -> Path:
     local = sources.get(key)
-    if local is not None and rev_parse(local, commit) == commit:
+    if local is not None and _complete_history(local, commit):
         return local
     spec = catalog.get(key)
     if spec is None:
