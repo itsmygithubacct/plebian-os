@@ -726,12 +726,38 @@ ollama_carrier_required() {
     }'
 }
 
+# The one download location a release manifest may name for the carrier: a
+# Plebian-OS release asset whose file name is the pinned runtime generation.
+OLLAMA_CARRIER_URL_PATTERN='^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz$'
+
+# Print the manifest's carrier URL; fail unless there is exactly one line and
+# it names the canonical release asset.
+ollama_carrier_url_from_manifest() {
+    local manifest="$1" count url
+    count="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" { n++ } END { print n + 0 }' "$manifest")" \
+        || return 1
+    [ "$count" = 1 ] || return 1
+    url="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" { print substr($0, index($0, "=") + 1) }' "$manifest")" \
+        || return 1
+    [[ "$url" =~ $OLLAMA_CARRIER_URL_PATTERN ]] || return 1
+    printf '%s\n' "$url"
+}
+
+ollama_carrier_generation_from_manifest() {
+    local url generation=ollama-0.32.14-kilix-unix-vulkan-r1
+    if url="$(ollama_carrier_url_from_manifest "$1")"; then
+        generation="${url##*/}"
+        generation="${generation%.tar.xz}"
+    fi
+    printf '%s\n' "$generation"
+}
+
 # The 0.2.2 Ollama runtime is mandatory and offline. Resolve and verify its
 # release inputs before the log file, apt, users, services, or checkouts change.
 ollama_carrier_receipt_matches_manifest() {
     local receipt="$1" manifest="$2" metadata
     local expected_bytes expected_digest receipt_bytes receipt_digest
-    local schema runtime service active weights
+    local schema runtime service active weights expected_runtime
     [ -f "$receipt" ] && [ ! -L "$receipt" ] || return 1
     metadata="$(stat -c '%u:%a:%h' -- "$receipt" 2>/dev/null)" || return 1
     [ "$metadata" = 0:644:1 ] || return 1
@@ -746,12 +772,13 @@ ollama_carrier_receipt_matches_manifest() {
     active="$(awk -F= '$1 == "service_active" { n++; value=substr($0, index($0, "=") + 1) } END { if (n == 1) print value }' "$receipt")"
     weights="$(awk -F= '$1 == "model_weights_carried" { n++; value=substr($0, index($0, "=") + 1) } END { if (n == 1) print value }' "$receipt")"
 
+    expected_runtime="$(ollama_carrier_generation_from_manifest "$manifest")"
     [[ "$expected_bytes" =~ ^[1-9][0-9]*$ ]] \
         && [[ "$expected_digest" =~ ^[0-9a-f]{64}$ ]] \
         && [ "$receipt_bytes" = "$expected_bytes" ] \
         && [ "$receipt_digest" = "$expected_digest" ] \
         && [ "$schema" = plebian.ollama-runtime-carrier-install/v1 ] \
-        && [ "$runtime" = ollama-0.32.14-kilix-unix-vulkan-r1 ] \
+        && [ "$runtime" = "$expected_runtime" ] \
         && [ "$service" = plebian-os-ollama.service ] \
         && [ "$active" = yes ] \
         && [ "$weights" = false ]
@@ -8289,26 +8316,10 @@ reconcile_apt_sources_and_exit() {
 # sourcing this file as root (see install_ollama_runtime_update there). First
 # boot calls install_ollama_runtime_from_carrier at its own place below.
 
-# The one download location a release manifest may name for the carrier: a
-# Plebian-OS release asset whose file name is the pinned runtime generation.
-OLLAMA_CARRIER_URL_PATTERN='^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz$'
 # Exit status of install_ollama_runtime_for_update when it changed nothing
 # because the carrier could not be obtained (EX_TEMPFAIL): the update warns
 # and the next one tries again.
 OLLAMA_CARRIER_UNAVAILABLE=75
-
-# Print the manifest's carrier URL; fail unless there is exactly one line and
-# it names the canonical release asset.
-ollama_carrier_url_from_manifest() {
-    local manifest="$1" count url
-    count="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" { n++ } END { print n + 0 }' "$manifest")" \
-        || return 1
-    [ "$count" = 1 ] || return 1
-    url="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" { print substr($0, index($0, "=") + 1) }' "$manifest")" \
-        || return 1
-    [[ "$url" =~ $OLLAMA_CARRIER_URL_PATTERN ]] || return 1
-    printf '%s\n' "$url"
-}
 
 # Fixed tools, no curlrc, HTTPS-only redirects, one bounded attempt. The kernel
 # file-size limit holds the file to the pinned size even when the response
@@ -8436,12 +8447,13 @@ install_ollama_runtime_from_carrier() {
         ' "$manifest" || die "Ollama release manifest version does not match PLEBIAN_OS_VERSION=$PLEBIAN_OS_VERSION"
     local staging_root=/var/lib/plebian-os/session
     local receipt=/var/lib/plebian-os/ollama-runtime-carrier.receipt
-    local work receipt_tmp bytes digest
+    local work="" receipt_tmp bytes digest runtime
 
     log "installing the pinned $PLEBIAN_OS_VERSION Ollama runtime from its offline carrier"
     if [ "$DRY_RUN" = 1 ]; then
         echo "    + verify the installed runtime and receipt against $manifest; enable the service and return when they match"
-        echo "    + otherwise verify the retained carrier size and SHA-256 against $manifest"
+        echo "    + prepare a verified package-owned CUDA runtime when selected"
+        echo "    + otherwise verify the retained archive against $manifest"
         echo "    + safely extract into a private temporary directory"
         echo "    + $installer --closure <verified temporary closure>"
         echo "    + systemctl enable --now plebian-os-ollama.service"
@@ -8473,30 +8485,53 @@ install_ollama_runtime_from_carrier() {
         return 0
     fi
 
-    [ -f "$archive" ] && [ ! -L "$archive" ] \
-        || die "the offline Ollama carrier is missing or unsafe: $archive"
+    runtime="$(ollama_carrier_generation_from_manifest "$manifest")"
+    if [ "$runtime" = ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1 ]; then
+        local prepared
+        prepared="$(python3 "$installer" --prepare-packaged-cuda)" \
+            && [ "$prepared" = "$runtime" ] \
+            || die "could not prepare the selected CUDA image package"
+        log "using the verified CUDA runtime installed by the image package"
+        bytes="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES" { print $2 }' "$manifest")"
+        digest="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256" { print $2 }' "$manifest")"
+    else
+        [ -f "$archive" ] && [ ! -L "$archive" ] \
+            || die "the offline Ollama carrier is missing or unsafe: $archive"
 
-    install -d -o root -g root -m 0700 "$staging_root"
-    [ -d "$staging_root" ] && [ ! -L "$staging_root" ] \
-        && [ "$(stat -c '%u:%a' "$staging_root")" = 0:700 ] \
-        || die "Ollama carrier staging directory is not private root storage"
-    work="$(mktemp -d "$staging_root/ollama-carrier.XXXXXX")" \
-        || die "could not create private Ollama carrier staging directory"
-    chmod 0700 "$work"
+        install -d -o root -g root -m 0700 "$staging_root"
+        [ -d "$staging_root" ] && [ ! -L "$staging_root" ] \
+            && [ "$(stat -c '%u:%a' "$staging_root")" = 0:700 ] \
+            || die "Ollama carrier staging directory is not private root storage"
+        work="$(mktemp -d "$staging_root/ollama-carrier.XXXXXX")" \
+            || die "could not create private Ollama carrier staging directory"
+        chmod 0700 "$work"
 
-    if ! python3 "$installer" --manifest "$manifest" --expected-version "$PLEBIAN_OS_VERSION" \
-        --extract-carrier "$archive" --destination "$work/closure"; then
-        rm -rf -- "$work"
-        die "Ollama carrier verification or safe extraction failed"
+        if ! python3 "$installer" --manifest "$manifest" --expected-version "$PLEBIAN_OS_VERSION" \
+            --extract-carrier "$archive" --destination "$work/closure"; then
+            rm -rf -- "$work"
+            die "Ollama carrier verification or safe extraction failed"
+        fi
+        if ! python3 "$installer" --closure "$work/closure"; then
+            rm -rf -- "$work"
+            die "offline Ollama runtime installation failed"
+        fi
+        bytes="$(stat -c '%s' -- "$archive")" \
+            || die "could not record the verified Ollama carrier size"
+        digest="$(sha256sum -- "$archive" | cut -d' ' -f1)" \
+            || die "could not record the verified Ollama carrier digest"
     fi
-    if ! python3 "$installer" --closure "$work/closure"; then
-        rm -rf -- "$work"
-        die "offline Ollama runtime installation failed"
+    local service_failed=0
+    systemctl daemon-reload || service_failed=1
+    if [ "$service_failed" = 0 ]; then
+        if [ "$runtime" = ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1 ]; then
+            { systemctl enable plebian-os-ollama.service \
+                && systemctl restart plebian-os-ollama.service; } || service_failed=1
+        else
+            systemctl enable --now plebian-os-ollama.service || service_failed=1
+        fi
     fi
-    if ! systemctl daemon-reload \
-        || ! systemctl enable --now plebian-os-ollama.service \
-        || ! systemctl is-active --quiet plebian-os-ollama.service; then
-        rm -rf -- "$work"
+    if [ "$service_failed" != 0 ] || ! systemctl is-active --quiet plebian-os-ollama.service; then
+        [ -z "$work" ] || rm -rf -- "$work"
         die "Ollama system service could not be enabled and started"
     fi
 
@@ -8504,25 +8539,21 @@ install_ollama_runtime_from_carrier() {
     [ -d /var/lib/plebian-os ] && [ ! -L /var/lib/plebian-os ] \
         && [ "$(stat -c '%u' /var/lib/plebian-os)" = 0 ] \
         || die "Ollama carrier receipt directory is not root-controlled"
-    bytes="$(stat -c '%s' -- "$archive")" \
-        || die "could not record the verified Ollama carrier size"
-    digest="$(sha256sum -- "$archive" | cut -d' ' -f1)" \
-        || die "could not record the verified Ollama carrier digest"
     receipt_tmp="$(mktemp /var/lib/plebian-os/.ollama-carrier-receipt.XXXXXX)" \
         || die "could not stage the Ollama carrier receipt"
     {
         printf '%s\n' 'schema=plebian.ollama-runtime-carrier-install/v1'
         printf 'carrier_bytes=%s\n' "$bytes"
         printf 'carrier_sha256=%s\n' "$digest"
-        printf '%s\n' 'runtime=ollama-0.32.14-kilix-unix-vulkan-r1'
+        printf 'runtime=%s\n' "$runtime"
         printf '%s\n' 'service=plebian-os-ollama.service'
         printf '%s\n' 'service_active=yes' 'model_weights_carried=false'
     } > "$receipt_tmp"
     chown root:root "$receipt_tmp"
     chmod 0644 "$receipt_tmp"
     mv -fT "$receipt_tmp" "$receipt"
-    rm -rf -- "$work"
-    log "Ollama runtime installed offline; carrier retained at $archive; receipt: $receipt"
+    [ -z "$work" ] || rm -rf -- "$work"
+    log "Ollama runtime ready; receipt: $receipt"
 }
 
 # A packaged machine updates with apt and has no closure selector. A checkout

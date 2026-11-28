@@ -86,6 +86,7 @@ OWNED_EXTRAS = {
     "/etc/systemd/system/plebian-os-offline-network.service",
     "/etc/systemd/system/plebian-os-ollama.service",
     "/usr/bin/ollama",
+    "/usr/share/plebian-os/ollama/cuda-carrier-layout.json",
     "/usr/share/plebian-os/apt/trixie-backports.sources",
 }
 
@@ -140,7 +141,7 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 30)
         self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
-        self.assertEqual(len(rows), 65)
+        self.assertEqual(len(rows), 66)
         self.assertNotIn(
             ("plebian-os-tools", "0755",
              "provision/plebian-os-select-closure.sh",

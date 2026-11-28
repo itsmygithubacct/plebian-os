@@ -26,8 +26,8 @@ def main() -> None:
         parser.error("the CUDA carrier is awaiting release approval")
     if cuda:
         name = runtime["CUDA_GENERATION_NAME"]
-        wrapper = f'#!/bin/sh\nset -eu\nexec /usr/lib/plebian-os/ollama/{name}/usr/bin/ollama "$@"\n'
-        layout = runtime["CUDA_CARRIER_LAYOUT"]
+        wrapper = runtime["CUDA_WRAPPER_SOURCE"]
+        layout = runtime["cuda_layout"]()
         generated = {}
     else:
         name = runtime["GENERATION_NAME"]
@@ -51,7 +51,9 @@ def main() -> None:
         doc_tree = args.output / "doc"
         shutil.copytree(generation / runtime["NOTICE_ROOT"], doc_tree / "notices")
         shutil.copyfile(generation / runtime["BUILD_CLOSURE"], doc_tree / "BUILD-CLOSURE")
-        if not cuda:
+        if cuda:
+            (args.output / "cuda-default.conf").write_bytes(runtime["CUDA_PROFILE_SOURCE"])
+        else:
             (doc_tree / "RELEASE-DISPOSITION").write_text(
                 runtime["RELEASE_DISPOSITION_SOURCE"], encoding="ascii"
             )

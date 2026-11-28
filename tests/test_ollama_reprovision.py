@@ -18,6 +18,17 @@ def extract_shell_function(source: str, name: str) -> str:
     return source[start:end]
 
 
+def carrier_identity_functions(source: str) -> str:
+    pattern, = [line for line in source.splitlines() if line.startswith("OLLAMA_CARRIER_URL_PATTERN=")]
+    return "\n".join((
+        pattern,
+        extract_shell_function(source, "ollama_carrier_required"),
+        extract_shell_function(source, "ollama_carrier_url_from_manifest"),
+        extract_shell_function(source, "ollama_carrier_generation_from_manifest"),
+        extract_shell_function(source, "ollama_carrier_receipt_matches_manifest"),
+    ))
+
+
 def point_carrier_paths_at(text: str, directory: str, installer: str) -> str:
     """Point a sourced provision slice at one fixture directory.
 
@@ -49,13 +60,10 @@ class OllamaReprovisionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         source = PROVISION.read_text()
-        receipt_function = extract_shell_function(
-            source, "ollama_carrier_receipt_matches_manifest"
-        )
         install_function = extract_shell_function(
             source, "install_ollama_runtime_from_carrier"
         )
-        cls.ollama_functions = extract_shell_function(source, "ollama_carrier_required") + "\n" + receipt_function + "\n" + install_function
+        cls.ollama_functions = carrier_identity_functions(source) + "\n" + install_function
         preflight_start = source.index("preflight_ollama_carrier() {")
         preflight_end = source.index('\n}\n\nscan_ollama_carrier_arguments "$@"', preflight_start) + 2
         cls.preflight_function = source[preflight_start:preflight_end]
@@ -131,6 +139,8 @@ class OllamaReprovisionTests(unittest.TestCase):
             "case \" $* \" in\n"
             "  *\" --verify \"*) printf 'verify\\n' >>\"$FIXTURE_CALLS\"; "
             "    [ -f \"$FIXTURE_VERIFY_OK\" ] ;;\n"
+            "  *\" --prepare-packaged-cuda \"*) printf 'prepare\\n' >>\"$FIXTURE_CALLS\"; "
+            "    printf '%s\\n' 'ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1' ;;\n"
             "  *\" --extract-carrier \"*) printf 'extract\\n' >>\"$FIXTURE_CALLS\"; exit 0 ;;\n"
             "  *\" --closure \"*) printf 'closure\\n' >>\"$FIXTURE_CALLS\"; exit 0 ;;\n"
             "  *) echo \"unexpected python3 fixture command: $*\" >&2; exit 99 ;;\n"
@@ -211,6 +221,32 @@ class OllamaReprovisionTests(unittest.TestCase):
                 2,
             )
 
+    def test_packaged_cuda_starts_once_and_reuses_its_receipt(self):
+        with tempfile.TemporaryDirectory() as td:
+            fixture = self.make_fixture(Path(td), with_carrier=False)
+            generation = "ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1"
+            fixture["prelude"] = fixture["prelude"].replace("PLEBIAN_OS_VERSION=0.2.2", "PLEBIAN_OS_VERSION=0.2.4")
+            (fixture["archive"].parent / "ollama-release.env").write_text(
+                "PLEBIAN_OS_VERSION=0.2.4\n"
+                "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES=606746364\n"
+                f"PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256={'a' * 64}\n"
+                "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL="
+                f"https://github.com/itsmygithubacct/plebian-os/releases/download/v0.2.4-rc1/{generation}.tar.xz\n"
+            )
+            result = self.run_fixture(
+                fixture,
+                "install_ollama_runtime_from_carrier\n"
+                'touch "$FIXTURE_VERIFY_OK"\n'
+                "install_ollama_runtime_from_carrier\n",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"runtime={generation}\n", fixture["receipt"].read_text())
+            calls = fixture["calls"].read_text().splitlines()
+            self.assertEqual(calls.count("prepare"), 1)
+            self.assertEqual(calls.count("systemctl restart plebian-os-ollama.service"), 1)
+            self.assertNotIn("extract", calls)
+            self.assertNotIn("closure", calls)
+
     def test_unverified_runtime_without_carrier_fails_closed(self):
         with tempfile.TemporaryDirectory() as td:
             fixture = self.make_fixture(Path(td), with_carrier=False)
@@ -257,13 +293,10 @@ class OllamaCarrierPreflightTests(unittest.TestCase):
         scanner_start = source.index("scan_ollama_carrier_arguments() {")
         scanner_end = source.index("\n}\n\n# The 0.2.2 Ollama runtime", scanner_start) + 2
         cls.argument_scanner = source[scanner_start:scanner_end]
-        receipt_function = extract_shell_function(
-            source, "ollama_carrier_receipt_matches_manifest"
-        )
         pin_start = source.index("ollama_verify_carrier_pins() {")
         start = source.index("preflight_ollama_carrier() {")
         end = source.index('\n}\n\nscan_ollama_carrier_arguments "$@"', start) + 2
-        cls.preflight_function = extract_shell_function(source, "ollama_carrier_required") + "\n" + receipt_function + "\n" + source[pin_start:end]
+        cls.preflight_function = carrier_identity_functions(source) + "\n" + source[pin_start:end]
         cls.install_function = extract_shell_function(
             source, "install_ollama_runtime_from_carrier"
         )

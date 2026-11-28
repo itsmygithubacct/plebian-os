@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import lzma
 import os
 from pathlib import Path, PurePosixPath
@@ -280,103 +281,31 @@ class CarrierLayout(NamedTuple):
 
 
 CUDA_GENERATION_NAME = "ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1"
+INSTALLED_MANIFEST = Path("/usr/share/plebian-os/ollama-release.env")
+CUDA_PROFILE_PATH = SYSTEMD_UNIT.parent / (SYSTEMD_UNIT.name + ".d") / "50-cuda-default.conf"
+CUDA_PROFILE_SOURCE = b"[Service]\nEnvironment=OLLAMA_VULKAN=\n"
+CUDA_WRAPPER_SOURCE = WRAPPER_SOURCE.replace(GENERATION_NAME, CUDA_GENERATION_NAME)
+
 CUDA_CARRIER_PIN = (
     606_746_364,
     "af111a89a22ba348ea77ff3a7a810afd127b1862c090c886242b44bf6fe00ee1",
 )
-CUDA_CARRIER_LAYOUT = CarrierLayout(
-    max_unpacked_bytes=985_101_027,
-    max_members=356,
-    runtime_files={
-        PurePosixPath(name): (size, digest)
-        for name, size, digest in (
-            ("usr/bin/ollama", 40_315_848,
-             "e35e0abe3786a1f17089a1ab7c24e67d62b424b07ed09a873526e0df63566c39"),
-            ("usr/lib/ollama/CPP_HTTPLIB_LICENSE", 1_075,
-             "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"),
-            ("usr/lib/ollama/LLAMA_CPP_LICENSE", 1_078,
-             "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"),
-            ("usr/lib/ollama/LLAMA_CPP_VENDORS_LICENSE", 7_257,
-             "eb17b411e39c75c4ac40916d66e39287ee9723b8bbe54daf020fc27acf670c11"),
-            ("usr/lib/ollama/cuda_v13/libcublas.so.13", 54_502_040,
-             "bdcdcd88306621a8d6748b2750b14ad9c73fd80c8085d6a122bf39a6e9dd1375"),
-            ("usr/lib/ollama/cuda_v13/libcublasLt.so.13", 513_446_912,
-             "db5c748bc095423401029c00294fb8eb3c721c75c363f3d8b744b7c274504ae0"),
-            ("usr/lib/ollama/cuda_v13/libcudart.so.13", 806_720,
-             "be114eaabb3f3251cf30b6e334be5e8c3cf1b12c0a11c17295a810dd83cc141a"),
-            ("usr/lib/ollama/cuda_v13/libggml-cuda.so", 294_028_128,
-             "bfe9c2a62647b22d4835051bd6707fa13d2c6f1c996201dba76df3f74a7f22f4"),
-            ("usr/lib/ollama/libggml-base.so.0.29.0", 920_648,
-             "322354356fd8cbaad13e1fc9e3729f128455f6ab87ec429908e2c196f4f67c93"),
-            ("usr/lib/ollama/libggml-cpu-alderlake.so", 1_432_472,
-             "119a93d7ca3b032caff37c41572d3476edb8a0915a8c8755b39594140637ab28"),
-            ("usr/lib/ollama/libggml-cpu-cannonlake.so", 1_614_616,
-             "561613301cefed4ff0d632dd972fd5fb90bfcdfc9e7c381cc7e7ef77c63e2135"),
-            ("usr/lib/ollama/libggml-cpu-cascadelake.so", 1_626_608,
-             "a63c2d6ab96bd41c3a2e4cdf789784e2053c0e1c3f6ceb69e8d58d5206c2d160"),
-            ("usr/lib/ollama/libggml-cpu-cooperlake.so", 1_626_776,
-             "66422ef039720cb1dea1f49be594d80ef483195dd98205f5fd462e4390266d20"),
-            ("usr/lib/ollama/libggml-cpu-haswell.so", 1_432_472,
-             "1a77612d1afbe18fa7171452330e9226cb3c1dbfcf445603c6293a0f0f715dc8"),
-            ("usr/lib/ollama/libggml-cpu-icelake.so", 1_626_608,
-             "ee7346e92d60dacbb9adcc8a9a6dc1e6986fcc7f316838993cdd70647be1535d"),
-            ("usr/lib/ollama/libggml-cpu-ivybridge.so", 1_372_160,
-             "1248c74742e183f6bc0f9e119205be400381d33d553d57948ba6a494ec16a193"),
-            ("usr/lib/ollama/libggml-cpu-piledriver.so", 1_363_968,
-             "d7c6b3b3b02574d82032a8cabbee7593716a75deadce06e866e773aa2bef4946"),
-            ("usr/lib/ollama/libggml-cpu-sandybridge.so", 1_367_112,
-             "5ac8d14205550f4ad70f1a4504e061835dc103ab6c53349c12b9f8016320d970"),
-            ("usr/lib/ollama/libggml-cpu-sapphirerapids.so", 1_934_560,
-             "c3da9399cc261e29b9c590791442fb21e3012a26d7864264a8c3e6d6cf7a2b6e"),
-            ("usr/lib/ollama/libggml-cpu-skylakex.so", 1_614_616,
-             "99ff317d8f3b60fb7555878100fcc4c07f5e7bc8be2c84a536200b64e767a420"),
-            ("usr/lib/ollama/libggml-cpu-sse42.so", 1_040_288,
-             "0a4eb6af689e41ebdc00ed3012481f6c87d1a4b655a9e5964bbe18e16964d06b"),
-            ("usr/lib/ollama/libggml-cpu-x64.so", 1_019_928,
-             "4dd2d893ec29f1b47828284c0b22ad19dd0c0bb3b9ae7a3fcf7f53db86e63953"),
-            ("usr/lib/ollama/libggml-cpu-zen4.so", 1_626_776,
-             "e2fe0255ab396709572af1ba5538dd43f1b50ae96bea688b3a628e6b471ffb82"),
-            ("usr/lib/ollama/libggml.so.0.29.0", 51_320,
-             "d70d86943aa66c9eca0ae10965be2818e2ea7b08e5fc7729e7a4ca4debca67c8"),
-            ("usr/lib/ollama/libllama-common.so.0.9.0", 6_281_832,
-             "b4b957658a14cae5d2dfa8989d4213bf8b6710fd985cf19be4608f27ecde303d"),
-            ("usr/lib/ollama/libllama-quantize-impl.so", 84_080,
-             "25865a2b8b2c6e95aea2d9b8350ea225461f7dd485573e1998e85361ba7c99ef"),
-            ("usr/lib/ollama/libllama-server-impl.so", 4_464_648,
-             "dd6144b8ae8bc9fce6d9604f060aa7a449589e74640ea93164cb7ccfce1caa25"),
-            ("usr/lib/ollama/libllama.so.0.9.0", 5_665_528,
-             "fb38398efc1918525553882d71f7d3cfaf7cb8fedefd3c74a2e1cd764520d516"),
-            ("usr/lib/ollama/libmtmd.so.0.9.0", 2_205_248,
-             "be56de9cbbfce1e512d78ffaf724ecb01f84fa95ac2ad8bf31fc518337a4c7a1"),
-            ("usr/lib/ollama/llama-quantize", 17_920,
-             "846060057ba3c34561a965db50e26b680ebd057980a315c9c5387fdb39656129"),
-            ("usr/lib/ollama/llama-server", 17_920,
-             "b935d9c7d2173a1fd70774fce04472961fcaff426b051f02f16fc0bf291b6ba1"),
-            ("usr/lib/ollama/vulkan/libggml-vulkan.so", 41_002_008,
-             "77fccf16b6ed979de500362902a401fa5b7e4aaf6b184e9e1819d18707c9a172"),
-        )
-    },
-    runtime_links={
-        PurePosixPath("usr/lib/ollama", name): target
-        for name, target in (
-            ("libggml-base.so", "libggml-base.so.0"),
-            ("libggml-base.so.0", "libggml-base.so.0.29.0"),
-            ("libggml.so", "libggml.so.0"),
-            ("libggml.so.0", "libggml.so.0.29.0"),
-            ("libllama-common.so", "libllama-common.so.0"),
-            ("libllama-common.so.0", "libllama-common.so.0.9.0"),
-            ("libllama.so", "libllama.so.0"),
-            ("libllama.so.0", "libllama.so.0.9.0"),
-            ("libmtmd.so", "libmtmd.so.0"),
-            ("libmtmd.so.0", "libmtmd.so.0.9.0"),
-        )
-    },
-    closure_size=2_238,
-    closure_digest="f621b783645723362f53bd8d015741d4aefeae29a03a357b19fb024cbae01b77",
-    notice_size=14_520,
-    notice_digest="99545f7d78e9515690d4bb729bdebe85895973bd14514ea1f44c0f1aff449991",
-    notice_count=113,
-)
+CUDA_LAYOUT_SIZE = 5_442
+CUDA_LAYOUT_SHA256 = "64d1f29496cbceacd3b91b58e0ed3fc6ee55a0deb64a5ceb3370507844052a84"
+
+
+def cuda_layout() -> CarrierLayout:
+    source = Path(__file__).with_name("ollama") / "cuda-carrier-layout.json"
+    if not os.path.lexists(source):
+        source = Path("/usr/share/plebian-os/ollama/cuda-carrier-layout.json")
+    values = json.loads(read_exact_file(source, size=CUDA_LAYOUT_SIZE, digest=CUDA_LAYOUT_SHA256))
+    values["runtime_files"] = {
+        PurePosixPath(name): tuple(item) for name, item in values["runtime_files"].items()
+    }
+    values["runtime_links"] = {
+        PurePosixPath(name): target for name, target in values["runtime_links"].items()
+    }
+    return CarrierLayout(**values)
 
 
 def legacy_layout() -> CarrierLayout:
@@ -770,7 +699,7 @@ def inspect_carrier_archive(payload: BinaryIO, layout: CarrierLayout) -> tuple[d
 def extract_carrier_archive(path: Path, manifest: Path, destination: Path,
                             expected_version: str | None = None) -> None:
     expected_size, expected_hash = read_carrier_pin(manifest, expected_version)
-    layout = CUDA_CARRIER_LAYOUT if (expected_size, expected_hash) == CUDA_CARRIER_PIN else legacy_layout()
+    layout = cuda_layout() if (expected_size, expected_hash) == CUDA_CARRIER_PIN else legacy_layout()
     parent = destination.parent
     try:
         parent_info = parent.lstat()
@@ -1434,6 +1363,10 @@ def verify_service_assets() -> None:
         fail("obsolete managed Ollama launcher is still installed")
     ensure_ollama_account(repair=False)
     sync_public_notices(repair=False)
+    verify_service_state()
+
+
+def verify_service_state() -> None:
     for action in ("is-enabled", "is-active"):
         result = subprocess.run(
             ["/usr/bin/systemctl", action, "--quiet", SERVICE_NAME],
@@ -1448,12 +1381,17 @@ def verify_service_assets() -> None:
             fail(f"Ollama system service is not {action}")
 
 
-def sync_public_notices(*, repair: bool) -> bool:
-    source_root = GENERATION.joinpath(*NOTICE_ROOT.parts)
+def sync_public_notices(*, repair: bool, generation: Path | None = None,
+                        layout: CarrierLayout | None = None) -> bool:
+    if generation is None:
+        generation = GENERATION
+    if layout is None:
+        layout = legacy_layout()
+    source_root = generation.joinpath(*NOTICE_ROOT.parts)
     manifest_path = source_root / "SHA256SUMS"
     records = parse_notice_manifest(read_exact_file(
-        manifest_path, size=NOTICE_MANIFEST_SIZE, digest=NOTICE_MANIFEST_SHA256
-    ))
+        manifest_path, size=layout.notice_size, digest=layout.notice_digest
+    ), layout.notice_count)
     if repair:
         ensure_root_path(PUBLIC_DOC_ROOT, final_mode=0o755)
         ensure_root_path(PUBLIC_NOTICE_ROOT, final_mode=0o755)
@@ -1464,18 +1402,18 @@ def sync_public_notices(*, repair: bool) -> bool:
         require_root_directory(PUBLIC_NOTICE_ROOT)
         if stat.S_IMODE(PUBLIC_NOTICE_ROOT.lstat().st_mode) != 0o755:
             fail("installed notice root mode is not 0755")
-    build_closure_source = GENERATION.joinpath(*BUILD_CLOSURE.parts)
+    build_closure_source = generation.joinpath(*BUILD_CLOSURE.parts)
     build_closure_payload = read_exact_file(
         build_closure_source,
-        size=BUILD_CLOSURE_SIZE,
-        digest=BUILD_CLOSURE_SHA256,
+        size=layout.closure_size,
+        digest=layout.closure_digest,
     )
     changed = False
     if os.path.lexists(PUBLIC_BUILD_CLOSURE):
         digest_file(
             PUBLIC_BUILD_CLOSURE,
-            expected_size=BUILD_CLOSURE_SIZE,
-            expected_hash=BUILD_CLOSURE_SHA256,
+            expected_size=layout.closure_size,
+            expected_hash=layout.closure_digest,
             expected_owner=0,
             expected_mode=0o644,
         )
@@ -1483,27 +1421,30 @@ def sync_public_notices(*, repair: bool) -> bool:
         changed |= _publish_fixed_file(PUBLIC_BUILD_CLOSURE, build_closure_payload, 0o644)
     else:
         fail(f"installed build closure is missing: {PUBLIC_BUILD_CLOSURE}")
-    release_disposition_payload = RELEASE_DISPOSITION_SOURCE.encode("ascii")
-    if (
-        len(release_disposition_payload) != RELEASE_DISPOSITION_SIZE
-        or hashlib.sha256(release_disposition_payload).hexdigest()
-        != RELEASE_DISPOSITION_SHA256
-    ):
-        fail("embedded release disposition does not match the installer pin")
-    if os.path.lexists(PUBLIC_RELEASE_DISPOSITION):
-        digest_file(
-            PUBLIC_RELEASE_DISPOSITION,
-            expected_size=RELEASE_DISPOSITION_SIZE,
-            expected_hash=RELEASE_DISPOSITION_SHA256,
-            expected_owner=0,
-            expected_mode=0o644,
-        )
-    elif repair:
-        changed |= _publish_fixed_file(
-            PUBLIC_RELEASE_DISPOSITION, release_disposition_payload, 0o644
-        )
-    else:
-        fail(f"installed release disposition is missing: {PUBLIC_RELEASE_DISPOSITION}")
+    if generation == GENERATION:
+        release_disposition_payload = RELEASE_DISPOSITION_SOURCE.encode("ascii")
+        if (
+            len(release_disposition_payload) != RELEASE_DISPOSITION_SIZE
+            or hashlib.sha256(release_disposition_payload).hexdigest()
+            != RELEASE_DISPOSITION_SHA256
+        ):
+            fail("embedded release disposition does not match the installer pin")
+        if os.path.lexists(PUBLIC_RELEASE_DISPOSITION):
+            digest_file(
+                PUBLIC_RELEASE_DISPOSITION,
+                expected_size=RELEASE_DISPOSITION_SIZE,
+                expected_hash=RELEASE_DISPOSITION_SHA256,
+                expected_owner=0,
+                expected_mode=0o644,
+            )
+        elif repair:
+            changed |= _publish_fixed_file(
+                PUBLIC_RELEASE_DISPOSITION, release_disposition_payload, 0o644
+            )
+        else:
+            fail(f"installed release disposition is missing: {PUBLIC_RELEASE_DISPOSITION}")
+    elif os.path.lexists(PUBLIC_RELEASE_DISPOSITION):
+        fail("the installed release disposition does not cover the CUDA carrier")
     directories = parent_directories(set(records))
     for relative in sorted(directories, key=lambda item: (len(item.parts), item.parts)):
         directory = PUBLIC_NOTICE_ROOT.joinpath(*relative.parts)
@@ -1517,7 +1458,7 @@ def sync_public_notices(*, repair: bool) -> bool:
             if not repair:
                 fail(f"installed notice directory mode is not 0755: {directory}")
             os.chmod(directory, 0o755)
-    items = [(PurePosixPath("SHA256SUMS"), NOTICE_MANIFEST_SIZE, NOTICE_MANIFEST_SHA256)]
+    items = [(PurePosixPath("SHA256SUMS"), layout.notice_size, layout.notice_digest)]
     items.extend((relative, source_root.joinpath(*relative.parts).stat().st_size, digest)
                  for relative, digest in records.items())
     for relative, size, digest in items:
@@ -1536,6 +1477,39 @@ def sync_public_notices(*, repair: bool) -> bool:
     if files != expected_files or links or actual_directories != parent_directories(expected_files):
         fail("installed notice tree has an unexpected path inventory")
     return changed
+
+
+def installed_cuda_selected() -> bool:
+    return os.path.lexists(INSTALLED_MANIFEST) and read_carrier_pin(INSTALLED_MANIFEST) == CUDA_CARRIER_PIN
+
+
+def verify_packaged_cuda_runtime(*, prepare: bool) -> None:
+    if not packaged_launcher_expected():
+        fail("the CUDA runtime requires the packaged Ollama launcher")
+    generation = INSTALL_ROOT / CUDA_GENERATION_NAME
+    binary = generation / "usr/bin/ollama"
+    package_names = set()
+    for path in (binary, LAUNCHER, CUDA_PROFILE_PATH):
+        result = _command(["/usr/bin/dpkg-query", "--search", "--", str(path)], "locate image package")
+        owner, separator, member = result.stdout.strip().partition(": ")
+        if not separator or not owner.startswith("plebian-os-image-files+") or member != str(path):
+            fail(f"CUDA runtime path is not owned by the image package: {path}")
+        package_names.add(owner)
+    if len(package_names) != 1:
+        fail("the CUDA runtime and its service profile must come from the same image package")
+    layout = cuda_layout()
+    verify_generation(generation, layout=layout, generated_files={})
+    _verify_fixed_file(LAUNCHER, CUDA_WRAPPER_SOURCE.encode(), 0o755)
+    _verify_fixed_file(CUDA_PROFILE_PATH, CUDA_PROFILE_SOURCE, 0o644)
+    sync_public_notices(repair=False, generation=generation, layout=layout)
+    if prepare:
+        ensure_service_assets()
+        ensure_ollama_account()
+    else:
+        if check_service_assets():
+            fail("obsolete managed Ollama launcher is still installed")
+        ensure_ollama_account(repair=False)
+        verify_service_state()
 
 
 def install(source: Path) -> bool:
@@ -1616,6 +1590,8 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="verify the installed runtime, service, and Debian package floors",
     )
+    parser.add_argument("--prepare-packaged-cuda", action="store_true",
+                        help="verify the selected CUDA image package and prepare its service account")
     parser.add_argument("--manifest", type=Path, help="selected release manifest for carrier operations")
     parser.add_argument("--expected-version", help="require the manifest's exact numeric OS version")
     parser.add_argument("--check-manifest", action="store_true",
@@ -1632,13 +1608,14 @@ def main(argv: list[str] | None = None) -> int:
         args.closure is not None,
         args.dry_run,
         args.verify,
+        args.prepare_packaged_cuda,
         args.check_manifest,
         args.verify_carrier is not None,
         args.extract_carrier is not None,
     )) != 1:
         print(
             "plebian-os-install-kilix-ollama-runtime: choose exactly one of "
-            "--closure PATH, --dry-run, --verify, --verify-carrier PATH, "
+            "--closure PATH, --dry-run, --verify, --prepare-packaged-cuda, --verify-carrier PATH, "
             "--extract-carrier PATH, or --check-manifest",
             file=sys.stderr,
         )
@@ -1677,9 +1654,17 @@ def main(argv: list[str] | None = None) -> int:
             extract_carrier_archive(args.extract_carrier, args.manifest, args.destination, args.expected_version)
             print(f"extracted verified Ollama runtime closure to {args.destination}")
             return 0
-        if args.verify:
+        if args.verify or args.prepare_packaged_cuda:
             verify_platform()
             verify_packages()
+            if installed_cuda_selected():
+                if args.prepare_packaged_cuda and os.geteuid() != 0:
+                    fail("preparing the packaged runtime requires root")
+                verify_packaged_cuda_runtime(prepare=args.prepare_packaged_cuda)
+                print(CUDA_GENERATION_NAME if args.prepare_packaged_cuda else f"verified {LAUNCHER}")
+                return 0
+            if args.prepare_packaged_cuda:
+                fail("the installed manifest does not select the packaged CUDA runtime")
             verify_generation()
             verify_launcher()
             verify_service_assets()

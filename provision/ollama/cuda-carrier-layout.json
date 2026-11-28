@@ -1,0 +1,151 @@
+{
+  "closure_digest": "f621b783645723362f53bd8d015741d4aefeae29a03a357b19fb024cbae01b77",
+  "closure_size": 2238,
+  "max_members": 356,
+  "max_unpacked_bytes": 985101027,
+  "notice_count": 113,
+  "notice_digest": "99545f7d78e9515690d4bb729bdebe85895973bd14514ea1f44c0f1aff449991",
+  "notice_size": 14520,
+  "runtime_files": {
+    "usr/bin/ollama": [
+      40315848,
+      "e35e0abe3786a1f17089a1ab7c24e67d62b424b07ed09a873526e0df63566c39"
+    ],
+    "usr/lib/ollama/CPP_HTTPLIB_LICENSE": [
+      1075,
+      "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"
+    ],
+    "usr/lib/ollama/LLAMA_CPP_LICENSE": [
+      1078,
+      "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+    ],
+    "usr/lib/ollama/LLAMA_CPP_VENDORS_LICENSE": [
+      7257,
+      "eb17b411e39c75c4ac40916d66e39287ee9723b8bbe54daf020fc27acf670c11"
+    ],
+    "usr/lib/ollama/cuda_v13/libcublas.so.13": [
+      54502040,
+      "bdcdcd88306621a8d6748b2750b14ad9c73fd80c8085d6a122bf39a6e9dd1375"
+    ],
+    "usr/lib/ollama/cuda_v13/libcublasLt.so.13": [
+      513446912,
+      "db5c748bc095423401029c00294fb8eb3c721c75c363f3d8b744b7c274504ae0"
+    ],
+    "usr/lib/ollama/cuda_v13/libcudart.so.13": [
+      806720,
+      "be114eaabb3f3251cf30b6e334be5e8c3cf1b12c0a11c17295a810dd83cc141a"
+    ],
+    "usr/lib/ollama/cuda_v13/libggml-cuda.so": [
+      294028128,
+      "bfe9c2a62647b22d4835051bd6707fa13d2c6f1c996201dba76df3f74a7f22f4"
+    ],
+    "usr/lib/ollama/libggml-base.so.0.29.0": [
+      920648,
+      "322354356fd8cbaad13e1fc9e3729f128455f6ab87ec429908e2c196f4f67c93"
+    ],
+    "usr/lib/ollama/libggml-cpu-alderlake.so": [
+      1432472,
+      "119a93d7ca3b032caff37c41572d3476edb8a0915a8c8755b39594140637ab28"
+    ],
+    "usr/lib/ollama/libggml-cpu-cannonlake.so": [
+      1614616,
+      "561613301cefed4ff0d632dd972fd5fb90bfcdfc9e7c381cc7e7ef77c63e2135"
+    ],
+    "usr/lib/ollama/libggml-cpu-cascadelake.so": [
+      1626608,
+      "a63c2d6ab96bd41c3a2e4cdf789784e2053c0e1c3f6ceb69e8d58d5206c2d160"
+    ],
+    "usr/lib/ollama/libggml-cpu-cooperlake.so": [
+      1626776,
+      "66422ef039720cb1dea1f49be594d80ef483195dd98205f5fd462e4390266d20"
+    ],
+    "usr/lib/ollama/libggml-cpu-haswell.so": [
+      1432472,
+      "1a77612d1afbe18fa7171452330e9226cb3c1dbfcf445603c6293a0f0f715dc8"
+    ],
+    "usr/lib/ollama/libggml-cpu-icelake.so": [
+      1626608,
+      "ee7346e92d60dacbb9adcc8a9a6dc1e6986fcc7f316838993cdd70647be1535d"
+    ],
+    "usr/lib/ollama/libggml-cpu-ivybridge.so": [
+      1372160,
+      "1248c74742e183f6bc0f9e119205be400381d33d553d57948ba6a494ec16a193"
+    ],
+    "usr/lib/ollama/libggml-cpu-piledriver.so": [
+      1363968,
+      "d7c6b3b3b02574d82032a8cabbee7593716a75deadce06e866e773aa2bef4946"
+    ],
+    "usr/lib/ollama/libggml-cpu-sandybridge.so": [
+      1367112,
+      "5ac8d14205550f4ad70f1a4504e061835dc103ab6c53349c12b9f8016320d970"
+    ],
+    "usr/lib/ollama/libggml-cpu-sapphirerapids.so": [
+      1934560,
+      "c3da9399cc261e29b9c590791442fb21e3012a26d7864264a8c3e6d6cf7a2b6e"
+    ],
+    "usr/lib/ollama/libggml-cpu-skylakex.so": [
+      1614616,
+      "99ff317d8f3b60fb7555878100fcc4c07f5e7bc8be2c84a536200b64e767a420"
+    ],
+    "usr/lib/ollama/libggml-cpu-sse42.so": [
+      1040288,
+      "0a4eb6af689e41ebdc00ed3012481f6c87d1a4b655a9e5964bbe18e16964d06b"
+    ],
+    "usr/lib/ollama/libggml-cpu-x64.so": [
+      1019928,
+      "4dd2d893ec29f1b47828284c0b22ad19dd0c0bb3b9ae7a3fcf7f53db86e63953"
+    ],
+    "usr/lib/ollama/libggml-cpu-zen4.so": [
+      1626776,
+      "e2fe0255ab396709572af1ba5538dd43f1b50ae96bea688b3a628e6b471ffb82"
+    ],
+    "usr/lib/ollama/libggml.so.0.29.0": [
+      51320,
+      "d70d86943aa66c9eca0ae10965be2818e2ea7b08e5fc7729e7a4ca4debca67c8"
+    ],
+    "usr/lib/ollama/libllama-common.so.0.9.0": [
+      6281832,
+      "b4b957658a14cae5d2dfa8989d4213bf8b6710fd985cf19be4608f27ecde303d"
+    ],
+    "usr/lib/ollama/libllama-quantize-impl.so": [
+      84080,
+      "25865a2b8b2c6e95aea2d9b8350ea225461f7dd485573e1998e85361ba7c99ef"
+    ],
+    "usr/lib/ollama/libllama-server-impl.so": [
+      4464648,
+      "dd6144b8ae8bc9fce6d9604f060aa7a449589e74640ea93164cb7ccfce1caa25"
+    ],
+    "usr/lib/ollama/libllama.so.0.9.0": [
+      5665528,
+      "fb38398efc1918525553882d71f7d3cfaf7cb8fedefd3c74a2e1cd764520d516"
+    ],
+    "usr/lib/ollama/libmtmd.so.0.9.0": [
+      2205248,
+      "be56de9cbbfce1e512d78ffaf724ecb01f84fa95ac2ad8bf31fc518337a4c7a1"
+    ],
+    "usr/lib/ollama/llama-quantize": [
+      17920,
+      "846060057ba3c34561a965db50e26b680ebd057980a315c9c5387fdb39656129"
+    ],
+    "usr/lib/ollama/llama-server": [
+      17920,
+      "b935d9c7d2173a1fd70774fce04472961fcaff426b051f02f16fc0bf291b6ba1"
+    ],
+    "usr/lib/ollama/vulkan/libggml-vulkan.so": [
+      41002008,
+      "77fccf16b6ed979de500362902a401fa5b7e4aaf6b184e9e1819d18707c9a172"
+    ]
+  },
+  "runtime_links": {
+    "usr/lib/ollama/libggml-base.so": "libggml-base.so.0",
+    "usr/lib/ollama/libggml-base.so.0": "libggml-base.so.0.29.0",
+    "usr/lib/ollama/libggml.so": "libggml.so.0",
+    "usr/lib/ollama/libggml.so.0": "libggml.so.0.29.0",
+    "usr/lib/ollama/libllama-common.so": "libllama-common.so.0",
+    "usr/lib/ollama/libllama-common.so.0": "libllama-common.so.0.9.0",
+    "usr/lib/ollama/libllama.so": "libllama.so.0",
+    "usr/lib/ollama/libllama.so.0": "libllama.so.0.9.0",
+    "usr/lib/ollama/libmtmd.so": "libmtmd.so.0",
+    "usr/lib/ollama/libmtmd.so.0": "libmtmd.so.0.9.0"
+  }
+}

@@ -2573,6 +2573,9 @@ if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
     fi
     python3 "$HERE/build/stage-image-ollama.py" "$OLLAMA_MANIFEST" "$OLLAMA_CARRIER" \
         "$PLEBIAN_OS_VERSION" "$WORK/image-ollama" "${ollama_stage_flags[@]}"
+    if [ -f "$WORK/image-ollama/cuda-default.conf" ]; then
+        image_cmd+=(--file "$WORK/image-ollama/cuda-default.conf:/etc/systemd/system/plebian-os-ollama.service.d/50-cuda-default.conf")
+    fi
     python3 "$HERE/build/stage-image-pocket-converter.py" "$WORK/image-pocket-converter"
     image_cmd+=(--tree "$WORK/image-ollama/runtime:/usr/lib/plebian-os/ollama"
                 --tree "$WORK/image-ollama/doc:/usr/share/doc/ollama-runtime")

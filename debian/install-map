@@ -25,6 +25,7 @@ plebian-os-tools     0755 provision/plebian-os-install-encodec-converter      /u
 plebian-os-tools     0755 provision/plebian-os-install-kilix-vulkan-tts       /usr/sbin/plebian-os-install-kilix-vulkan-tts
 plebian-os-tools     0755 provision/plebian-os-install-kilix-ollama-runtime   /usr/sbin/plebian-os-install-kilix-ollama-runtime
 plebian-os-tools     0644 provision/plebian-os-ollama.service                 /etc/systemd/system/plebian-os-ollama.service
+plebian-os-tools     0644 provision/ollama/cuda-carrier-layout.json           /usr/share/plebian-os/ollama/cuda-carrier-layout.json
 plebian-os-tools     0755 provision/ollama/ollama-command                     /usr/bin/ollama
 plebian-os-tools     0644 provision/native_package.py                         /usr/libexec/plebian-os/native_package.py
 plebian-os-tools     0644 provision/native_state.py                           /usr/libexec/plebian-os/native_state.py
