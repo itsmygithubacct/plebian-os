@@ -100,12 +100,17 @@ def scratch_clone(source: Path, dest: Path, commit: str) -> None:
     if dest.exists():
         raise SystemExit(f"refusing to reuse scratch clone {dest}")
     _ensure_clone_parent(dest.parent)
-    cloned = _git_022(
-        ["git", "clone", "--local", "--no-hardlinks", "--no-checkout", str(source), str(dest)]
-    )
-    if cloned.returncode != 0:
-        detail = cloned.stderr.strip() or cloned.stdout.strip()
-        raise SystemExit(f"git clone failed ({cloned.returncode}): {detail}")
+    # The recursive hygiene scanner examines all refs. Fetch only the pinned
+    # commit and its ancestry so source checkout branches cannot enter a run.
+    for command in (
+        ["git", "init", "--quiet", str(dest)],
+        ["git", "-C", str(dest), "remote", "add", "origin", str(source.resolve())],
+        ["git", "-C", str(dest), "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", commit],
+    ):
+        result = _git_022(command)
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise SystemExit(f"could not stage {commit} from {source} ({result.returncode}): {detail}")
     checked = _git_022(
         ["git", "-c", "submodule.recurse=false", "-C", str(dest), "checkout", "--detach", commit]
     )

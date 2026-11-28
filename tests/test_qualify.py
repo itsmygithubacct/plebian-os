@@ -335,6 +335,23 @@ class QualifyTests(unittest.TestCase):
         self.assertFalse(missing["passed"])
         self.assertIn("missing or invalid pin", Path(missing["log"]).read_text())
 
+    def test_scratch_clone_limits_all_ref_history_to_the_pin(self):
+        source = self.sources["PLEBIAN_OS_REF"]
+        pin = self.repos["PLEBIAN_OS_REF"]
+        subprocess.run(["git", "-C", source, "switch", "-c", "local-qa"], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "commit", "--allow-empty", "-m", "local branch"],
+            check=True, capture_output=True,
+        )
+        subprocess.run(["git", "-C", source, "tag", "local-qa-tag"], check=True, capture_output=True)
+        dest = self.evidence / "scratch" / "exact"
+        scratch_clone(source, dest, pin)
+        history = subprocess.check_output(["git", "-C", dest, "rev-list", "--all"], text=True)
+        self.assertEqual(history.splitlines(), [pin])
+        source_ref = subprocess.check_output(["git", "-C", source, "branch", "--show-current"], text=True)
+        self.assertEqual(source_ref.strip(), "local-qa")
+
     def test_unprivileged_production_run_does_not_pass_the_release_gate(self):
         def runner(command, cwd, log, env):
             log.parent.mkdir(parents=True, exist_ok=True)
