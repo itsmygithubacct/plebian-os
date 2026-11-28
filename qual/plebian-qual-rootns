@@ -82,6 +82,11 @@ def inside(commit: str) -> int:
     log = evidence / "suite.log"
     import subprocess
 
+    # These variables dispatch the helper itself. The suite may exercise the
+    # public command independently, so it must start without them.
+    env = os.environ.copy()
+    env.pop(rootns.INSIDE, None)
+    env.pop("PLEBIAN_QUAL_PUBLICATION", None)
     with log.open("w") as stream:
         completed = subprocess.run(
             ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"],
@@ -89,6 +94,7 @@ def inside(commit: str) -> int:
             stdin=subprocess.DEVNULL,
             stdout=stream,
             stderr=subprocess.STDOUT,
+            env=env,
             start_new_session=True,
             check=False,
         )

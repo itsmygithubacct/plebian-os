@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import runpy
 import shlex
 import subprocess
 import tempfile
@@ -211,6 +212,31 @@ class HelperScriptTests(unittest.TestCase):
         self.assertIn("not clean", payload["identity"])
         self.assertFalse(payload["suite_ran"])
         self.assertFalse((gate / "suite.log").exists())
+
+    def test_suite_does_not_inherit_the_helper_dispatch_variables(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "publication"
+            tip = init_repo(repo)
+            inside = runpy.run_path(str(ROOT / "qual" / "plebian-qual-rootns"))["inside"]
+            with (
+                mock.patch.dict(os.environ, {
+                    rootns.INSIDE: "1",
+                    "PLEBIAN_QUAL_PUBLICATION": str(repo),
+                    "HOME": temporary,
+                }),
+                mock.patch.object(rootns, "identity", return_value=(True, "identity ok")),
+                mock.patch.object(rootns, "current_mount_facts", return_value={}),
+                mock.patch.object(rootns, "release_isolation_ok", return_value=True),
+                mock.patch.dict(inside.__globals__, {"rev_parse": mock.Mock(return_value=tip)}),
+                mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run,
+            ):
+                self.assertEqual(inside(tip), 0)
+            options = run.call_args.kwargs
+            self.assertEqual(options["env"]["HOME"], temporary)
+            self.assertNotIn(rootns.INSIDE, options["env"])
+            self.assertNotIn("PLEBIAN_QUAL_PUBLICATION", options["env"])
+            self.assertEqual(options["stdin"], subprocess.DEVNULL)
+            self.assertTrue(options["start_new_session"])
 
     def test_privileged_setup_never_runs_repository_git(self):
         tmp = tempfile.TemporaryDirectory()
