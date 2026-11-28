@@ -151,119 +151,75 @@ exec {GENERATION}/usr/bin/ollama "$@"
 
 # Exact regular runtime files: relative path -> (bytes, SHA-256).
 RUNTIME_FILES = {
-    PurePosixPath("usr/bin/ollama"): (
-        35_336_984,
-        "63f9670532c81db5712420defb481732f55bcfdfa5f94b1b45cfb0739626cfbc",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-base.so.0.20.0"): (
-        805_080,
-        "ad0a46da5f62ee60c7892a178e6ab3ec01aac38908a583e4ebc4eefad77ccfe2",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-alderlake.so"): (
-        1_148_248,
-        "3f831dbf112407049b0db479996d2e159a6367809cf5f7c4253a7e9e0469c805",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-cannonlake.so"): (
-        1_391_536,
-        "63df199730381488eefe079b377e656f434f2600340a466dd803ad3c09f0bb15",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-cascadelake.so"): (
-        1_387_440,
-        "04f3e689df40680ef2609611ae265976048d676bc15f2ae37c2026d9163b068f",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-cooperlake.so"): (
-        1_387_600,
-        "a482e5333eb27a8bcf2129a8f5447f3acca39d8f6528c88e13d1216ff535aa13",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-haswell.so"): (
-        1_148_248,
-        "afb7af6495ba55d5eaf10e4b22adf210c2e12b6478aabfcd15bfc6b6110da202",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-icelake.so"): (
-        1_387_440,
-        "ec7782e43ac79c2f7bc926b9e53135d448a13e77daa3286cd7fa692af4b86def",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-ivybridge.so"): (
-        1_089_400,
-        "5a0c7ece2c5c18e096869c6766e8a33b00479a244b5c69d2641b3e327e032d66",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-piledriver.so"): (
-        1_085_304,
-        "95f02dca3e30c73200fddaed928fd1bfda2998cf9bd720379a921a6c061c98e7",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-sandybridge.so"): (
-        1_080_088,
-        "8a45db3cb0800cc3a1f05d04f4cc35fd48e3c2184520853419ee901274643c8b",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-sapphirerapids.so"): (
-        1_691_320,
-        "2c41c975a2db6272fac919811298f8e88323f9550f6ec60eb20fca2313bc0f5e",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-skylakex.so"): (
-        1_391_536,
-        "fdd8b1100e8d9b91e9d9f5764558d1f730f95e5ff2be5cb2496b5975cc950b7a",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-sse42.so"): (
-        917_752,
-        "f0987508e458ae14a64ff0773780ac8a323eaf375a5da68c8471bd3a18153d3b",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-x64.so"): (
-        889_200,
-        "0c12c095d86d2c3dc50e59d6cf25bdb075f79ce413cdb8172fdeae74da6f85d1",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml-cpu-zen4.so"): (
-        1_387_600,
-        "7bb984386244872f90fd619a95a1c38b9c1080d0e624649e92fed2cf7fef6b1c",
-    ),
-    PurePosixPath("usr/lib/ollama/libggml.so.0.20.0"): (
-        47_640,
-        "377798ff94687686a9013dd691ef94b99e536c08459bf8c7f236dd01fd2fd412",
-    ),
-    PurePosixPath("usr/lib/ollama/libllama-common.so.0.1.0"): (
-        4_488_744,
-        "29d6789f2e3e7c35b2d85fd7afdd4cd6d43ac8c44593dbb92e3e7019d7995c31",
-    ),
-    PurePosixPath("usr/lib/ollama/libllama-quantize-impl.so"): (
-        68_280,
-        "033f8c0495276b74db70039269998132f7a8ab28c17d24b166bb05961c1d2f61",
-    ),
-    PurePosixPath("usr/lib/ollama/libllama-server-impl.so"): (
-        3_437_528,
-        "3cd3b4f2fda28a2c921f60914343e7bfb568caaaaa1d763505fd48e050e1b113",
-    ),
-    PurePosixPath("usr/lib/ollama/libllama.so.0.1.0"): (
-        3_814_192,
-        "79c08afc2881e1b30ea85d56fa2e7f20eae8bf2f11aecc9f4d8ba74ea2265f6b",
-    ),
-    PurePosixPath("usr/lib/ollama/libmtmd.so.0.1.0"): (
-        1_834_984,
-        "e6ecc6cace8a9bf38e6df1c829949c6b4b0be1640c4d9ec65b225ad307db4cfb",
-    ),
-    PurePosixPath("usr/lib/ollama/llama-quantize"): (
-        14_696,
-        "ad9c01681dd183b502d307d7e9ec2552ea978ee717f5515ad76b7aa3d25b60e0",
-    ),
-    PurePosixPath("usr/lib/ollama/llama-server"): (
-        14_696,
-        "b4542b31918478e1a8b8b19f2bd9c4252ace18ffe18062732ff419be23854f9c",
-    ),
-    PurePosixPath("usr/lib/ollama/vulkan/libggml-vulkan.so"): (
-        52_400_352,
-        "c39641767ba8bca4e021684a80e6c888cc87f39d7ec96aa26a736ca42751760e",
-    ),
+    PurePosixPath(name): (size, digest)
+    for name, size, digest in (
+        ("usr/bin/ollama", 35_336_984,
+         "63f9670532c81db5712420defb481732f55bcfdfa5f94b1b45cfb0739626cfbc"),
+        ("usr/lib/ollama/libggml-base.so.0.20.0", 805_080,
+         "ad0a46da5f62ee60c7892a178e6ab3ec01aac38908a583e4ebc4eefad77ccfe2"),
+        ("usr/lib/ollama/libggml-cpu-alderlake.so", 1_148_248,
+         "3f831dbf112407049b0db479996d2e159a6367809cf5f7c4253a7e9e0469c805"),
+        ("usr/lib/ollama/libggml-cpu-cannonlake.so", 1_391_536,
+         "63df199730381488eefe079b377e656f434f2600340a466dd803ad3c09f0bb15"),
+        ("usr/lib/ollama/libggml-cpu-cascadelake.so", 1_387_440,
+         "04f3e689df40680ef2609611ae265976048d676bc15f2ae37c2026d9163b068f"),
+        ("usr/lib/ollama/libggml-cpu-cooperlake.so", 1_387_600,
+         "a482e5333eb27a8bcf2129a8f5447f3acca39d8f6528c88e13d1216ff535aa13"),
+        ("usr/lib/ollama/libggml-cpu-haswell.so", 1_148_248,
+         "afb7af6495ba55d5eaf10e4b22adf210c2e12b6478aabfcd15bfc6b6110da202"),
+        ("usr/lib/ollama/libggml-cpu-icelake.so", 1_387_440,
+         "ec7782e43ac79c2f7bc926b9e53135d448a13e77daa3286cd7fa692af4b86def"),
+        ("usr/lib/ollama/libggml-cpu-ivybridge.so", 1_089_400,
+         "5a0c7ece2c5c18e096869c6766e8a33b00479a244b5c69d2641b3e327e032d66"),
+        ("usr/lib/ollama/libggml-cpu-piledriver.so", 1_085_304,
+         "95f02dca3e30c73200fddaed928fd1bfda2998cf9bd720379a921a6c061c98e7"),
+        ("usr/lib/ollama/libggml-cpu-sandybridge.so", 1_080_088,
+         "8a45db3cb0800cc3a1f05d04f4cc35fd48e3c2184520853419ee901274643c8b"),
+        ("usr/lib/ollama/libggml-cpu-sapphirerapids.so", 1_691_320,
+         "2c41c975a2db6272fac919811298f8e88323f9550f6ec60eb20fca2313bc0f5e"),
+        ("usr/lib/ollama/libggml-cpu-skylakex.so", 1_391_536,
+         "fdd8b1100e8d9b91e9d9f5764558d1f730f95e5ff2be5cb2496b5975cc950b7a"),
+        ("usr/lib/ollama/libggml-cpu-sse42.so", 917_752,
+         "f0987508e458ae14a64ff0773780ac8a323eaf375a5da68c8471bd3a18153d3b"),
+        ("usr/lib/ollama/libggml-cpu-x64.so", 889_200,
+         "0c12c095d86d2c3dc50e59d6cf25bdb075f79ce413cdb8172fdeae74da6f85d1"),
+        ("usr/lib/ollama/libggml-cpu-zen4.so", 1_387_600,
+         "7bb984386244872f90fd619a95a1c38b9c1080d0e624649e92fed2cf7fef6b1c"),
+        ("usr/lib/ollama/libggml.so.0.20.0", 47_640,
+         "377798ff94687686a9013dd691ef94b99e536c08459bf8c7f236dd01fd2fd412"),
+        ("usr/lib/ollama/libllama-common.so.0.1.0", 4_488_744,
+         "29d6789f2e3e7c35b2d85fd7afdd4cd6d43ac8c44593dbb92e3e7019d7995c31"),
+        ("usr/lib/ollama/libllama-quantize-impl.so", 68_280,
+         "033f8c0495276b74db70039269998132f7a8ab28c17d24b166bb05961c1d2f61"),
+        ("usr/lib/ollama/libllama-server-impl.so", 3_437_528,
+         "3cd3b4f2fda28a2c921f60914343e7bfb568caaaaa1d763505fd48e050e1b113"),
+        ("usr/lib/ollama/libllama.so.0.1.0", 3_814_192,
+         "79c08afc2881e1b30ea85d56fa2e7f20eae8bf2f11aecc9f4d8ba74ea2265f6b"),
+        ("usr/lib/ollama/libmtmd.so.0.1.0", 1_834_984,
+         "e6ecc6cace8a9bf38e6df1c829949c6b4b0be1640c4d9ec65b225ad307db4cfb"),
+        ("usr/lib/ollama/llama-quantize", 14_696,
+         "ad9c01681dd183b502d307d7e9ec2552ea978ee717f5515ad76b7aa3d25b60e0"),
+        ("usr/lib/ollama/llama-server", 14_696,
+         "b4542b31918478e1a8b8b19f2bd9c4252ace18ffe18062732ff419be23854f9c"),
+        ("usr/lib/ollama/vulkan/libggml-vulkan.so", 52_400_352,
+         "c39641767ba8bca4e021684a80e6c888cc87f39d7ec96aa26a736ca42751760e"),
+    )
 }
 
 RUNTIME_LINKS = {
-    PurePosixPath("usr/lib/ollama/libggml-base.so"): "libggml-base.so.0",
-    PurePosixPath("usr/lib/ollama/libggml-base.so.0"): "libggml-base.so.0.20.0",
-    PurePosixPath("usr/lib/ollama/libggml.so"): "libggml.so.0",
-    PurePosixPath("usr/lib/ollama/libggml.so.0"): "libggml.so.0.20.0",
-    PurePosixPath("usr/lib/ollama/libllama-common.so"): "libllama-common.so.0",
-    PurePosixPath("usr/lib/ollama/libllama-common.so.0"): "libllama-common.so.0.1.0",
-    PurePosixPath("usr/lib/ollama/libllama.so"): "libllama.so.0",
-    PurePosixPath("usr/lib/ollama/libllama.so.0"): "libllama.so.0.1.0",
-    PurePosixPath("usr/lib/ollama/libmtmd.so"): "libmtmd.so.0",
-    PurePosixPath("usr/lib/ollama/libmtmd.so.0"): "libmtmd.so.0.1.0",
+    PurePosixPath("usr/lib/ollama", name): target
+    for name, target in (
+        ("libggml-base.so", "libggml-base.so.0"),
+        ("libggml-base.so.0", "libggml-base.so.0.20.0"),
+        ("libggml.so", "libggml.so.0"),
+        ("libggml.so.0", "libggml.so.0.20.0"),
+        ("libllama-common.so", "libllama-common.so.0"),
+        ("libllama-common.so.0", "libllama-common.so.0.1.0"),
+        ("libllama.so", "libllama.so.0"),
+        ("libllama.so.0", "libllama.so.0.1.0"),
+        ("libmtmd.so", "libmtmd.so.0"),
+        ("libmtmd.so.0", "libmtmd.so.0.1.0"),
+    )
 }
 
 CARRIER_EXECUTABLES = {
@@ -323,6 +279,7 @@ class CarrierLayout(NamedTuple):
     notice_count: int
 
 
+CUDA_GENERATION_NAME = "ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1"
 CUDA_CARRIER_PIN = (
     606_746_364,
     "af111a89a22ba348ea77ff3a7a810afd127b1862c090c886242b44bf6fe00ee1",
@@ -400,16 +357,19 @@ CUDA_CARRIER_LAYOUT = CarrierLayout(
         )
     },
     runtime_links={
-        PurePosixPath("usr/lib/ollama/libggml-base.so"): "libggml-base.so.0",
-        PurePosixPath("usr/lib/ollama/libggml-base.so.0"): "libggml-base.so.0.29.0",
-        PurePosixPath("usr/lib/ollama/libggml.so"): "libggml.so.0",
-        PurePosixPath("usr/lib/ollama/libggml.so.0"): "libggml.so.0.29.0",
-        PurePosixPath("usr/lib/ollama/libllama-common.so"): "libllama-common.so.0",
-        PurePosixPath("usr/lib/ollama/libllama-common.so.0"): "libllama-common.so.0.9.0",
-        PurePosixPath("usr/lib/ollama/libllama.so"): "libllama.so.0",
-        PurePosixPath("usr/lib/ollama/libllama.so.0"): "libllama.so.0.9.0",
-        PurePosixPath("usr/lib/ollama/libmtmd.so"): "libmtmd.so.0",
-        PurePosixPath("usr/lib/ollama/libmtmd.so.0"): "libmtmd.so.0.9.0",
+        PurePosixPath("usr/lib/ollama", name): target
+        for name, target in (
+            ("libggml-base.so", "libggml-base.so.0"),
+            ("libggml-base.so.0", "libggml-base.so.0.29.0"),
+            ("libggml.so", "libggml.so.0"),
+            ("libggml.so.0", "libggml.so.0.29.0"),
+            ("libllama-common.so", "libllama-common.so.0"),
+            ("libllama-common.so.0", "libllama-common.so.0.9.0"),
+            ("libllama.so", "libllama.so.0"),
+            ("libllama.so.0", "libllama.so.0.9.0"),
+            ("libmtmd.so", "libmtmd.so.0"),
+            ("libmtmd.so.0", "libmtmd.so.0.9.0"),
+        )
     },
     closure_size=2_238,
     closure_digest="f621b783645723362f53bd8d015741d4aefeae29a03a357b19fb024cbae01b77",
@@ -1102,7 +1062,13 @@ def create_directories(root: Path, paths: set[PurePosixPath]) -> None:
         os.chmod(directory, 0o755)
 
 
-def verify_generation(path: Path = GENERATION, *, expected_owner: int = 0) -> None:
+def verify_generation(path: Path = GENERATION, *, expected_owner: int = 0,
+                      layout: CarrierLayout | None = None,
+                      generated_files: dict[PurePosixPath, bytes] | None = None) -> None:
+    if layout is None:
+        layout = legacy_layout()
+    if generated_files is None:
+        generated_files = GENERATED_FILES
     try:
         root_info = path.lstat()
     except OSError as error:
@@ -1117,23 +1083,23 @@ def verify_generation(path: Path = GENERATION, *, expected_owner: int = 0) -> No
 
     manifest_payload = read_exact_file(
         path.joinpath(*NOTICE_MANIFEST.parts),
-        size=NOTICE_MANIFEST_SIZE,
-        digest=NOTICE_MANIFEST_SHA256,
+        size=layout.notice_size,
+        digest=layout.notice_digest,
     )
-    notices = parse_notice_manifest(manifest_payload)
+    notices = parse_notice_manifest(manifest_payload, layout.notice_count)
     expected_files = (
-        set(RUNTIME_FILES)
+        set(layout.runtime_files)
         | {BUILD_CLOSURE, NOTICE_MANIFEST}
         | {NOTICE_ROOT / relative for relative in notices}
-        | set(GENERATED_FILES)
+        | set(generated_files)
     )
     files, links, directories = closure_inventory(path)
-    if files != expected_files or links != RUNTIME_LINKS:
+    if files != expected_files or links != layout.runtime_links:
         fail("installed runtime generation inventory is not exact")
     if directories != parent_directories(files | set(links)):
         fail("installed runtime generation directory inventory is not exact")
 
-    for relative, (size, digest) in RUNTIME_FILES.items():
+    for relative, (size, digest) in layout.runtime_files.items():
         digest_file(
             path.joinpath(*relative.parts),
             expected_size=size,
@@ -1143,15 +1109,15 @@ def verify_generation(path: Path = GENERATION, *, expected_owner: int = 0) -> No
         )
     digest_file(
         path.joinpath(*BUILD_CLOSURE.parts),
-        expected_size=BUILD_CLOSURE_SIZE,
-        expected_hash=BUILD_CLOSURE_SHA256,
+        expected_size=layout.closure_size,
+        expected_hash=layout.closure_digest,
         expected_owner=expected_owner,
         expected_mode=0o644,
     )
     digest_file(
         path.joinpath(*NOTICE_MANIFEST.parts),
-        expected_size=NOTICE_MANIFEST_SIZE,
-        expected_hash=NOTICE_MANIFEST_SHA256,
+        expected_size=layout.notice_size,
+        expected_hash=layout.notice_digest,
         expected_owner=expected_owner,
         expected_mode=0o644,
     )
@@ -1162,7 +1128,7 @@ def verify_generation(path: Path = GENERATION, *, expected_owner: int = 0) -> No
             expected_owner=expected_owner,
             expected_mode=0o644,
         )
-    for relative, payload in GENERATED_FILES.items():
+    for relative, payload in generated_files.items():
         digest_file(
             path.joinpath(*relative.parts),
             expected_size=len(payload),
@@ -1170,7 +1136,7 @@ def verify_generation(path: Path = GENERATION, *, expected_owner: int = 0) -> No
             expected_owner=expected_owner,
             expected_mode=0o644,
         )
-    for relative, target in RUNTIME_LINKS.items():
+    for relative, target in layout.runtime_links.items():
         link = path.joinpath(*relative.parts)
         info = link.lstat()
         if not stat.S_ISLNK(info.st_mode) or info.st_uid != expected_owner:
@@ -1200,12 +1166,18 @@ def verify_launcher(path: Path = LAUNCHER) -> None:
     )
 
 
-def stage_generation(source: Path, work: Path) -> Path:
-    expected = verify_source_closure(source)
+def stage_generation(source: Path, work: Path, *,
+                     layout: CarrierLayout | None = None,
+                     generated_files: dict[PurePosixPath, bytes] | None = None) -> Path:
+    if layout is None:
+        layout = legacy_layout()
+    if generated_files is None:
+        generated_files = GENERATED_FILES
+    expected = verify_source_closure(source, layout)
     stage = work / "generation"
     stage.mkdir(mode=0o755)
     os.chmod(stage, 0o755)
-    all_paths = set(expected) | set(RUNTIME_LINKS) | set(GENERATED_FILES)
+    all_paths = set(expected) | set(layout.runtime_links) | set(generated_files)
     create_directories(stage, parent_directories(all_paths))
     for relative, (size, digest, mode) in expected.items():
         copy_exact_file(
@@ -1215,11 +1187,11 @@ def stage_generation(source: Path, work: Path) -> Path:
             digest=digest,
             mode=mode,
         )
-    for relative, target in RUNTIME_LINKS.items():
+    for relative, target in layout.runtime_links.items():
         os.symlink(target, stage.joinpath(*relative.parts))
-    for relative, payload in GENERATED_FILES.items():
+    for relative, payload in generated_files.items():
         write_exclusive(stage.joinpath(*relative.parts), payload, 0o644)
-    verify_generation(stage, expected_owner=os.geteuid())
+    verify_generation(stage, expected_owner=os.geteuid(), layout=layout, generated_files=generated_files)
     return stage
 
 

@@ -2567,8 +2567,12 @@ python3 "$HERE/provision/install-image-models.py" \
     --paradee-wheels "$WORK/paradee-wheels"
 image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")
 if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
+    ollama_stage_flags=()
+    if [ "${PLEBIAN_OS_RELEASE_MODE:-0}" = 0 ]; then
+        ollama_stage_flags+=(--development-carrier)
+    fi
     python3 "$HERE/build/stage-image-ollama.py" "$OLLAMA_MANIFEST" "$OLLAMA_CARRIER" \
-        "$PLEBIAN_OS_VERSION" "$WORK/image-ollama"
+        "$PLEBIAN_OS_VERSION" "$WORK/image-ollama" "${ollama_stage_flags[@]}"
     python3 "$HERE/build/stage-image-pocket-converter.py" "$WORK/image-pocket-converter"
     image_cmd+=(--tree "$WORK/image-ollama/runtime:/usr/lib/plebian-os/ollama"
                 --tree "$WORK/image-ollama/doc:/usr/share/doc/ollama-runtime")
