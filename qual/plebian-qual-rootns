@@ -86,8 +86,10 @@ def inside(commit: str) -> int:
         completed = subprocess.run(
             ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"],
             cwd=publication,
+            stdin=subprocess.DEVNULL,
             stdout=stream,
             stderr=subprocess.STDOUT,
+            start_new_session=True,
             check=False,
         )
     payload["suite_ran"] = True
