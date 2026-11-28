@@ -1,3 +1,10 @@
+plebian-os (0.2.4~rc1~dev6) UNRELEASED; urgency=medium
+
+  * Advance the development image that stages Needle packaging8.
+  * Correct qualification counts for suites that run nested tests.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 28 Nov 2026 03:44:55 -0000
+
 plebian-os (0.2.4~rc1~dev5) UNRELEASED; urgency=medium
 
   * Stage the updated Kilix 95 package for development media.
