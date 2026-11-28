@@ -19,7 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 import tarfile
 
 
@@ -311,6 +311,122 @@ GENERATED_FILES = {
         METADATA.encode("utf-8"),
 }
 
+class CarrierLayout(NamedTuple):
+    max_unpacked_bytes: int
+    max_members: int
+    runtime_files: dict[PurePosixPath, tuple[int, str]]
+    runtime_links: dict[PurePosixPath, str]
+    closure_size: int
+    closure_digest: str
+    notice_size: int
+    notice_digest: str
+    notice_count: int
+
+
+CUDA_CARRIER_PIN = (
+    606_746_364,
+    "af111a89a22ba348ea77ff3a7a810afd127b1862c090c886242b44bf6fe00ee1",
+)
+CUDA_CARRIER_LAYOUT = CarrierLayout(
+    max_unpacked_bytes=985_101_027,
+    max_members=356,
+    runtime_files={
+        PurePosixPath(name): (size, digest)
+        for name, size, digest in (
+            ("usr/bin/ollama", 40_315_848,
+             "e35e0abe3786a1f17089a1ab7c24e67d62b424b07ed09a873526e0df63566c39"),
+            ("usr/lib/ollama/CPP_HTTPLIB_LICENSE", 1_075,
+             "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b"),
+            ("usr/lib/ollama/LLAMA_CPP_LICENSE", 1_078,
+             "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"),
+            ("usr/lib/ollama/LLAMA_CPP_VENDORS_LICENSE", 7_257,
+             "eb17b411e39c75c4ac40916d66e39287ee9723b8bbe54daf020fc27acf670c11"),
+            ("usr/lib/ollama/cuda_v13/libcublas.so.13", 54_502_040,
+             "bdcdcd88306621a8d6748b2750b14ad9c73fd80c8085d6a122bf39a6e9dd1375"),
+            ("usr/lib/ollama/cuda_v13/libcublasLt.so.13", 513_446_912,
+             "db5c748bc095423401029c00294fb8eb3c721c75c363f3d8b744b7c274504ae0"),
+            ("usr/lib/ollama/cuda_v13/libcudart.so.13", 806_720,
+             "be114eaabb3f3251cf30b6e334be5e8c3cf1b12c0a11c17295a810dd83cc141a"),
+            ("usr/lib/ollama/cuda_v13/libggml-cuda.so", 294_028_128,
+             "bfe9c2a62647b22d4835051bd6707fa13d2c6f1c996201dba76df3f74a7f22f4"),
+            ("usr/lib/ollama/libggml-base.so.0.29.0", 920_648,
+             "322354356fd8cbaad13e1fc9e3729f128455f6ab87ec429908e2c196f4f67c93"),
+            ("usr/lib/ollama/libggml-cpu-alderlake.so", 1_432_472,
+             "119a93d7ca3b032caff37c41572d3476edb8a0915a8c8755b39594140637ab28"),
+            ("usr/lib/ollama/libggml-cpu-cannonlake.so", 1_614_616,
+             "561613301cefed4ff0d632dd972fd5fb90bfcdfc9e7c381cc7e7ef77c63e2135"),
+            ("usr/lib/ollama/libggml-cpu-cascadelake.so", 1_626_608,
+             "a63c2d6ab96bd41c3a2e4cdf789784e2053c0e1c3f6ceb69e8d58d5206c2d160"),
+            ("usr/lib/ollama/libggml-cpu-cooperlake.so", 1_626_776,
+             "66422ef039720cb1dea1f49be594d80ef483195dd98205f5fd462e4390266d20"),
+            ("usr/lib/ollama/libggml-cpu-haswell.so", 1_432_472,
+             "1a77612d1afbe18fa7171452330e9226cb3c1dbfcf445603c6293a0f0f715dc8"),
+            ("usr/lib/ollama/libggml-cpu-icelake.so", 1_626_608,
+             "ee7346e92d60dacbb9adcc8a9a6dc1e6986fcc7f316838993cdd70647be1535d"),
+            ("usr/lib/ollama/libggml-cpu-ivybridge.so", 1_372_160,
+             "1248c74742e183f6bc0f9e119205be400381d33d553d57948ba6a494ec16a193"),
+            ("usr/lib/ollama/libggml-cpu-piledriver.so", 1_363_968,
+             "d7c6b3b3b02574d82032a8cabbee7593716a75deadce06e866e773aa2bef4946"),
+            ("usr/lib/ollama/libggml-cpu-sandybridge.so", 1_367_112,
+             "5ac8d14205550f4ad70f1a4504e061835dc103ab6c53349c12b9f8016320d970"),
+            ("usr/lib/ollama/libggml-cpu-sapphirerapids.so", 1_934_560,
+             "c3da9399cc261e29b9c590791442fb21e3012a26d7864264a8c3e6d6cf7a2b6e"),
+            ("usr/lib/ollama/libggml-cpu-skylakex.so", 1_614_616,
+             "99ff317d8f3b60fb7555878100fcc4c07f5e7bc8be2c84a536200b64e767a420"),
+            ("usr/lib/ollama/libggml-cpu-sse42.so", 1_040_288,
+             "0a4eb6af689e41ebdc00ed3012481f6c87d1a4b655a9e5964bbe18e16964d06b"),
+            ("usr/lib/ollama/libggml-cpu-x64.so", 1_019_928,
+             "4dd2d893ec29f1b47828284c0b22ad19dd0c0bb3b9ae7a3fcf7f53db86e63953"),
+            ("usr/lib/ollama/libggml-cpu-zen4.so", 1_626_776,
+             "e2fe0255ab396709572af1ba5538dd43f1b50ae96bea688b3a628e6b471ffb82"),
+            ("usr/lib/ollama/libggml.so.0.29.0", 51_320,
+             "d70d86943aa66c9eca0ae10965be2818e2ea7b08e5fc7729e7a4ca4debca67c8"),
+            ("usr/lib/ollama/libllama-common.so.0.9.0", 6_281_832,
+             "b4b957658a14cae5d2dfa8989d4213bf8b6710fd985cf19be4608f27ecde303d"),
+            ("usr/lib/ollama/libllama-quantize-impl.so", 84_080,
+             "25865a2b8b2c6e95aea2d9b8350ea225461f7dd485573e1998e85361ba7c99ef"),
+            ("usr/lib/ollama/libllama-server-impl.so", 4_464_648,
+             "dd6144b8ae8bc9fce6d9604f060aa7a449589e74640ea93164cb7ccfce1caa25"),
+            ("usr/lib/ollama/libllama.so.0.9.0", 5_665_528,
+             "fb38398efc1918525553882d71f7d3cfaf7cb8fedefd3c74a2e1cd764520d516"),
+            ("usr/lib/ollama/libmtmd.so.0.9.0", 2_205_248,
+             "be56de9cbbfce1e512d78ffaf724ecb01f84fa95ac2ad8bf31fc518337a4c7a1"),
+            ("usr/lib/ollama/llama-quantize", 17_920,
+             "846060057ba3c34561a965db50e26b680ebd057980a315c9c5387fdb39656129"),
+            ("usr/lib/ollama/llama-server", 17_920,
+             "b935d9c7d2173a1fd70774fce04472961fcaff426b051f02f16fc0bf291b6ba1"),
+            ("usr/lib/ollama/vulkan/libggml-vulkan.so", 41_002_008,
+             "77fccf16b6ed979de500362902a401fa5b7e4aaf6b184e9e1819d18707c9a172"),
+        )
+    },
+    runtime_links={
+        PurePosixPath("usr/lib/ollama/libggml-base.so"): "libggml-base.so.0",
+        PurePosixPath("usr/lib/ollama/libggml-base.so.0"): "libggml-base.so.0.29.0",
+        PurePosixPath("usr/lib/ollama/libggml.so"): "libggml.so.0",
+        PurePosixPath("usr/lib/ollama/libggml.so.0"): "libggml.so.0.29.0",
+        PurePosixPath("usr/lib/ollama/libllama-common.so"): "libllama-common.so.0",
+        PurePosixPath("usr/lib/ollama/libllama-common.so.0"): "libllama-common.so.0.9.0",
+        PurePosixPath("usr/lib/ollama/libllama.so"): "libllama.so.0",
+        PurePosixPath("usr/lib/ollama/libllama.so.0"): "libllama.so.0.9.0",
+        PurePosixPath("usr/lib/ollama/libmtmd.so"): "libmtmd.so.0",
+        PurePosixPath("usr/lib/ollama/libmtmd.so.0"): "libmtmd.so.0.9.0",
+    },
+    closure_size=2_238,
+    closure_digest="f621b783645723362f53bd8d015741d4aefeae29a03a357b19fb024cbae01b77",
+    notice_size=14_520,
+    notice_digest="99545f7d78e9515690d4bb729bdebe85895973bd14514ea1f44c0f1aff449991",
+    notice_count=113,
+)
+
+
+def legacy_layout() -> CarrierLayout:
+    return CarrierLayout(
+        MAX_UNPACK_BYTES, MAX_UNPACK_MEMBERS, RUNTIME_FILES, RUNTIME_LINKS,
+        BUILD_CLOSURE_SIZE, BUILD_CLOSURE_SHA256,
+        NOTICE_MANIFEST_SIZE, NOTICE_MANIFEST_SHA256, NOTICE_RECORDS,
+    )
+
+
 _MANIFEST_LINE = re.compile(r"([0-9a-f]{64})  \./([^\r\n]+)\Z")
 
 
@@ -450,14 +566,14 @@ def read_exact_file(path: Path, *, size: int, digest: str) -> bytes:
     return payload
 
 
-def parse_notice_manifest(payload: bytes) -> dict[PurePosixPath, str]:
+def parse_notice_manifest(payload: bytes, count: int | None = None) -> dict[PurePosixPath, str]:
     try:
         text = payload.decode("utf-8", errors="strict")
     except UnicodeError as error:
         raise InstallFailure("notice manifest is not UTF-8") from error
     records: dict[PurePosixPath, str] = {}
     lines = text.splitlines()
-    if len(lines) != NOTICE_RECORDS or not text.endswith("\n"):
+    if len(lines) != (NOTICE_RECORDS if count is None else count) or not text.endswith("\n"):
         fail("notice manifest has an unexpected record count or terminator")
     for line in lines:
         match = _MANIFEST_LINE.fullmatch(line)
@@ -527,14 +643,16 @@ def read_carrier_pin(manifest: Path, expected_version: str | None = None) -> tup
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         fail("release manifest has no valid Ollama carrier SHA-256 pin")
     parsed_size = int(size)
-    if parsed_size > MAX_CARRIER_BYTES:
+    if parsed_size > MAX_CARRIER_BYTES and (parsed_size, digest) != CUDA_CARRIER_PIN:
         fail("release carrier pin exceeds the supported archive size")
     return parsed_size, digest
 
 
 def verify_pinned_carrier(path: Path, expected_size: int, expected_hash: str,
                           copy: BinaryIO | None = None) -> None:
-    if expected_size <= 0 or expected_size > MAX_CARRIER_BYTES:
+    if expected_size <= 0 or (
+        expected_size > MAX_CARRIER_BYTES and (expected_size, expected_hash) != CUDA_CARRIER_PIN
+    ):
         fail("carrier size pin is outside the supported bound")
     if not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
         fail("carrier SHA-256 pin is malformed")
@@ -599,7 +717,8 @@ def archive_path(member: tarfile.TarInfo) -> PurePosixPath:
     return path
 
 
-def check_archive_member(member: tarfile.TarInfo) -> tuple[PurePosixPath, str]:
+def check_archive_member(member: tarfile.TarInfo,
+                         max_unpacked_bytes: int | None = None) -> tuple[PurePosixPath, str]:
     relative = archive_path(member)
     if member.pax_headers:
         fail("carrier contains extended tar metadata")
@@ -614,7 +733,8 @@ def check_archive_member(member: tarfile.TarInfo) -> tuple[PurePosixPath, str]:
     if member.isfile():
         if member.mode not in (0o400, 0o600, 0o644, 0o755):
             fail("carrier regular-file mode is not canonical")
-        if member.size < 0 or member.size > MAX_UNPACK_BYTES:
+        limit = MAX_UNPACK_BYTES if max_unpacked_bytes is None else max_unpacked_bytes
+        if member.size < 0 or member.size > limit:
             fail("carrier regular-file size exceeds its bound")
         return relative, "file"
     if member.issym():
@@ -631,7 +751,7 @@ def check_archive_member(member: tarfile.TarInfo) -> tuple[PurePosixPath, str]:
     fail("carrier contains a hardlink, device, fifo, or unsupported tar entry")
 
 
-def inspect_carrier_archive(payload: BinaryIO) -> tuple[dict[PurePosixPath, str], set[PurePosixPath]]:
+def inspect_carrier_archive(payload: BinaryIO, layout: CarrierLayout) -> tuple[dict[PurePosixPath, str], set[PurePosixPath]]:
     manifest_payload: bytes | None = None
     files: set[PurePosixPath] = set()
     links: dict[PurePosixPath, str] = {}
@@ -642,11 +762,11 @@ def inspect_carrier_archive(payload: BinaryIO) -> tuple[dict[PurePosixPath, str]
         with tarfile.open(fileobj=payload, mode="r|xz") as archive:
             for member in archive:
                 count += 1
-                if count > MAX_UNPACK_MEMBERS:
+                if count > layout.max_members:
                     fail("carrier has too many archive members")
                 if count == 1 and getattr(archive, "pax_headers", {}):
                     fail("carrier contains global extended tar metadata")
-                relative, kind = check_archive_member(member)
+                relative, kind = check_archive_member(member, layout.max_unpacked_bytes)
                 if relative in files or relative in links or relative in directories:
                     fail("carrier contains a duplicate archive path")
                 if kind == "directory":
@@ -655,27 +775,27 @@ def inspect_carrier_archive(payload: BinaryIO) -> tuple[dict[PurePosixPath, str]
                     links[relative] = member.linkname
                 else:
                     total_size += member.size
-                    if total_size > MAX_UNPACK_BYTES:
+                    if total_size > layout.max_unpacked_bytes:
                         fail("carrier expands beyond its total byte bound")
                     files.add(relative)
                     if relative == NOTICE_MANIFEST:
-                        if member.size != NOTICE_MANIFEST_SIZE:
+                        if member.size != layout.notice_size:
                             fail("carrier notice manifest has an unexpected size")
                         stream = archive.extractfile(member)
                         if stream is None:
                             fail("carrier notice manifest cannot be read")
-                        manifest_payload = stream.read(NOTICE_MANIFEST_SIZE + 1)
+                        manifest_payload = stream.read(layout.notice_size + 1)
     except (OSError, EOFError, lzma.LZMAError, tarfile.TarError) as error:
         raise InstallFailure(f"carrier archive is malformed: {error}") from error
 
-    if manifest_payload is None or len(manifest_payload) != NOTICE_MANIFEST_SIZE:
+    if manifest_payload is None or len(manifest_payload) != layout.notice_size:
         fail("carrier notice manifest is missing or truncated")
-    if hashlib.sha256(manifest_payload).hexdigest() != NOTICE_MANIFEST_SHA256:
+    if hashlib.sha256(manifest_payload).hexdigest() != layout.notice_digest:
         fail("carrier notice manifest SHA-256 does not match the installer pin")
-    notices = parse_notice_manifest(manifest_payload)
-    expected_files = set(RUNTIME_FILES) | {BUILD_CLOSURE, NOTICE_MANIFEST}
+    notices = parse_notice_manifest(manifest_payload, layout.notice_count)
+    expected_files = set(layout.runtime_files) | {BUILD_CLOSURE, NOTICE_MANIFEST}
     expected_files.update(NOTICE_ROOT / relative for relative in notices)
-    expected_links = RUNTIME_LINKS
+    expected_links = layout.runtime_links
     expected_directories = parent_directories(expected_files | set(expected_links))
     expected_directories.add(PurePosixPath("."))
     if files != expected_files:
@@ -690,6 +810,7 @@ def inspect_carrier_archive(payload: BinaryIO) -> tuple[dict[PurePosixPath, str]
 def extract_carrier_archive(path: Path, manifest: Path, destination: Path,
                             expected_version: str | None = None) -> None:
     expected_size, expected_hash = read_carrier_pin(manifest, expected_version)
+    layout = CUDA_CARRIER_LAYOUT if (expected_size, expected_hash) == CUDA_CARRIER_PIN else legacy_layout()
     parent = destination.parent
     try:
         parent_info = parent.lstat()
@@ -709,14 +830,14 @@ def extract_carrier_archive(path: Path, manifest: Path, destination: Path,
     with tempfile.TemporaryFile(dir=parent) as payload:
         verify_pinned_carrier(path, expected_size, expected_hash, payload)
         payload.seek(0)
-        notices, directories = inspect_carrier_archive(payload)
+        notices, directories = inspect_carrier_archive(payload, layout)
         payload.seek(0)
-        extract_verified_carrier(payload, destination, notices, directories)
+        extract_verified_carrier(payload, destination, notices, directories, layout)
 
 
 def extract_verified_carrier(payload: BinaryIO, destination: Path,
                              notices: dict[PurePosixPath, str],
-                             directories: set[PurePosixPath]) -> None:
+                             directories: set[PurePosixPath], layout: CarrierLayout) -> None:
     created = False
     try:
         destination.mkdir(mode=0o700)
@@ -729,20 +850,20 @@ def extract_verified_carrier(payload: BinaryIO, destination: Path,
         notice_hashes = {
             NOTICE_ROOT / relative: digest for relative, digest in notices.items()
         }
-        expected_files = set(RUNTIME_FILES) | {BUILD_CLOSURE, NOTICE_MANIFEST}
+        expected_files = set(layout.runtime_files) | {BUILD_CLOSURE, NOTICE_MANIFEST}
         expected_files.update(notice_hashes)
         expected_hashes = {
-            relative: digest for relative, (_size, digest) in RUNTIME_FILES.items()
+            relative: digest for relative, (_size, digest) in layout.runtime_files.items()
         }
-        expected_hashes[BUILD_CLOSURE] = BUILD_CLOSURE_SHA256
-        expected_hashes[NOTICE_MANIFEST] = NOTICE_MANIFEST_SHA256
+        expected_hashes[BUILD_CLOSURE] = layout.closure_digest
+        expected_hashes[NOTICE_MANIFEST] = layout.notice_digest
         expected_hashes.update(notice_hashes)
         expected_sizes = {
-            relative: size for relative, (size, _digest) in RUNTIME_FILES.items()
+            relative: size for relative, (size, _digest) in layout.runtime_files.items()
         }
-        expected_sizes[BUILD_CLOSURE] = BUILD_CLOSURE_SIZE
-        expected_sizes[NOTICE_MANIFEST] = NOTICE_MANIFEST_SIZE
-        expected_modes = {relative: 0o755 for relative in RUNTIME_FILES}
+        expected_sizes[BUILD_CLOSURE] = layout.closure_size
+        expected_sizes[NOTICE_MANIFEST] = layout.notice_size
+        expected_modes = {relative: 0o755 for relative in layout.runtime_files}
         expected_modes[BUILD_CLOSURE] = 0o644
         expected_modes[NOTICE_MANIFEST] = 0o644
         expected_modes.update({relative: 0o644 for relative in notice_hashes})
@@ -755,21 +876,21 @@ def extract_verified_carrier(payload: BinaryIO, destination: Path,
             with tarfile.open(fileobj=payload, mode="r|xz") as archive:
                 for member in archive:
                     count += 1
-                    if count > MAX_UNPACK_MEMBERS:
+                    if count > layout.max_members:
                         fail("carrier has too many archive members")
-                    relative, kind = check_archive_member(member)
+                    relative, kind = check_archive_member(member, layout.max_unpacked_bytes)
                     if kind == "directory":
                         seen_directories.add(relative)
                         continue
                     if kind == "symlink":
-                        if relative not in RUNTIME_LINKS or member.linkname != RUNTIME_LINKS[relative]:
+                        if relative not in layout.runtime_links or member.linkname != layout.runtime_links[relative]:
                             fail("carrier symbolic link differs from recorded runtime links")
                         seen_links[relative] = member.linkname
                         continue
                     if relative not in expected_files or relative in seen_files:
                         fail("carrier contains an unexpected or duplicate regular file")
                     source_mode = None
-                    if relative in RUNTIME_FILES:
+                    if relative in layout.runtime_files:
                         source_mode = 0o755 if relative in CARRIER_EXECUTABLES else 0o644
                     elif relative == BUILD_CLOSURE:
                         source_mode = 0o644
@@ -781,7 +902,7 @@ def extract_verified_carrier(payload: BinaryIO, destination: Path,
                     if expected_size is None and member.size > MAX_NOTICE_BYTES:
                         fail(f"carrier notice exceeds its per-file size bound: {relative}")
                     total_size += member.size
-                    if total_size > MAX_UNPACK_BYTES:
+                    if total_size > layout.max_unpacked_bytes:
                         fail("carrier expands beyond its total byte bound")
                     source = archive.extractfile(member)
                     if source is None:
@@ -812,9 +933,9 @@ def extract_verified_carrier(payload: BinaryIO, destination: Path,
             os.symlink(target, destination.joinpath(*relative.parts))
         if seen_files != expected_files:
             fail("carrier extraction is missing regular files")
-        if seen_directories != directories or seen_links != RUNTIME_LINKS:
+        if seen_directories != directories or seen_links != layout.runtime_links:
             fail("carrier extraction inventory differs from the pinned runtime")
-        verify_source_closure(destination)
+        verify_source_closure(destination, layout)
     except (InstallFailure, OSError) as error:
         if created and os.path.lexists(destination):
             shutil.rmtree(destination)
@@ -864,7 +985,9 @@ def parent_directories(paths: set[PurePosixPath]) -> set[PurePosixPath]:
     return directories
 
 
-def verify_source_closure(root: Path) -> dict[PurePosixPath, tuple[int, str, int]]:
+def verify_source_closure(root: Path, layout: CarrierLayout | None = None) -> dict[PurePosixPath, tuple[int, str, int]]:
+    if layout is None:
+        layout = legacy_layout()
     try:
         info = root.lstat()
     except OSError as error:
@@ -874,17 +997,17 @@ def verify_source_closure(root: Path) -> dict[PurePosixPath, tuple[int, str, int
 
     manifest_payload = read_exact_file(
         root.joinpath(*NOTICE_MANIFEST.parts),
-        size=NOTICE_MANIFEST_SIZE,
-        digest=NOTICE_MANIFEST_SHA256,
+        size=layout.notice_size,
+        digest=layout.notice_digest,
     )
-    notices = parse_notice_manifest(manifest_payload)
+    notices = parse_notice_manifest(manifest_payload, layout.notice_count)
     expected: dict[PurePosixPath, tuple[int, str, int]] = {}
-    for relative, (size, digest) in RUNTIME_FILES.items():
+    for relative, (size, digest) in layout.runtime_files.items():
         expected[relative] = (size, digest, 0o755)
-    expected[BUILD_CLOSURE] = (BUILD_CLOSURE_SIZE, BUILD_CLOSURE_SHA256, 0o644)
+    expected[BUILD_CLOSURE] = (layout.closure_size, layout.closure_digest, 0o644)
     expected[NOTICE_MANIFEST] = (
-        NOTICE_MANIFEST_SIZE,
-        NOTICE_MANIFEST_SHA256,
+        layout.notice_size,
+        layout.notice_digest,
         0o644,
     )
 
@@ -900,7 +1023,7 @@ def verify_source_closure(root: Path) -> dict[PurePosixPath, tuple[int, str, int
     files, links, directories = closure_inventory(root)
     if files != set(expected):
         fail("local runtime closure has missing or unexpected regular files")
-    if links != RUNTIME_LINKS:
+    if links != layout.runtime_links:
         fail("local runtime closure has missing or unexpected symbolic links")
     wanted_directories = parent_directories(files | set(links))
     if directories != wanted_directories:

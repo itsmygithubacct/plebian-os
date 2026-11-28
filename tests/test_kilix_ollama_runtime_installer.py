@@ -125,6 +125,29 @@ class KilixOllamaRuntimeInstallerTests(unittest.TestCase):
             with self.assertRaises(self.namespace["InstallFailure"]):
                 self.namespace["verify_carrier_archive"](archive, manifest)
 
+    def test_large_carrier_bound_admits_only_the_exact_cuda_pin(self):
+        size, digest = self.namespace["CUDA_CARRIER_PIN"]
+        read_pin = self.namespace["read_carrier_pin"]
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / "0.2.4.env"
+            for expected, actual_size, actual_digest in (
+                (True, size, digest),
+                (False, size + 1, digest),
+                (False, size, "0" * 64),
+            ):
+                with self.subTest(size=actual_size, digest=actual_digest):
+                    manifest.write_text(
+                        "PLEBIAN_OS_VERSION=0.2.4\n"
+                        f"PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES={actual_size}\n"
+                        f"PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256={actual_digest}\n",
+                        encoding="utf-8",
+                    )
+                    if expected:
+                        self.assertEqual(read_pin(manifest, "0.2.4"), (size, digest))
+                    else:
+                        with self.assertRaises(self.namespace["InstallFailure"]):
+                            read_pin(manifest, "0.2.4")
+
     def test_carrier_paths_reject_absolute_and_traversing_names(self):
         archive_path = self.namespace["archive_path"]
         directory = tarfile.TarInfo("./usr/")
