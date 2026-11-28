@@ -290,6 +290,35 @@ def _failed(gate_id: str, commit: str, log: Path, text: str, **kwargs) -> dict:
     return gates.gate_row(gate_id, commit, 1, log, text=text, passed=False, **kwargs)
 
 
+def _kilix_test_fixtures(repo: Path, scratch: Path, log: Path, runner) -> dict[str, str]:
+    steps, missing = lanes.workflow_commands(repo, lanes.KILIX_FIXTURE_WORKFLOW)
+    if missing:
+        raise ValueError("workflow fixture steps missing: " + ", ".join(missing))
+    _private_dir(scratch)
+    home = scratch / "home"
+    _private_dir(home)
+    assignments = scratch / "fixture.env"
+    assignments.touch(mode=0o600, exist_ok=False)
+    env = _job_env({"HOME": str(home), "GITHUB_ENV": str(assignments), "RUNNER_TEMP": str(scratch)})
+    body = "\n".join(steps[key] for key, _title in lanes.KILIX_FIXTURE_WORKFLOW)
+    status, _output = runner(["bash", "-e", "-c", body], repo, log, env)
+    if status != 0:
+        raise ValueError(f"pinned Kilix test fixture setup exited {status}. See {log}")
+    sources = {}
+    for entry in assignments.read_text().splitlines():
+        key, separator, value = entry.partition("=")
+        path = Path(value)
+        if (not separator or key not in lanes.KILIX_FIXTURE_VARIABLES or key in sources
+                or not path.is_absolute() or not path.resolve().is_relative_to(scratch.resolve())
+                or not (path / ".git").is_dir()):
+            raise ValueError("invalid source assignment from the Kilix fixture workflow")
+        sources[key] = str(path.resolve())
+    missing_keys = lanes.KILIX_FIXTURE_VARIABLES - sources.keys()
+    if missing_keys:
+        raise ValueError("Kilix test fixtures missing: " + ", ".join(sorted(missing_keys)))
+    return sources
+
+
 def _materialize_submodules(dest: Path, sources: dict[str, Path], scratch: Path, parent_url: str) -> str | None:
     commit = rev_parse(dest, "HEAD")
     if commit is None:
@@ -350,6 +379,7 @@ def qualify(
                 raise SystemExit(f"refusing: fixture spec omits {gate}")
             _command_list(fixture_spec[gate]["command"])
     runner = runner or _run
+    evidence = evidence.resolve()
     _private_dir(evidence)
     scratch = evidence / "scratch"
     object_scratch = evidence / "objects"
@@ -423,6 +453,18 @@ def qualify(
                         name=title,
                     )
                 )
+        fixture_env = {}
+        if lane == "kilix" and not fixture:
+            setup_log = log_dir / "fixture-setup.log"
+            try:
+                fixture_env = _kilix_test_fixtures(dest, scratch / "kilix-test-fixtures", setup_log, runner)
+            except (OSError, ValueError) as error:
+                for context in A2_CONTEXTS:
+                    rows.append(_failed(
+                        "A2", commit, log_dir / context / "fixtures.log", str(error) + "\n",
+                        lane=lane, context=context, name="fixtures",
+                    ))
+                continue
         for context in A2_CONTEXTS:
             home = scratch / "environment" / lane / context / "home"
             _private_dir(home)
@@ -430,6 +472,7 @@ def qualify(
             # A deeply nested evidence path can exceed the socket path limit.
             with tempfile.TemporaryDirectory(prefix="pq-", dir="/var/tmp") as temp:
                 command_env = _job_env({
+                    **fixture_env,
                     "HOME": str(home),
                     "TMPDIR": temp,
                     "QUAL_COMMIT": commit,

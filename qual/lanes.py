@@ -125,6 +125,20 @@ REQUIRED_WORKFLOW = {
     "pleb": (("syntax", "Parse and lint scripts"),),
 }
 
+KILIX_FIXTURE_WORKFLOW = (
+    ("qwen", "Fetch the exact Qwen provider for preparation fixtures"),
+    ("shared", "Fetch pinned shared-source and distribution fixtures"),
+)
+
+KILIX_FIXTURE_VARIABLES = {
+    "KILIX_QWEN_PROVIDER_TEST_SOURCE",
+    "KILIX_VOICE_TEST_SOURCE",
+    "KILIX_TUI_UTILS_TEST_SOURCE",
+    "KILIX_DEVICE_LEASE_TEST_SOURCE",
+    "KILIX_PLEB_TEST_SOURCE",
+    "KILIX_OS_TEST_SOURCE",
+}
+
 OS_WORKFLOW = (
     ("closure", "F120 authority profile tests"),
     ("syntax", "Parse and lint scripts"),

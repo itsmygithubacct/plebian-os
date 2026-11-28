@@ -207,6 +207,35 @@ class QualifyTests(unittest.TestCase):
         clean = [row for row in payload["gates"] if row["context"] == "clean-console"]
         self.assertEqual(len(clean), len(lanes.LANES))
 
+    def test_kilix_a2_fixture_workflow_stages_only_expected_sources(self):
+        repo = self.root / "kilix"
+        workflow = repo / ".github" / "workflows" / "test.yml"
+        workflow.parent.mkdir(parents=True)
+        names = sorted(lanes.KILIX_FIXTURE_VARIABLES)
+        workflow.write_text(
+            "".join(f"- name: {title}\n  run: echo {key}\n"
+                    for key, title in lanes.KILIX_FIXTURE_WORKFLOW)
+        )
+
+        def run(command, cwd, _log, env):
+            self.assertEqual(cwd, repo)
+            self.assertEqual(command, ["bash", "-e", "-c", "echo qwen\necho shared"])
+            scratch = Path(env["RUNNER_TEMP"])
+            with Path(env["GITHUB_ENV"]).open("w") as output:
+                for name in names:
+                    path = scratch / name.lower()
+                    (path / ".git").mkdir(parents=True)
+                    output.write(f"{name}={path}\n")
+                if scratch.name == "invalid":
+                    output.write("PATH=/usr/bin\n")
+            return 0, ""
+
+        env = qualify_run._kilix_test_fixtures(repo, self.root / "valid", self.root / "valid.log", run)
+        self.assertEqual(set(env), set(names))
+        self.assertTrue(all(Path(value).is_dir() for value in env.values()))
+        with self.assertRaisesRegex(ValueError, "invalid source assignment"):
+            qualify_run._kilix_test_fixtures(repo, self.root / "invalid", self.root / "invalid.log", run)
+
     def test_normal_a4_runs_the_current_release_guards(self):
         from qual.gates import counts_from
         from qual.qualify_run import _a4
@@ -511,7 +540,10 @@ class QualifyTests(unittest.TestCase):
     def _production(self, runner, helper=None, publication=None):
         os.environ.pop("PLEBIAN_QUAL_FIXTURE", None)
         scanner = self._scanner(self.root / "fixture-bin")
-        with patch.object(qualify_run, "_TRUSTED_HYGIENE_SCANNERS", (scanner,)):
+        with (
+            patch.object(qualify_run, "_TRUSTED_HYGIENE_SCANNERS", (scanner,)),
+            patch.object(qualify_run, "_kilix_test_fixtures", return_value={}),
+        ):
             return qualify(
                 "fixture",
                 self.root,
