@@ -776,8 +776,12 @@ class QualifyTests(unittest.TestCase):
         os.environ.pop("XDG_RUNTIME_DIR", None)
         os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
         self.addCleanup(_restore_env, saved)
-        work = self.root / "systemd-cwd"
-        work.mkdir()
+        # The user manager runs outside A3 and cannot see its private /tmp.
+        directory = tempfile.TemporaryDirectory(
+            dir=os.environ.get(rootns.SUITE_SCRATCH), prefix="systemd-cwd-",
+        )
+        self.addCleanup(directory.cleanup)
+        work = Path(directory.name)
         self.assertNotEqual(work.resolve(), Path("/home/pleb"))
         env = _job_env({"QUAL_COMMIT": "abc123", "QUAL_CONTEXT": "clean-console"})
         self.assertEqual(env["QUAL_COMMIT"], "abc123")

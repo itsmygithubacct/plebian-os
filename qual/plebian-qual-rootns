@@ -87,6 +87,9 @@ def inside(commit: str) -> int:
     env = os.environ.copy()
     env.pop(rootns.INSIDE, None)
     env.pop("PLEBIAN_QUAL_PUBLICATION", None)
+    work = evidence / "work"
+    work.mkdir(mode=0o700, exist_ok=True)
+    env[rootns.SUITE_SCRATCH] = str(work)
     with log.open("w") as stream:
         completed = subprocess.run(
             ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"],

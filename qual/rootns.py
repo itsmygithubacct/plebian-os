@@ -34,6 +34,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 INSTALLED = "/usr/local/libexec/plebian-qual-rootns"
 PUBLICATION_FILE = "/etc/plebian-qual/publication"
 INSIDE = "PLEBIAN_QUAL_INSIDE"
+SUITE_SCRATCH = "PLEBIAN_QUAL_SUITE_SCRATCH"
 
 
 def publication_path(euid: int, environ: dict[str, str], etc_file: str = PUBLICATION_FILE) -> Path:

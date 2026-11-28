@@ -235,6 +235,9 @@ class HelperScriptTests(unittest.TestCase):
             self.assertEqual(options["env"]["HOME"], temporary)
             self.assertNotIn(rootns.INSIDE, options["env"])
             self.assertNotIn("PLEBIAN_QUAL_PUBLICATION", options["env"])
+            work = Path(options["env"][rootns.SUITE_SCRATCH])
+            self.assertEqual(work, repo.parent / "qual" / "gates" / tip / "work")
+            self.assertTrue(work.is_dir())
             self.assertEqual(options["stdin"], subprocess.DEVNULL)
             self.assertTrue(options["start_new_session"])
 
@@ -281,9 +284,11 @@ class HelperScriptTests(unittest.TestCase):
         )
 
     def test_bound_evidence_survives_and_tmpfs_and_root_writes_do_not(self):
-        cache = Path.home() / ".cache"
+        outer_work = os.environ.get(rootns.SUITE_SCRATCH)
+        cache = Path(outer_work) if outer_work else Path.home() / ".cache"
         self.assertTrue(cache.is_dir(), cache)
-        self.assertEqual(cache.stat().st_dev, Path("/").stat().st_dev)
+        if not outer_work:
+            self.assertEqual(cache.stat().st_dev, Path("/").stat().st_dev)
         tmp = tempfile.TemporaryDirectory(dir=cache, prefix="a3-evidence-")
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
@@ -312,11 +317,18 @@ class HelperScriptTests(unittest.TestCase):
         )
         ev = shlex.quote(str(evidence))
         local = shlex.quote(str(Path.home() / ".local"))
+        publication_mount = ""
+        if outer_work:
+            # The outer helper bound this scratch area read-write. Isolate
+            # the nested publication within it before exercising the mount.
+            pub = shlex.quote(str(publication))
+            publication_mount = f"mount --bind {pub} {pub}\nmount -o remount,bind,ro {pub}\n"
         shell = (
             "set -eu\n"
             f"mkdir -p {ev}\n"
             f"mount --bind {ev} {ev}\n"
             "mount --make-rslave /\n"
+            f"{publication_mount}"
             "mount -o remount,bind,ro /\n"
             "mount -t tmpfs -o mode=1777 tmpfs /tmp\n"
             "mount -t tmpfs tmpfs /etc/pleb\n"

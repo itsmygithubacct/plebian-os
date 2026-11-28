@@ -59,6 +59,26 @@ def run(args, **kwargs):
 
 
 class OwnedImagePackage(unittest.TestCase):
+    def _check_host_image_repository(self):
+        host = Path("/var/lib/plebian-os/image-package")
+
+        def snapshot():
+            try:
+                root = host.lstat()
+            except FileNotFoundError:
+                return None
+            entries = {str(host): root}
+            if host.is_dir() and not host.is_symlink():
+                entries.update((str(path), path.lstat()) for path in host.rglob("*"))
+            return {
+                path: (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_uid,
+                       entry.st_gid, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns)
+                for path, entry in entries.items()
+            }
+
+        before = snapshot()
+        self.addCleanup(lambda: self.assertEqual(snapshot(), before))
+
     def test_builder_is_executable(self):
         self.assertTrue(BUILDER.is_file())
         self.assertTrue(os.access(BUILDER, os.X_OK))
@@ -486,6 +506,7 @@ class OwnedImagePackage(unittest.TestCase):
         )
 
     def test_payload_identity_is_reproducible_and_profiles_do_not_collide(self):
+        self._check_host_image_repository()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             minimal = self._identity_deb(root, "minimal", "minimal.deb")
@@ -807,7 +828,6 @@ class OwnedImagePackage(unittest.TestCase):
             self.assertNotIn(higher_version, later_upgrade.stdout)
             # -s is a simulation. The installed package stays the lower image.
             self.assertEqual(queried_version(), lower_version)
-            self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
 
             refused = subprocess.run(
                 [str(BUILDER), "--version", "1", "--output", str(root / "no-epoch.deb"),
@@ -1047,6 +1067,7 @@ class OwnedImagePackage(unittest.TestCase):
         )
 
     def test_remove_keeps_the_source_conffile_and_reinstalls_offline(self):
+        self._check_host_image_repository()
         script = (ROOT / "build" / "retain-image-package").read_text()
         self.assertNotIn("apt-mark", script)
         self.assertIn("printf '%s install\\n' \"$package\"", script)
@@ -1173,12 +1194,12 @@ class OwnedImagePackage(unittest.TestCase):
             self.assertEqual(held.returncode, 100, held.stdout + held.stderr)
             self.assertIn("Held packages were changed", held.stderr + held.stdout)
             self.assertEqual(self._status(installed, package), "hold ok installed")
-            self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
 
     def test_reinstall_leaves_a_deleted_conffile_removed(self):
         # offline-reinstall-q8QPyd: the retained archive reinstalled the same
         # version after the disc was gone, and dpkg left identity-profile
         # deleted. Ordinary reinstall restores a removed regular file.
+        self._check_host_image_repository()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             deb = self._identity_deb(root, "minimal", "minimal.deb")
@@ -1226,7 +1247,6 @@ class OwnedImagePackage(unittest.TestCase):
             self.assertEqual(restored.returncode, 0, restored.stderr + restored.stdout)
             self.assertEqual(helper.read_bytes(), helper_bytes)
             self.assertFalse(identity.exists())
-            self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
 
     def test_flock_comes_from_an_essential_package(self):
         builder = BUILDER.read_text()
@@ -1257,6 +1277,7 @@ class OwnedImagePackage(unittest.TestCase):
         # Two flat archives, as in the verified preference check. The recorded
         # deb's own preference pins its version at 990. The other version of
         # that package, and the other profile, stay at 500. Nothing is held.
+        self._check_host_image_repository()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             recorded = self._identity_deb(root, "minimal", "recorded.deb")
@@ -1403,7 +1424,6 @@ class OwnedImagePackage(unittest.TestCase):
             )
             self.assertEqual(verify.returncode, 0, verify.stderr)
             self.assertEqual(verify.stdout, "")
-            self.assertFalse(Path("/var/lib/plebian-os/image-package").exists())
 
     def _changelog_version(self):
         completed = subprocess.run(
