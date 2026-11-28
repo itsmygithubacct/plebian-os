@@ -333,7 +333,7 @@ class DiscClosureTests(unittest.TestCase):
             "pulseaudio", "pulseaudio-utils", "python3", "python3-venv", "sudo", "systemd", "xserver-xorg",
             "fprintd",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
-            "libopenblas-dev", "ffmpeg", "unzip",
+            "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
@@ -379,6 +379,22 @@ class DiscClosureTests(unittest.TestCase):
         self.assertIn("libfprint-2-2", debian)
         self.assertNotIn("libpam-fprintd", debian)
         self.assertNotIn("libpam-fprintd", (ROOT / "debian" / "control").read_text())
+
+    def test_disc_pins_mesa_at_the_packaged_ollama_floor(self):
+        control = Parser().parsestr(
+            next(
+                stanza for stanza in (ROOT / "debian" / "control").read_text().split("\n\n")
+                if stanza.startswith("Package: pleb-desktop\n")
+            )
+        )
+        depends = " ".join(control["Depends"].split())
+        floor = re.search(r"(?:^|, )mesa-vulkan-drivers \(>= ([^)]+)\)", depends)
+        self.assertIsNotNone(floor)
+        mesa = [name for name, *_ in lock_rows() if name.startswith("mesa-vulkan-drivers_")]
+        self.assertEqual(len(mesa), 1)
+        _, version, architecture = mesa[0].split("_")
+        self.assertEqual(architecture, "amd64.deb")
+        subprocess.run(["dpkg", "--compare-versions", version, "ge", floor.group(1)], check=True)
 
     def test_project_lock_pins_amd64_or_all_debs_from_the_project_pool(self):
         rows = lock_rows(PROJECT_LOCK)

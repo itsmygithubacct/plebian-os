@@ -59,7 +59,7 @@ Depends: kilix (>= 0.2.3+packaging15), kilix-95 (>= 0.2.3+packaging6),
  accountsservice, lightdm, lightdm-gtk-greeter, pulseaudio, pulseaudio-utils,
  python3-venv, xserver-xorg, fprintd,
  build-essential, cmake, pkg-config, rsync, glslc, libvulkan-dev, spirv-headers,
- libopenblas-dev, ffmpeg, unzip,
+ mesa-vulkan-drivers (>= 25.0.7-2+deb13u1), libopenblas-dev, ffmpeg, unzip,
  plebian-desktop-base (= ${binary:Version}), ${misc:Depends}
 Description: Pleb desktop
  This metapackage installs the Pleb and Kilix 95 desktop, the multiplexer,
@@ -67,7 +67,8 @@ Description: Pleb desktop
  .
  It also installs what Kilix's local models need to build llama.cpp on first
  use: a C++ toolchain, CMake, the Vulkan and SPIR-V headers, the shader
- compiler, and OpenBLAS.
+ compiler, and OpenBLAS. It also installs the Mesa Vulkan drivers required
+ by the packaged Ollama runtime on offline installations.
  .
  It installs Debian fprintd so Kilix fingerlock can reach a USB reader through
  the system D-Bus service. The installer disc carries that daemon and the

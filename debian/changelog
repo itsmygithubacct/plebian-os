@@ -1,3 +1,9 @@
+plebian-os (0.2.4~rc1~dev9) UNRELEASED; urgency=medium
+
+  * Install the Mesa Vulkan drivers from the signed offline repository.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 28 Nov 2026 09:24:41 +0000
+
 plebian-os (0.2.4~rc1~dev8) UNRELEASED; urgency=medium
 
   * Rehearse the 0.40.16 Ollama carrier with the updated Kilix packages.
