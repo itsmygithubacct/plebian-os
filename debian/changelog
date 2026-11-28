@@ -1,3 +1,10 @@
+plebian-os (0.2.4~rc1~dev5) UNRELEASED; urgency=medium
+
+  * Stage the updated Kilix 95 package for development media.
+  * Release temporary package inputs before writing the final image.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 28 Nov 2026 02:20:29 +0000
+
 plebian-os (0.2.4~rc1~dev4) UNRELEASED; urgency=medium
 
   * Preserve the packaged password helper during first boot.
