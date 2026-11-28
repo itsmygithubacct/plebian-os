@@ -306,6 +306,35 @@ class QualifyTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             qualify("fixture", self.root, self.evidence, self.sources)
 
+    def test_a6_scans_catalog_pins_without_an_a2_lane(self):
+        key = "KILIX_SECRETS_REF"
+        repo = self.root / "src" / "kilix-secrets"
+        commit = init_repo(repo)
+        catalog_path = self.root / "qual" / "catalog.json"
+        catalog = json.loads(catalog_path.read_text())
+        catalog["pins"].extend([
+            {"key": key, "url": repo.as_uri()},
+            {"key": "NEURONTE_REF", "url": repo.as_uri(), "from_base": True},
+        ])
+        catalog_path.write_text(json.dumps(catalog))
+        with (self.root / "releases" / "fixture.env").open("a") as stream:
+            stream.write(f"{key}={commit}\n")
+        self.sources[key] = repo
+        with patch.dict(os.environ, {qualify_run.FIXTURE_KEY: "1"}):
+            status = qualify(
+                "fixture", self.root, self.evidence, self.sources,
+                fixture_spec=self.spec(), runner=self._ok_runner(),
+            )
+        self.assertEqual(status, 1)
+        payload = json.loads((self.evidence / "GATES.json").read_text())
+        rows = {row["name"]: row for row in payload["gates"] if row["id"] == "A6"}
+        self.assertEqual(rows[key]["commit"], commit)
+        self.assertTrue(rows[key]["passed"])
+        self.assertTrue(rows[key]["recursive"])
+        missing = rows["NEURONTE_REF"]
+        self.assertFalse(missing["passed"])
+        self.assertIn("missing or invalid pin", Path(missing["log"]).read_text())
+
     def test_unprivileged_production_run_does_not_pass_the_release_gate(self):
         def runner(command, cwd, log, env):
             log.parent.mkdir(parents=True, exist_ok=True)

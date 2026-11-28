@@ -441,6 +441,7 @@ def qualify(
         )
     )
     rows.extend(_a4(os_clone, os_commit, evidence, fixture_spec, runner))
+    rows.extend(_stage_a6_sources(values, catalog, sources, clones, scratch, object_scratch, evidence))
     rows.extend(_a6(clones, evidence, fixture_spec, runner))
     passed = all(row["passed"] for row in rows)
     release_evidence = (not fixture) and any(
@@ -472,6 +473,31 @@ def _source_for(key: str, commit: str, sources: dict[str, Path], catalog: dict, 
     if opened is None:
         raise SystemExit(f"refusing: {key} {commit} is not available from {spec.url}")
     return opened
+
+
+def _stage_a6_sources(values, catalog, sources, clones, scratch, object_scratch, evidence) -> list[dict]:
+    """Include catalog pins that have no A2 test lane."""
+    failures = []
+    for key, spec in catalog.items():
+        if key in clones:
+            continue
+        commit = values.get(key, "")
+        log = evidence / "a6" / f"{key}.log"
+        if not SHA.fullmatch(commit):
+            failures.append(_a6_record(log, commit, key, 2, f"missing or invalid pin {key}\n", ""))
+            continue
+        dest = scratch / "a6" / key.lower()
+        try:
+            source = _source_for(key, commit, sources, catalog, object_scratch)
+            scratch_clone(source, dest, commit)
+            problem = _materialize_submodules(dest, sources, object_scratch, spec.url)
+        except SystemExit as error:
+            problem = str(error)
+        if problem:
+            failures.append(_a6_record(log, commit, key, 2, problem + "\n", ""))
+        else:
+            clones[key] = dest
+    return failures
 
 
 def _file_stamp(path: Path):
