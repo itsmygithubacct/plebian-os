@@ -34,6 +34,42 @@ class ZellRuntimeTests(unittest.TestCase):
             self.assertFalse((root/'app/state').exists())
             self.assertFalse((root/'app/vault').exists())
 
+    def test_provenance_requires_matching_pin_and_v9_weights(self):
+        commit = 'a' * 40
+        for weights, pinned, error in (
+            ('weights/neuronte-split-v9.nrt', commit, None),
+            ('weights/neuronte-split-v9.nrt', 'b' * 40, 'commit does not match'),
+            ('weights/neuronte-split-v4.nrt', commit, 'missing weights/neuronte-split-v9'),
+        ):
+            with self.subTest(weights=weights, pinned=pinned), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                bundle = root/'zell.tar.xz'
+                pin = json.loads(PIN.read_text())
+                payload = {name: b'fixture' for name in runtime.REQUIRED | {weights}}
+                payload['VERSION'] = (pin['version'] + '\n').encode()
+                inventory = {name: dict(bytes=len(data), mode=0o644, sha256=hashlib.sha256(data).hexdigest())
+                             for name, data in payload.items()}
+                payload['runtime.json'] = json.dumps(dict(
+                    schema='kilix.zell.runtime/v1', version=pin['version'], architecture=pin['architecture'],
+                    neuronte_commit=commit, files=inventory,
+                )).encode()
+                with tarfile.open(bundle, 'w:xz') as archive:
+                    for name, data in payload.items():
+                        info = tarfile.TarInfo(name)
+                        info.size = len(data)
+                        archive.addfile(info, io.BytesIO(data))
+                pin.update(bytes=bundle.stat().st_size, sha256=hashlib.sha256(bundle.read_bytes()).hexdigest(),
+                           neuronte_commit=pinned)
+                path = root/'pin.json'
+                path.write_text(json.dumps(pin))
+                stage = root/'stage'
+                stage.mkdir()
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        runtime.unpack(bundle, path, stage)
+                else:
+                    self.assertEqual(runtime.unpack(bundle, path, stage)['neuronte_commit'], commit)
+
     def test_corrupt_bundle_leaves_previous_install_untouched(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); app = root/'app'; app.mkdir()

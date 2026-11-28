@@ -193,9 +193,15 @@ def convert(root, run):
         data = read_regular(root, old)
         if data is None:
             continue
-        if old == ZELL_HELPER and hashlib.sha256(data).hexdigest() != ZELL_SHA256:
-            raise ValueError(f"legacy /{old} differs from the shipped helper, preserving it")
-        install_bytes(root, new, data, 0o755 if old == ZELL_HELPER else 0o644)
+        if old == ZELL_HELPER:
+            if hashlib.sha256(data).hexdigest() != ZELL_SHA256:
+                raise ValueError(f"legacy /{old} differs from the shipped helper, preserving it")
+            # A successful apt install supplies the helper at the package path.
+            # Keep that version even if the checkout installer used older bytes.
+            if read_regular(root, new) is None:
+                install_bytes(root, new, data, 0o755)
+        else:
+            install_bytes(root, new, data)
         remove_copy(root, old)
 
     migrate_stock_firstboot(root, run)

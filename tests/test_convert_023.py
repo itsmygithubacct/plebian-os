@@ -105,12 +105,13 @@ class Convert023Tests(unittest.TestCase):
             self.write(name, name.encode()).chmod(0o640)
         linked = self.root / "usr/local/sbin/plebian-os-passwd"
         linked.symlink_to(self.root / preserved[0])
-        helper = (REPO / "provision/install-zell-runtime.py").read_bytes()
+        helper = b"stock 0.2.3 Zell helper"
         self.write("usr/local/sbin/install-zell-runtime.py", helper).chmod(0o755)
         self.write("usr/local/share/plebian-os/zell-runtime.json", b"release pin")
         self.write("usr/local/share/doc/plebian-os/espeak-ng/espeakng-loader-0.2.4-LICENSE", b"retain licence")
 
-        converter.convert(self.root, self.run_command)
+        with patch.object(converter, "ZELL_SHA256", hashlib.sha256(helper).hexdigest()):
+            converter.convert(self.root, self.run_command)
 
         self.assertEqual([call[0] for call in self.calls], ["/usr/bin/curl", "/usr/bin/apt-get", "/usr/bin/apt-get"])
         self.assertEqual(self.calls[1][-1], "update")
@@ -131,6 +132,34 @@ class Convert023Tests(unittest.TestCase):
         self.assertEqual((self.root / "usr/share/plebian-os/notices/espeak-ng/espeakng-loader-0.2.4-LICENSE").read_bytes(),
                          b"retain licence")
         self.assertEqual(stat.S_IMODE((self.root / "usr/share/plebian-os/notices/espeak-ng").stat().st_mode), 0o755)
+
+    def test_conversion_keeps_the_helper_installed_by_apt(self):
+        legacy = self.write(converter.ZELL_HELPER, b"stock 0.2.3 Zell helper")
+        packaged = converter.ISO_COPIES[converter.ZELL_HELPER]
+        packaged_bytes = (REPO / "provision/install-zell-runtime.py").read_bytes()
+
+        def apt_install(argv, **kwargs):
+            result = self.run_command(argv, **kwargs)
+            if argv[0] == "/usr/bin/apt-get" and "install" in argv:
+                self.write(packaged, packaged_bytes).chmod(0o755)
+            return result
+
+        legacy_digest = hashlib.sha256(legacy.read_bytes()).hexdigest()
+        with patch.object(converter, "ZELL_SHA256", legacy_digest):
+            converter.convert(self.root, apt_install)
+
+        self.assertFalse(legacy.exists())
+        self.assertEqual((self.root / packaged).read_bytes(), packaged_bytes)
+        self.assertEqual(stat.S_IMODE((self.root / packaged).stat().st_mode), 0o755)
+
+    def test_conversion_preserves_a_custom_legacy_zell_helper(self):
+        legacy = self.write(converter.ZELL_HELPER, b"operator helper")
+        packaged = self.write(converter.ISO_COPIES[converter.ZELL_HELPER], b"new helper")
+        with self.assertRaisesRegex(ValueError, "differs from the shipped helper"):
+            converter.convert(self.root, self.run_command)
+        self.assertEqual(legacy.read_bytes(), b"operator helper")
+        self.assertEqual(packaged.read_bytes(), b"new helper")
+        self.assertTrue((self.root / MARKER).is_file())
 
     def test_package_failure_preserves_legacy_files_and_acknowledged_retry_works(self):
         for phase in ("update", "install"):

@@ -5,13 +5,14 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import platform
+import re
 import shutil
 import tarfile
 import tempfile
 
 MAX_BYTES = 256 * 1024 * 1024
 REQUIRED = {'zell-neuronte', 'bin/zell', 'VERSION', 'tools/desktop.py', 'tools/zell_secrets.py',
-            'tools/zell_shell.py', 'weights/neuronte-split-v4.nrt', 'lib/libneuronte.so',
+            'tools/zell_shell.py', 'lib/libneuronte.so',
             'lib/libghostty-vt.so.0', 'libexec/neuronte-display/neuronte_display.py',
             'libexec/neuronte-display/build/libneuronte-display.so',
             'libexec/kilix-secrets', 'libexec/kilix-secretsd',
@@ -53,6 +54,14 @@ def unpack(archive, pin_path, stage):
     if (manifest.get('schema') != 'kilix.zell.runtime/v1' or manifest.get('version') != pin['version']
         or manifest.get('architecture') != pin['architecture'] or not REQUIRED <= entries.keys()):
         raise ValueError('Incomplete or mismatched Zell runtime manifest')
+    weights = 'weights/neuronte-split-v4.nrt'
+    if 'neuronte_commit' in pin or 'neuronte_commit' in manifest:
+        commit = pin.get('neuronte_commit')
+        if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit) or commit != manifest.get('neuronte_commit'):
+            raise ValueError('Zell Neuronte commit does not match the pin')
+        weights = 'weights/neuronte-split-v9.nrt'
+    if weights not in entries:
+        raise ValueError('Zell runtime is missing ' + weights)
     entries.pop('runtime.json')
     if entries != manifest.get('files'):
         raise ValueError('Zell runtime file digest, mode, or inventory mismatch')

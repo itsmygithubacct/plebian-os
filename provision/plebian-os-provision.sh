@@ -9019,9 +9019,12 @@ for app in "${ZELL_NEURONTE_HOME:-}" \
 do
     [ -n "$app" ] || continue
     if [ -x "$app/zell-neuronte" ]; then
-        if [ -z "${ZELL_NEURONTE_WEIGHTS:-}" ] && [ -f "$app/weights/neuronte-split-v4.nrt" ]; then
-            ZELL_NEURONTE_WEIGHTS="$app/weights/neuronte-split-v4.nrt"
-            export ZELL_NEURONTE_WEIGHTS
+        if [ -z "${ZELL_NEURONTE_WEIGHTS:-}" ]; then
+            for weights in "$app/weights/neuronte-split-v9.nrt" "$app/weights/neuronte-split-v4.nrt"; do
+                [ -f "$weights" ] || continue
+                export ZELL_NEURONTE_WEIGHTS="$weights"
+                break
+            done
         fi
         exec "$app/zell-neuronte" "$@"
     fi
