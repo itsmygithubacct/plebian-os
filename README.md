@@ -89,7 +89,8 @@ Install it like normal Debian. The installer asks for the hostname,
 your full name, a username and a password; root login stays disabled and no SSH
 server is installed. The machine needs a network connection on first boot:
 `plebian-os-firstboot.service` provisions the stack before the greeter starts,
-then LightDM offers the **Pleb** session.
+then LightDM offers the **Pleb** session. To check whether SSH is enabled
+after installation, run `sudo plebian-os-ssh-server status`.
 
 | Installer menu (UEFI, 0.2.3) | Greeter |
 |---|---|

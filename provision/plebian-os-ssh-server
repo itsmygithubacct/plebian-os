@@ -11,7 +11,7 @@ desktop's System menu, and anyone at a terminal:
                                          ssh.socket); the package and its host
                                          keys stay, so the fingerprints do not
                                          change if it is turned on again
-    plebian-os-ssh-server status         say whether it is on, where to connect,
+    sudo plebian-os-ssh-server status    say whether it is on, where to connect,
                                          and the host key fingerprints
 
 It takes exactly one of those words and nothing else, so sudo grants nothing
@@ -711,7 +711,7 @@ def report_on(headline="SSH server: ON", detail=""):
     if hostname:
         say(f"  ssh{port_flag} {user}@{hostname}    (if your network resolves this name)")
     if not rows:
-        say("  (no network address yet; run `plebian-os-ssh-server status` once connected)")
+        say("  (no network address yet; run `sudo plebian-os-ssh-server status` once connected)")
     say("")
     say("Host key fingerprints. The first time you connect, check that ssh shows")
     say("one of these before you answer yes:")
