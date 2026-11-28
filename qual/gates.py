@@ -7,8 +7,10 @@ import re
 from pathlib import Path
 
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
-FAIL_LINE = re.compile(r"^FAILED \((.*)\)$", re.M)
-OK_LINE = re.compile(r"^OK(?: \(skipped=(\d+)\))?$", re.M)
+RESULT_LINE = re.compile(
+    r"^(?:FAILED \((?P<failed>.*)\)|OK(?: \(skipped=(?P<skipped>\d+)\))?)$",
+    re.M,
+)
 # The optional prefix keeps counts for the retired selector runner.
 # Release logs use the bare line. check_req28 rejects the prefixed form.
 KILLED = re.compile(r"^(?:F109 selector )?mutations killed: (\d+)/(\d+)$", re.M)
@@ -16,20 +18,17 @@ KILLED = re.compile(r"^(?:F109 selector )?mutations killed: (\d+)/(\d+)$", re.M)
 
 def counts_from(text: str) -> dict:
     counts: dict = {}
-    ran = RAN.findall(text)
+    ran = list(RAN.finditer(text))
     if ran:
-        counts["ran"] = int(ran[-1])
-    failed = FAIL_LINE.findall(text)
-    if failed:
-        body = failed[-1]
-        counts["failures"] = _piece(body, "failures")
-        counts["errors"] = _piece(body, "errors")
-        counts["skipped"] = _piece(body, "skipped")
-    elif OK_LINE.search(text):
-        counts["failures"] = 0
-        counts["errors"] = 0
-        skipped = OK_LINE.findall(text)
-        counts["skipped"] = int(skipped[-1] or 0) if skipped else 0
+        counts["ran"] = int(ran[-1].group(1))
+    results = list(RESULT_LINE.finditer(text, ran[-1].end() if ran else 0))
+    if results:
+        result = results[-1]
+        body = result["failed"]
+        if body is None:
+            counts.update(failures=0, errors=0, skipped=int(result["skipped"] or 0))
+        else:
+            counts.update((name, _piece(body, name)) for name in ("failures", "errors", "skipped"))
     killed = KILLED.findall(text)
     if killed:
         counts["killed"] = int(killed[-1][0])

@@ -254,6 +254,30 @@ class QualifyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid source assignment"):
             qualify_run._kilix_test_fixtures(repo, self.root / "invalid", self.root / "invalid.log", run)
 
+    def test_counts_use_outer_unittest_summary_after_nested_failure(self):
+        from qual.gates import counts_from
+
+        nested = "Ran 1 test in 0.001s\n\nFAILED (errors=1)\n"
+        outer = "Ran 3509 tests in 1.0s\n\nOK (skipped=134)\n"
+        self.assertEqual(
+            counts_from(nested + outer),
+            {"ran": 3509, "failures": 0, "errors": 0, "skipped": 134},
+        )
+        self.assertEqual(
+            counts_from(nested + "Ran 9 tests in 1.0s\n"),
+            {"ran": 9},
+        )
+
+    def test_counts_preserve_outer_unittest_failure_after_nested_success(self):
+        from qual.gates import counts_from
+
+        nested = "Ran 1 test in 0.001s\n\nOK\n"
+        outer = "Ran 5 tests in 1.0s\n\nFAILED (failures=1, errors=2, skipped=1)\n"
+        self.assertEqual(
+            counts_from(nested + outer),
+            {"ran": 5, "failures": 1, "errors": 2, "skipped": 1},
+        )
+
     def test_normal_a4_runs_the_current_release_guards(self):
         from qual.gates import counts_from
         from qual.qualify_run import _a4
