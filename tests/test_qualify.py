@@ -182,6 +182,14 @@ class QualifyTests(unittest.TestCase):
         self.assertIn(f"--working-directory={last_cwd}", recorded)
         self.assertIn(f"--setenv=QUAL_COMMIT={last_commit}", recorded)
         self.assertIn("--setenv=QUAL_CONTEXT=clean-console", recorded)
+        environment = self.evidence / "scratch" / "environment" / last_lane
+        for context in ("live", "clean-console"):
+            for name in ("home", "tmp"):
+                directory = environment / context / name
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+                if context == "clean-console":
+                    key = "HOME" if name == "home" else "TMPDIR"
+                    self.assertIn(f"--setenv={key}={directory}", recorded)
         clean = [row for row in payload["gates"] if row["context"] == "clean-console"]
         self.assertEqual(len(clean), len(lanes.LANES))
 

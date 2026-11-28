@@ -424,7 +424,17 @@ def qualify(
                     )
                 )
         for context in A2_CONTEXTS:
-            command_env = _job_env({"QUAL_COMMIT": commit, "QUAL_CONTEXT": context})
+            context_root = scratch / "environment" / lane / context
+            home = context_root / "home"
+            temp = context_root / "tmp"
+            _private_dir(home)
+            _private_dir(temp)
+            command_env = _job_env({
+                "HOME": str(home),
+                "TMPDIR": str(temp),
+                "QUAL_COMMIT": commit,
+                "QUAL_CONTEXT": context,
+            })
             if lane == "kilix-95" and not fixture:
                 kilix_source = clones.get("KILIX_REF")
                 if kilix_source is None:
