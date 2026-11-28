@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from qual import lanes, qualify_run, rootns
 from qual.qualify_run import (
@@ -82,6 +83,8 @@ class QualifyTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        self.enterContext(patch.object(rootns, "INSTALLED", str(self.root / "root-helper")))
+        self.enterContext(patch.object(rootns, "PUBLICATION_FILE", str(self.root / "publication")))
         self.repos = {}
         keys = ["PLEBIAN_OS_REF", *lanes.LANE_KEYS.values()]
         for key in keys:
@@ -393,16 +396,18 @@ class QualifyTests(unittest.TestCase):
 
     def _production(self, runner, helper=None, publication=None):
         os.environ.pop("PLEBIAN_QUAL_FIXTURE", None)
-        return qualify(
-            "fixture",
-            self.root,
-            self.evidence,
-            self.sources,
-            runner=runner,
-            probe=self._user_namespace_probe(),
-            helper=helper,
-            publication_file=None if publication is None else self._publication_file(publication),
-        )
+        scanner = self._scanner(self.root / "fixture-bin")
+        with patch.object(qualify_run, "_TRUSTED_HYGIENE_SCANNERS", (scanner,)):
+            return qualify(
+                "fixture",
+                self.root,
+                self.evidence,
+                self.sources,
+                runner=runner,
+                probe=self._user_namespace_probe(),
+                helper=helper,
+                publication_file=None if publication is None else self._publication_file(publication),
+            )
 
     def _release_row(self):
         payload = json.loads((self.evidence / "GATES.json").read_text())
@@ -450,7 +455,6 @@ class QualifyTests(unittest.TestCase):
             log.write_text("Ran 1 test in 0.001s\nOK\n")
             return 0, log.read_text()
 
-        self.assertFalse(Path(rootns.INSTALLED).exists())
         status = self._production(runner)
         payload, release = self._release_row()
         self.assertEqual(status, 1)
