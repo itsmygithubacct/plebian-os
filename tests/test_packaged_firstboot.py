@@ -95,7 +95,7 @@ class PackagedFirstbootTests(unittest.TestCase):
         self.assertIn(install, checkout)
         self.assertLess(INSTALL.index("packaged pleb and kilix are installed"), INSTALL.index(install))
         self.assertIn('as_user env "${install_env[@]}" "$KILIX_DIR/kilix" --build', SOURCE)
-        self.assertLess(INSTALL.index('default_models.py" verify'), INSTALL.index("    install_neuronte\n"))
+        self.assertLess(INSTALL.index('default_models.py" verify'), INSTALL.index("\ninstall_neuronte\n"))
         self.assertLess(SOURCE.index("    build_kilix_fork\n"), SOURCE.index("\nprepare_kilix95_caches\n"))
 
     def test_dpkg_status_missing_query_and_dry_run(self):
@@ -115,11 +115,11 @@ class PackagedFirstbootTests(unittest.TestCase):
         result = self.shell(INSTALL + CHECKS_AND_ENGINE + AUTOLOGIN +
                             'echo "census=$PROVISION_VOICE_CENSUS_TAKEN models=$PROVISION_DEFAULT_MODELS_VERIFIED"\n')
         self.assertEqual(result.returncode, 0, result.stderr)
-        for message in ("using the packaged Needle runtime", "packaged install has no kilix checkout", "Paradee stage --install-paradee-runtime --offline",
+        for message in ("using the packaged Needle runtime", "packaged install has no kilix checkout", "neuronte-called", "Paradee stage --install-paradee-runtime --offline",
                         "packaged kilix-engine", "package command autologin off", "census=1 models=0"):
             self.assertIn(message, result.stdout)
         for action in ("as_user git clone", "checkout-build-called", "needle-called", "claudex-called",
-                       "llm-called", "neuronte-called", "default_models.py verify", "--kilix "):
+                       "llm-called", "default_models.py verify", "--kilix "):
             self.assertNotIn(action, result.stdout)
         self.assertFalse((self.root / "sudoers").exists())
         self.assertFalse((self.root / "pleb").exists())

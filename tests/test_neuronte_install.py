@@ -32,14 +32,11 @@ REMASTER = ROOT / 'build' / 'remaster-iso.sh'
 PRESEED = ROOT / 'preseed' / 'preseed.cfg'
 RELEASE_ENV = ROOT / 'releases' / '0.2.3.env'
 NOTES = ROOT / 'releases' / '0.2.3-notes.md'
-# 0.2.4 moves the image to neuronte-v2 2.5.0: every desktop face with all of
-# Latin-1 (branch work/neuronte-v2-latin1; no tag yet). The 0.2.4 release
-# file is written when the release is integrated; until then the manifest pins
-# that commit, 0.2.3's file keeps its own pin, and the release file's pin
-# is checked once it exists.
+# The 0.2.4 development image carries the selected Neuronte 2.6.0
+# runtime. The historical 0.2.3 release retains its published pin.
 NEXT_RELEASE_ENV = ROOT / 'releases' / '0.2.4.env'
 NEXT_NOTES = ROOT / 'releases' / '0.2.4-notes.md'
-NEURONTE_V2_5_0 = '94224536fe80c8ef2b2a215132047b7370298415'
+NEURONTE_V2_6_0 = '22c822670ba4c002499b9f71d564db5a122fe3b9'
 VM_BUILDER = ROOT / 'build' / 'build_vm_image.py'
 
 SPEC = importlib.util.spec_from_file_location('install_neuronte', INSTALLER)
@@ -306,7 +303,7 @@ class ReleasePinTests(unittest.TestCase):
 
     def test_manifest_pins_the_release_commit_and_repository(self):
         manifest = json.loads(MANIFEST.read_text())
-        ref = NEURONTE_V2_5_0
+        ref = NEURONTE_V2_6_0
         self.assertEqual(manifest['commit'], ref)
         self.assertEqual(manifest['repository'], self.env_value('NEURONTE_REPO'))
         self.assertEqual(manifest['repository'], 'https://github.com/itsmygithubacct/neuronte-v2.git')
@@ -715,13 +712,17 @@ class HookTests(unittest.TestCase):
 
     def test_first_boot_installs_after_the_models_and_fails_closed(self):
         text = PROVISION.read_text()
-        self.assertIn('    PROVISION_DEFAULT_MODELS_VERIFIED=1\n    install_neuronte\n', text)
+        self.assertIn('    PROVISION_DEFAULT_MODELS_VERIFIED=1\nfi\ninstall_neuronte\n', text)
         body = text[text.index('install_neuronte() {'):text.index('\n}\n', text.index('install_neuronte() {'))]
         self.assertIn('as_user env "${install_env[@]}" /usr/bin/python3 "$installer" install', body)
         self.assertIn('--archive "$archive"', body)
         self.assertIn('|| die "required Neuronte installation failed"', body)
         self.assertNotIn('--fetch-failure', body)
         self.assertIn('NEURONTE_IMAGE_ARCHIVE_DIR=$PLEBIAN_OS_PAYLOADDIR', text)
+        self.assertIn('root="$PLEBIAN_OS_LIBEXECDIR/neuronte"', body)
+        installed = (ROOT / 'debian' / 'install-map').read_text()
+        for name in ('install-neuronte.py', 'neuronte-payload.json'):
+            self.assertIn('/usr/libexec/plebian-os/neuronte/' + name, installed)
 
     def test_update_installs_after_the_image_models_and_tolerates_only_downloads(self):
         text = UPDATE.read_text()
@@ -737,7 +738,13 @@ class HookTests(unittest.TestCase):
 
     def test_selector_requires_and_announces_the_pin_with_a_blobless_cache(self):
         text = SELECT.read_text()
-        self.assertIn('release_requires_neuronte() {\n    [ "$TARGET" = 0.2.3 ]\n}', text)
+        function = re.search(r'^release_requires_neuronte\(\) \{\n.*?^\}', text, re.M | re.S).group()
+        for target, status in (("0.2.2", 1), ("0.2.3", 0), ("0.2.4", 0)):
+            with self.subTest(target=target):
+                result = subprocess.run(
+                    ["bash", "-c", function + '\nTARGET=$1\nrelease_requires_neuronte',
+                     "bash", target], capture_output=True, text=True)
+                self.assertEqual(result.returncode, status, result.stderr)
         self.assertIn('closure_reject "NEURONTE_REPO must name the canonical release repository"', text)
         self.assertIn('"Neuronte" NEURONTE_REF NEURONTE_REPO neuronte-v2 blob:none', text)
 
@@ -897,15 +904,34 @@ class ShellPathTests(unittest.TestCase):
         self.assertIn('archive is unsafe', result.stderr)
         self.assertEqual(self.recorded(), [])
 
+    def test_packaged_firstboot_uses_the_installed_neuronte_files(self):
+        packaged = self.base / 'libexec' / 'neuronte'
+        packaged.parent.mkdir()
+        shutil.move(self.os_dir / 'provision', packaged)
+        image = self.base / 'image'
+        image.mkdir()
+        archive = image / ('neuronte-%s.tar.xz' % self.ref)
+        archive.touch()
+        body = (f'PLEBIAN_OS_LIBEXECDIR={str(packaged.parent)!r}\n'
+                f'PACKAGED_PLEB=1\nNEURONTE_REF={self.ref}\ninstall_neuronte\n')
+        result = self.provision(body)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        call, = self.recorded()
+        self.assertEqual(call[call.index('--manifest') + 1],
+                         str(packaged / 'neuronte-payload.json'))
+        self.assertEqual(call[call.index('--archive') + 1], str(archive))
+
     def test_provision_without_a_pin_installs_nothing(self):
         result = self.provision('NEURONTE_REF=\ninstall_neuronte\necho done\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.recorded(), [])
 
     def test_release_mode_requires_the_neuronte_pin(self):
-        result = self.provision('PLEBIAN_OS_RELEASE=0.2.3\nNEURONTE_REF=\n'
-                                'release_requires_neuronte && echo required\n')
-        self.assertIn('required', result.stdout)
+        for release in ("0.2.3", "0.2.4"):
+            with self.subTest(release=release):
+                result = self.provision(f'PLEBIAN_OS_RELEASE={release}\nNEURONTE_REF=\n'
+                                        'release_requires_neuronte && echo required\n')
+                self.assertIn('required', result.stdout)
         provision = PROVISION.read_text()
         block = provision[provision.index('    if release_requires_neuronte; then'):]
         self.assertIn('die "release mode requires NEURONTE_REF to be a full 40-character', block[:400])

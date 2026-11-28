@@ -1548,9 +1548,12 @@ release_requires_secrets_root() {
     [ "${PLEBIAN_OS_RELEASE:-${PLEBIAN_OS_VERSION:-}}" = 0.2.3 ]
 }
 
-# 0.2.3 installs the pinned Neuronte faces (owner decision 2026-11-13).
+# The 0.2.3 and 0.2.4 releases install the pinned Neuronte faces.
 release_requires_neuronte() {
-    [ "${PLEBIAN_OS_RELEASE:-${PLEBIAN_OS_VERSION:-}}" = 0.2.3 ]
+    case "${PLEBIAN_OS_RELEASE:-${PLEBIAN_OS_VERSION:-}}" in
+        0.2.3|0.2.4) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 # One externally selected inert .deb, never a checkpoint or a native build.
@@ -6895,8 +6898,11 @@ install_neuronte() {
         || die "Neuronte requires an exact NEURONTE_REF commit"
     [ "$NEURONTE_REPO" = https://github.com/itsmygithubacct/neuronte-v2.git ] \
         || die "Neuronte requires the canonical NEURONTE_REPO"
-    local file installer="$PLEBIAN_OS_DIR/provision/install-neuronte.py"
-    local manifest="$PLEBIAN_OS_DIR/provision/neuronte-payload.json"
+    local file root="$PLEBIAN_OS_DIR/provision"
+    if [ "$PACKAGED_PLEB" = 1 ]; then
+        root="$PLEBIAN_OS_LIBEXECDIR/neuronte"
+    fi
+    local installer="$root/install-neuronte.py" manifest="$root/neuronte-payload.json"
     local archive="$NEURONTE_IMAGE_ARCHIVE_DIR/neuronte-$NEURONTE_REF.tar.xz"
     if [ "$DRY_RUN" = 1 ]; then
         log "would install Neuronte ${NEURONTE_REF:0:12} into $GPU_TERMINAL_SOURCE_HOME/neuronte as $TARGET_USER"
@@ -9337,7 +9343,7 @@ else
 fi
 
 if [ "$KILIX_CHECKOUT_STEPS" = 0 ]; then
-    log "packaged install has no kilix checkout. Skipping Claudex, kilix-llm, offline default and image models, default model verification, and Neuronte."
+    log "packaged install has no kilix checkout. Skipping Claudex, kilix-llm, offline default and image models, and default model verification."
 else
     install_kilix_claudex
     install_kilix_llm
@@ -9369,8 +9375,8 @@ if [ "$KILIX_CHECKOUT_STEPS" = 1 ]; then
     as_user env "${install_env[@]}" /usr/bin/python3 "$KILIX_DIR/config/default_models.py" verify \
         || die "default model verification failed"
     PROVISION_DEFAULT_MODELS_VERIFIED=1
-    install_neuronte
 fi
+install_neuronte
 # `pleb install` is the last step that installs packages, and it installs some
 # this repository does not name: its own runtime set, and whatever the pinned
 # Kilix's scripts/install-build-deps.sh pulls in. Either can re-enable a user

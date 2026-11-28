@@ -1,3 +1,9 @@
+plebian-os (0.2.4~rc1~dev11) UNRELEASED; urgency=medium
+
+  * Select Neuronte 2.6.0 and update the verified payload inventory.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sat, 28 Nov 2026 12:05:38 -0000
+
 plebian-os (0.2.4~rc1~dev10) UNRELEASED; urgency=medium
 
   * Package the Zell carrier provenance and SSH status follow-ups.

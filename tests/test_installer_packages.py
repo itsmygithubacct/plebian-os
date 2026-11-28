@@ -334,6 +334,7 @@ class DiscClosureTests(unittest.TestCase):
             "fprintd",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
             "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
+            "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev",
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",

@@ -625,9 +625,12 @@ is_secrets_root_key() {
     esac
 }
 
-# 0.2.3 installs the pinned Neuronte faces Kilix 95 reads.
+# The 0.2.3 and 0.2.4 releases install the pinned Neuronte faces Kilix 95 reads.
 release_requires_neuronte() {
-    [ "$TARGET" = 0.2.3 ]
+    case "$TARGET" in
+        0.2.3|0.2.4) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 is_neuronte_key() {

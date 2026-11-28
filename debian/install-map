@@ -34,6 +34,8 @@ plebian-os-tools     0644 provision/native_runtime.py                         /u
 plebian-os-tools     0755 provision/plebian-os-waydroid-setup                 /usr/lib/plebian-os/waydroid/plebian-os-waydroid-setup
 plebian-os-tools     0644 provision/waydroid-closure.env                      /usr/lib/plebian-os/waydroid/waydroid-closure.env
 plebian-os-tools     0644 provision/waydroid-closure.sha256                   /usr/lib/plebian-os/waydroid/waydroid-closure.sha256
+plebian-os-tools     0644 provision/install-neuronte.py                       /usr/libexec/plebian-os/neuronte/install-neuronte.py
+plebian-os-tools     0644 provision/neuronte-payload.json                     /usr/libexec/plebian-os/neuronte/neuronte-payload.json
 plebian-os-tools     0644 provision/install-image-models.py                   /usr/libexec/plebian-os/image-models/install-image-models.py
 plebian-os-tools     0644 provision/basic-pitch-model.json                    /usr/libexec/plebian-os/image-models/basic-pitch-model.json
 plebian-os-tools     0644 provision/command-model.json                        /usr/libexec/plebian-os/image-models/command-model.json

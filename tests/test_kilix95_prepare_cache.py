@@ -177,7 +177,7 @@ class PrepareCachePlacementTests(unittest.TestCase):
         self.assertIn('seed_selected_desktop_wallpaper_state\n'
                       'record_default_desktop\nprepare_kilix95_caches\n', text)
         main = text.index('\nprepare_kilix95_caches\n')
-        for step in ('"$PLEB_DIR/bin/pleb" install', '\n    install_neuronte\n',
+        for step in ('"$PLEB_DIR/bin/pleb" install', '\ninstall_neuronte\n',
                      '\n    build_kilix_fork\n'):
             self.assertLess(text.index(step), main, step)
 

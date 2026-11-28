@@ -780,9 +780,12 @@ validate_kilix_secrets_release_root() {
     }
 }
 
-# 0.2.3 carries the pinned Neuronte faces (provision/neuronte-payload.json).
+# The 0.2.3 and 0.2.4 images carry the pinned Neuronte faces.
 release_requires_neuronte() {
-    [ "${PLEBIAN_OS_VERSION:-}" = 0.2.3 ]
+    case "${PLEBIAN_OS_VERSION:-}" in
+        0.2.3|0.2.4) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 validate_neuronte_release_root() {

@@ -77,6 +77,8 @@ ESPEAK_NOTICES = (
     "espeakng-loader-0.2.4-build.sh",
 )
 OWNED_EXTRAS = {
+    "/usr/libexec/plebian-os/neuronte/install-neuronte.py",
+    "/usr/libexec/plebian-os/neuronte/neuronte-payload.json",
     "/usr/libexec/plebian-os/image-models/install-image-models.py",
     *(f"/usr/libexec/plebian-os/image-models/{name}" for name in IMAGE_MODEL_PINS),
     *(f"/usr/libexec/plebian-os/image-models/bundles/{name}" for name in ESPEAK_NOTICES),
@@ -141,7 +143,7 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 30)
         self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
-        self.assertEqual(len(rows), 66)
+        self.assertEqual(len(rows), 68)
         self.assertNotIn(
             ("plebian-os-tools", "0755",
              "provision/plebian-os-select-closure.sh",
@@ -313,6 +315,7 @@ class DebianPackagingTests(unittest.TestCase):
             "build-essential", "cmake", "pkg-config", "rsync", "glslc",
             "libvulkan-dev", "spirv-headers", "libopenblas-dev", "ffmpeg", "unzip",
             "mesa-vulkan-drivers (>= 25.0.7-2+deb13u1)",
+            "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev",
             "plebian-desktop-base (= ${binary:Version})", "${misc:Depends}",
         })
         self.assertIn("Depends: pleb-desktop (= ${binary:Version}), ${misc:Depends}",

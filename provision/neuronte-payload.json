@@ -1,8 +1,8 @@
 {
  "schema": "plebian.neuronte-payload/v1",
  "repository": "https://github.com/itsmygithubacct/neuronte-v2.git",
- "commit": "94224536fe80c8ef2b2a215132047b7370298415",
- "tree": "373dd012e20c5b4688aaee1c934a4c2cdb096460",
+ "commit": "22c822670ba4c002499b9f71d564db5a122fe3b9",
+ "tree": "78a1fd579b3527a726328f50e262b82671bb3273",
  "reader": "Kilix 95 desktop faces and flame; Kilix bar symbols; Neuronte runtime assets and video player",
  "license": "MIT renderer and weights; LGPL-2.1-or-later media decoder; see LICENSE, LICENSES and THIRD_PARTY_NOTICES.md",
  "files": {
@@ -17,24 +17,24 @@
    "bytes": 26419
   },
   "Makefile": {
-   "blob": "3780abeef45bf345644d82fdac2f03043f795167",
+   "blob": "27b3c7016322eca4686cb8799588fbf2db63f86a",
    "mode": "100644",
-   "bytes": 5678
+   "bytes": 5863
   },
   "PROVENANCE.md": {
-   "blob": "4a4088d57c95d268c693951d21a920a6cb54cd2b",
+   "blob": "43ab61e48f5811897b4b7f087c74f937dfb55b9e",
    "mode": "100644",
-   "bytes": 7107
+   "bytes": 9173
   },
   "README.md": {
-   "blob": "3302fadd25d33c260963c8234366e38002217c1d",
+   "blob": "f29b34936357fd4f4273274e3a79cd3a3b422d9d",
    "mode": "100644",
-   "bytes": 26000
+   "bytes": 32936
   },
   "THIRD_PARTY_NOTICES.md": {
-   "blob": "5013cdea84285e5e060d32e77b34cc39e61fb05c",
+   "blob": "9611bbf801864aa4a97ae9d65e1fab57ffaeba5d",
    "mode": "100644",
-   "bytes": 6075
+   "bytes": 7786
   },
   "font/octants.txt": {
    "blob": "c6c1e16974f9bb302accd3107b13fe8f0a0c510a",
@@ -197,9 +197,9 @@
    "bytes": 1835
   },
   "include/neuronte.h": {
-   "blob": "8901d4992fdb950dc4b8383bc37475bf264fe9e9",
+   "blob": "869c31a28d5e58e2c4eeee4136142747a726e1e9",
    "mode": "100644",
-   "bytes": 19965
+   "bytes": 22425
   },
   "include/neuronte_cells.h": {
    "blob": "2000e764bb2361fc347a0b74ac09c350a3161070",
@@ -227,9 +227,9 @@
    "bytes": 41743
   },
   "src/neuronte.c": {
-   "blob": "24c310d43d59208e5fd00c1ba9d2ae4e857bd331",
+   "blob": "8cd49b212086677047ecd65b71dceb006badfb18",
    "mode": "100644",
-   "bytes": 98703
+   "bytes": 104026
   },
   "src/utf8.c": {
    "blob": "ffe75a8c245f8d8a4bc0191c0ca9e2eacb72ac9e",
@@ -247,14 +247,14 @@
    "bytes": 41707
   },
   "tools/neuronte-video.md": {
-   "blob": "c7489e40bad1838fba1232991d9ac64057d87e15",
+   "blob": "8125e7b46029a3bb5800da95383bfab9790f3d63",
    "mode": "100644",
-   "bytes": 16534
+   "bytes": 17434
   },
   "tools/neuronte_video.py": {
-   "blob": "675edca1c139f55378f5e5dd8a6590c22cab63f5",
+   "blob": "16a4a288a17c2390424ee9262859772387c9b657",
    "mode": "100644",
-   "bytes": 31139
+   "bytes": 33091
   },
   "train/glyphs.py": {
    "blob": "7506d13ecf61d330bbccb6940d9fb6ed00caeada",
