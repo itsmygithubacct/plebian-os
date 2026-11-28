@@ -309,8 +309,12 @@ def _materialize_submodules(dest: Path, sources: dict[str, Path], scratch: Path,
             return f"submodule {path} {sha} is not available"
         target = dest / path
         try:
+            # Git leaves an empty directory for an uninitialized gitlink.
+            # Keep refusing any populated directory or symlink.
+            if target.is_dir() and not target.is_symlink():
+                target.rmdir()
             scratch_clone(source, target, sha)
-        except (SystemExit, subprocess.CalledProcessError) as error:
+        except (OSError, SystemExit, subprocess.CalledProcessError) as error:
             return f"submodule {path}: {error}"
     return None
 
@@ -382,7 +386,6 @@ def qualify(
         source = _source_for(key, commit, sources, catalog, object_scratch)
         dest = scratch / lane
         scratch_clone(source, dest, commit)
-        clones[key] = dest
         parent_url = catalog[key].url if key in catalog else ""
         problem = _materialize_submodules(dest, sources, object_scratch, parent_url)
         if problem:
@@ -399,6 +402,7 @@ def qualify(
                     )
                 )
             continue
+        clones[key] = dest
         if fixture_spec is not None:
             spec = fixture_spec["lanes"][lane]
             checks = [(spec.get("name", "fixture"), _command_list(spec["command"]))]
@@ -421,6 +425,16 @@ def qualify(
                 )
         for context in A2_CONTEXTS:
             command_env = _job_env({"QUAL_COMMIT": commit, "QUAL_CONTEXT": context})
+            if lane == "kilix-95" and not fixture:
+                kilix_source = clones.get("KILIX_REF")
+                if kilix_source is None:
+                    rows.append(_failed(
+                        "A2", commit, log_dir / context / "runtime.log",
+                        "The pinned Kilix checkout was not staged.\n",
+                        lane=lane, context=context, name="full-with-runtime",
+                    ))
+                    continue
+                command_env["KILIX_HOME"] = str(kilix_source)
             if context == "clean-console":
                 unit = f"plebian-qual-a2-{lane}-{commit[:12]}"
                 wrapped = []

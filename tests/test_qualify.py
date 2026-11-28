@@ -374,6 +374,30 @@ class QualifyTests(unittest.TestCase):
         history = subprocess.check_output(["git", "-C", dest, "rev-list", "--all"], text=True)
         self.assertEqual(history.splitlines(), [pin, previous])
 
+    def test_staging_fills_empty_gitlink_directories(self):
+        repo = self.sources["PLEBIAN_OS_REF"]
+        child = self.sources["PLEB_REF"]
+        child_commit = self.repos["PLEB_REF"]
+        path = "third_party/component"
+        (repo / ".gitmodules").write_text(f'[submodule "component"]\n\tpath = {path}\n\turl = {child.as_uri()}\n')
+        subprocess.run(["git", "-C", repo, "add", ".gitmodules"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", repo, "update-index", "--add", "--cacheinfo", f"160000,{child_commit},{path}"],
+                       check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "commit", "-m", "pin component"],
+            check=True, capture_output=True,
+        )
+        commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        dest = self.evidence / "scratch" / "parent"
+        scratch_clone(repo, dest, commit)
+        self.assertTrue((dest / path).is_dir())
+        self.assertIsNone(qualify_run._materialize_submodules(
+            dest, {path: child}, self.evidence / "objects", repo.as_uri(),
+        ))
+        self.assertEqual(qualify_run.rev_parse(dest / path, "HEAD"), child_commit)
+        self.assertEqual(qualify_run.porcelain(dest), "")
+
     def test_unprivileged_production_run_does_not_pass_the_release_gate(self):
         def runner(command, cwd, log, env):
             log.parent.mkdir(parents=True, exist_ok=True)
