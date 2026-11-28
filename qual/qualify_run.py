@@ -13,6 +13,7 @@ and is not that namespace. A missing helper leaves the release row closed.
 from __future__ import annotations
 
 import datetime
+import errno
 import json
 import os
 import re
@@ -243,6 +244,17 @@ def _job_env(base: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def _a2_temporary_directory() -> tempfile.TemporaryDirectory:
+    # Broker and D-Bus tests put Unix sockets beneath TMPDIR. Keep the
+    # directory short and use A3's writable /tmp when /var/tmp is read-only.
+    try:
+        return tempfile.TemporaryDirectory(prefix="pq-", dir="/var/tmp")
+    except OSError as error:
+        if error.errno not in (errno.EACCES, errno.ENOENT, errno.EROFS):
+            raise
+        return tempfile.TemporaryDirectory(prefix="pq-", dir="/tmp")
+
+
 def _command_list(value) -> list[str]:
     if not isinstance(value, list) or not value or not all(isinstance(part, str) and part for part in value):
         raise SystemExit("refusing: fixture command is not a list of strings")
@@ -468,9 +480,7 @@ def qualify(
         for context in A2_CONTEXTS:
             home = scratch / "environment" / lane / context / "home"
             _private_dir(home)
-            # Broker and D-Bus tests put Unix sockets beneath TMPDIR.
-            # A deeply nested evidence path can exceed the socket path limit.
-            with tempfile.TemporaryDirectory(prefix="pq-", dir="/var/tmp") as temp:
+            with _a2_temporary_directory() as temp:
                 command_env = _job_env({
                     **fixture_env,
                     "HOME": str(home),

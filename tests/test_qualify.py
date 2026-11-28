@@ -207,6 +207,24 @@ class QualifyTests(unittest.TestCase):
         clean = [row for row in payload["gates"] if row["context"] == "clean-console"]
         self.assertEqual(len(clean), len(lanes.LANES))
 
+    def test_a2_temporary_directory_works_with_a_read_only_root(self):
+        normal = tempfile.TemporaryDirectory
+
+        def temporary(*, prefix, dir):
+            if dir == "/var/tmp":
+                raise OSError(errno.EROFS, "read-only file system")
+            return normal(prefix=prefix, dir=dir)
+
+        with patch.object(tempfile, "TemporaryDirectory", side_effect=temporary) as allocate:
+            with qualify_run._a2_temporary_directory() as temp:
+                directory = Path(temp)
+                self.assertEqual(directory.parent, Path("/tmp"))
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+                self.assertEqual(directory.resolve(), directory)
+                self.assertLess(len(os.fsencode(directory)), 32)
+            self.assertFalse(directory.exists())
+            self.assertEqual([call.kwargs["dir"] for call in allocate.call_args_list], ["/var/tmp", "/tmp"])
+
     def test_kilix_a2_fixture_workflow_stages_only_expected_sources(self):
         repo = self.root / "kilix"
         workflow = repo / ".github" / "workflows" / "test.yml"
