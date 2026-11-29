@@ -1,0 +1,46 @@
+# Owner-approved exceptions for deb-hygiene. Rows are added only on the owner's approval.
+# 2026-11-17, owner: "approve". kilix-engine 0.48.2+git20261112.f8a7dccf-1, Go binary kitten:
+# the PEM-header secrets pattern spans unrelated messages in the linker's packed
+# string table; no key material. The first two
+# rows are the same in both builds; the third differs by architecture (amd64, then arm64).
+secrets kilix-engine usr/lib/kilix/engine/bin/kitten 21e8cb2bec7df73d7df210429d78cbbdd732c922dd1587b56a88477945f79be4
+secrets kilix-engine usr/lib/kilix/engine/bin/kitten 21f0a097b1b042b03985dbdd032d6d6b56bdbc77020005b84596163b5f3e9a59
+secrets kilix-engine usr/lib/kilix/engine/bin/kitten 41fa088e574fb16d2a1fcca38fa497f6ee03d142cc6e776317531fa493fb5dd6
+secrets kilix-engine usr/lib/kilix/engine/bin/kitten eed88bf9d2d2cffdb2a3ad6bf85d5860e8048ff1f0d361ad141c5444375d666d
+
+# 2026-11-17, owner: "allow debian maintainers". The rebuilt ONNX Runtime packages carry
+# Debian's own onnxruntime_1.21.0+dfsg-1.dsc, which names the Debian maintainers.
+identity libonnxruntime1.21 usr/share/doc/libonnxruntime1.21/onnxruntime_1.21.0+dfsg-1.dsc 51a89d8bedbe3495d5f3d3ac45cd45145966b5df1aa2de88bf705eb4235fe64d
+identity libonnxruntime1.21 usr/share/doc/libonnxruntime1.21/onnxruntime_1.21.0+dfsg-1.dsc 7e4c5089042f09d957c13945b70ef6e2623e5e2809d529f8103d84d4e71db53a
+identity libonnxruntime-dev usr/share/doc/libonnxruntime-dev/onnxruntime_1.21.0+dfsg-1.dsc 51a89d8bedbe3495d5f3d3ac45cd45145966b5df1aa2de88bf705eb4235fe64d
+identity libonnxruntime-dev usr/share/doc/libonnxruntime-dev/onnxruntime_1.21.0+dfsg-1.dsc 7e4c5089042f09d957c13945b70ef6e2623e5e2809d529f8103d84d4e71db53a
+
+# 2026-11-28, owner: "yes" (approve the four new dev11 image rows). plebian-os-image-files, member
+# var/lib/plebian-os/payloads/neuronte-22c82267...tar.xz: matches are random bytes in xz-compressed data
+# (new Neuronte payload), same shape as accepted payload noise; no text, names or key material.
+PII+hosts plebian-os-image-files+d5ce2d8f12c28e92aed650b4d60259488e06cae1457ab7a9d81a1fa788dea2e0 var/lib/plebian-os/payloads/neuronte-22c822670ba4c002499b9f71d564db5a122fe3b9.tar.xz 54c2792b912e92b45823da1ebac410026d86c34c73dac5116d184da4d3307d70
+PII+hosts plebian-os-image-files+d5ce2d8f12c28e92aed650b4d60259488e06cae1457ab7a9d81a1fa788dea2e0 var/lib/plebian-os/payloads/neuronte-22c822670ba4c002499b9f71d564db5a122fe3b9.tar.xz eea1b93aa88794e2cccdc01359814c28ee2410fdf2e376871e28145c8f4bf66b
+secrets plebian-os-image-files+d5ce2d8f12c28e92aed650b4d60259488e06cae1457ab7a9d81a1fa788dea2e0 var/lib/plebian-os/payloads/neuronte-22c822670ba4c002499b9f71d564db5a122fe3b9.tar.xz 26b7f43f43591a53fb341f4c3466e54e769ed1db303b73cc621fa031053a268c
+secrets plebian-os-image-files+d5ce2d8f12c28e92aed650b4d60259488e06cae1457ab7a9d81a1fa788dea2e0 var/lib/plebian-os/payloads/neuronte-22c822670ba4c002499b9f71d564db5a122fe3b9.tar.xz 9e52ae6c9070f8529012a958b2c52bf0cb8fcf53dba65728927e3633a6305b5a
+
+# 2026-11-29, owner: approved. kilix-engine 0.48.2+git20261127.58276dee-1+neuronte1, Go binary
+# kitten: same false positive as 2026-11-17; the PEM-header pattern spans 3238 bytes of
+# unrelated strings; no PEM marker.
+secrets kilix-engine usr/lib/kilix/engine/bin/kitten ccba88cdc9dd78da9acb30f8ab2c221f037ddf71e011cae21f3cd964b5a35913
+
+# 2026-11-29, owner: approved all 13. kilix 0.2.4~rc1 (+tmuxservers1/+a2fix1): 10 attribution rows are the coding-agent
+# installer release manifest in provider_artifacts.py (asset names, release URLs); 3 PII+hosts rows are
+# third-party copyright lines in the bundled Node v22.23.5 LICENSE.
+PII+hosts kilix usr/share/kilix/config/node-v22.23.5.LICENSE 18475905ceb7bb3451c3ecf71c68b1435420aa680aaead876a524c5be9c55608
+PII+hosts kilix usr/share/kilix/config/node-v22.23.5.LICENSE 5a4cd4a7caf41b7234775e4e046c27f38ed4aac401df191857c6ae9e5f7f3d7e
+PII+hosts kilix usr/share/kilix/config/node-v22.23.5.LICENSE dc1c21b8766422fd132e65c27b577d74f75e4edd64f912e55269df6bd9448856
+attribution kilix usr/share/kilix/config/provider_artifacts.py 12504375eb39a9a1fc67f8e0e2fb77e8fa9ae7a52a16e6c9689bd0e8e2a17ed2
+attribution kilix usr/share/kilix/config/provider_artifacts.py 17e3a6c4af848ad2274ae8c37f497e043778d67ecc4a733b481c3de0cfa0d754
+attribution kilix usr/share/kilix/config/provider_artifacts.py 247ab269ad90867c8585a17dd4d4c7573f04c73c2ba4e5ffda2305281b4f2cbf
+attribution kilix usr/share/kilix/config/provider_artifacts.py 3ffc7dc5c0879797f289e0233b63cec97582c136a613b294ee1cf7114ebbce02
+attribution kilix usr/share/kilix/config/provider_artifacts.py 5f8c7ac7696b47943e5e2af8faf77cb9cc0a2949f5091642857d148fa11eeeac
+attribution kilix usr/share/kilix/config/provider_artifacts.py 7721eee465d27e0008632dfc2b8ddac86a488a79d9dcbc6baabf5cbe9a6d7317
+attribution kilix usr/share/kilix/config/provider_artifacts.py a39b1fc8a8ba4f1cc5fad7df53da52ff00c1efffca141d10075d0b40c60a5864
+attribution kilix usr/share/kilix/config/provider_artifacts.py d371ab3dcdf517b26ca9a44b7e54c0689c5b75bfc90a5ac0e3a901a2c7078d1b
+attribution kilix usr/share/kilix/config/provider_artifacts.py e31e542a28958cbbb469e19c707d203c90fc329d9fdf611b86efc7afccfc70cc
+attribution kilix usr/share/kilix/config/provider_artifacts.py f30fa9fef7ddedf604d797e8383fc9d5aca2530789a686e63ff93e39eecb23a3
