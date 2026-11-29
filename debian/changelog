@@ -1,3 +1,10 @@
+plebian-os (0.2.4~rc1~dev12) UNRELEASED; urgency=medium
+
+  * Name the CUDA Ollama generation in the 0.2.4 manifest so connected
+    first boots install the packaged CUDA runtime.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Sun, 29 Nov 2026 04:31:08 +0000
+
 plebian-os (0.2.4~rc1~dev11) UNRELEASED; urgency=medium
 
   * Select Neuronte 2.6.0 and update the verified payload inventory.
