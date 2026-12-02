@@ -938,6 +938,14 @@ if [ "$(dpkg --print-architecture)" = arm64 ]; then
     for i in "${!VULKAN_TTS_CONVERTER_GROUPS[@]}"; do
         VULKAN_TTS_CONVERTER_GROUPS[$i]="${VULKAN_TTS_CONVERTER_GROUPS[$i]/python3-sentencepiece=0.2.0-1+b3/python3-sentencepiece=0.2.0-1+b4}"
     done
+    # libfluidsynth-dev depends on "libjack-dev | libjack-jackd2-dev". apt
+    # takes JACK 1's libjack-dev, which conflicts with the libjack-jackd2-0
+    # already installed (libfluidsynth3, mpv and libavdevice61 use it), so the
+    # build toolchain group plans a removal and release_install refuses it.
+    # Naming the JACK 2 headers keeps JACK 2 and removes nothing.
+    for i in "${!DEP_GROUPS[@]}"; do
+        DEP_GROUPS[$i]="${DEP_GROUPS[$i]/ libfluidsynth-dev/ libjack-jackd2-dev libfluidsynth-dev}"
+    done
 fi
 
 # The persistent speech runtime is also built locally and published only after
