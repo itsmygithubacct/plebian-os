@@ -1,3 +1,9 @@
+plebian-os (0.2.4~rc1~dev13) UNRELEASED; urgency=medium
+
+  * Select Neuronte 2.7.0 and update the verified payload inventory.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Thu, 03 Dec 2026 00:00:00 +0000
+
 plebian-os (0.2.4~rc1~dev12) UNRELEASED; urgency=medium
 
   * Name the CUDA Ollama generation in the 0.2.4 manifest so connected

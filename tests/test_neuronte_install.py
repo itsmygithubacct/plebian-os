@@ -32,11 +32,11 @@ REMASTER = ROOT / 'build' / 'remaster-iso.sh'
 PRESEED = ROOT / 'preseed' / 'preseed.cfg'
 RELEASE_ENV = ROOT / 'releases' / '0.2.3.env'
 NOTES = ROOT / 'releases' / '0.2.3-notes.md'
-# The 0.2.4 development image carries the selected Neuronte 2.6.0
+# The 0.2.4 development image carries the selected Neuronte 2.7.0
 # runtime. The historical 0.2.3 release retains its published pin.
 NEXT_RELEASE_ENV = ROOT / 'releases' / '0.2.4.env'
 NEXT_NOTES = ROOT / 'releases' / '0.2.4-notes.md'
-NEURONTE_V2_6_0 = '22c822670ba4c002499b9f71d564db5a122fe3b9'
+NEURONTE_V2_7_0 = '7bdafd9c9d9d152b27beb03ddd0f3b025fe0915e'
 VM_BUILDER = ROOT / 'build' / 'build_vm_image.py'
 
 SPEC = importlib.util.spec_from_file_location('install_neuronte', INSTALLER)
@@ -303,7 +303,7 @@ class ReleasePinTests(unittest.TestCase):
 
     def test_manifest_pins_the_release_commit_and_repository(self):
         manifest = json.loads(MANIFEST.read_text())
-        ref = NEURONTE_V2_6_0
+        ref = NEURONTE_V2_7_0
         self.assertEqual(manifest['commit'], ref)
         self.assertEqual(manifest['repository'], self.env_value('NEURONTE_REPO'))
         self.assertEqual(manifest['repository'], 'https://github.com/itsmygithubacct/neuronte-v2.git')

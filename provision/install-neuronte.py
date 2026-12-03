@@ -66,7 +66,7 @@ POLL_SECONDS = 2
 # bundles no reader here opens and the learned video helpers (bound to an
 # earlier terminal bundle) are not in it.
 #
-# neuronte-v2 2.5.0. Kilix 95 draws 1 to 16 px with a hand-drawn face per em,
+# neuronte-v2 2.7.0. Kilix 95 draws 1 to 16 px with a hand-drawn face per em,
 # 17 to 32 px with the one scaled face (its italic is the upright letter
 # sheared and stepped by the italic advances), and above 32 px with the large
 # face; only the per-em faces read a header in font/, the Latin-1 drawing

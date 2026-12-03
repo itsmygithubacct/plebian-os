@@ -1,8 +1,8 @@
 {
  "schema": "plebian.neuronte-payload/v1",
  "repository": "https://github.com/itsmygithubacct/neuronte-v2.git",
- "commit": "22c822670ba4c002499b9f71d564db5a122fe3b9",
- "tree": "78a1fd579b3527a726328f50e262b82671bb3273",
+ "commit": "7bdafd9c9d9d152b27beb03ddd0f3b025fe0915e",
+ "tree": "025dea49b32e1f050b545a4a883b0f22cd9e5fdb",
  "reader": "Kilix 95 desktop faces and flame; Kilix bar symbols; Neuronte runtime assets and video player",
  "license": "MIT renderer and weights; LGPL-2.1-or-later media decoder; see LICENSE, LICENSES and THIRD_PARTY_NOTICES.md",
  "files": {
@@ -17,19 +17,19 @@
    "bytes": 26419
   },
   "Makefile": {
-   "blob": "27b3c7016322eca4686cb8799588fbf2db63f86a",
+   "blob": "bc5776eb677cfeea89cdb94faac9d944f1feb6e4",
    "mode": "100644",
-   "bytes": 5863
+   "bytes": 6005
   },
   "PROVENANCE.md": {
-   "blob": "43ab61e48f5811897b4b7f087c74f937dfb55b9e",
+   "blob": "5f0df9fa39af8a811751aa8e26cbfddbb9e6dd2c",
    "mode": "100644",
-   "bytes": 9173
+   "bytes": 10190
   },
   "README.md": {
-   "blob": "f29b34936357fd4f4273274e3a79cd3a3b422d9d",
+   "blob": "4ff6fde6735eba77985fb324bc6d4482da32928d",
    "mode": "100644",
-   "bytes": 32936
+   "bytes": 35503
   },
   "THIRD_PARTY_NOTICES.md": {
    "blob": "9611bbf801864aa4a97ae9d65e1fab57ffaeba5d",
@@ -197,9 +197,9 @@
    "bytes": 1835
   },
   "include/neuronte.h": {
-   "blob": "869c31a28d5e58e2c4eeee4136142747a726e1e9",
+   "blob": "1e8c0f64aeec4aefdbae7c647205278f7e7ea942",
    "mode": "100644",
-   "bytes": 22425
+   "bytes": 23661
   },
   "include/neuronte_cells.h": {
    "blob": "2000e764bb2361fc347a0b74ac09c350a3161070",
@@ -227,9 +227,19 @@
    "bytes": 41743
   },
   "src/neuronte.c": {
-   "blob": "8cd49b212086677047ecd65b71dceb006badfb18",
+   "blob": "785d026906d183f2299f0f03d3109892727129f3",
    "mode": "100644",
-   "bytes": 104026
+   "bytes": 107344
+  },
+  "src/rgba.c": {
+   "blob": "761aefbcf63f0fb00a83ba420a9b3f8cd826fbd0",
+   "mode": "100644",
+   "bytes": 12200
+  },
+  "src/rgba.h": {
+   "blob": "d4b37ea1912c02b8f52bc6666db22640236ef295",
+   "mode": "100644",
+   "bytes": 1220
   },
   "src/utf8.c": {
    "blob": "ffe75a8c245f8d8a4bc0191c0ca9e2eacb72ac9e",
