@@ -14,7 +14,7 @@ The reviewed base and candidate objects were:
 | Kilix 95 | `14b466a998074d151d2e63dee6b0d8f2763034d0` | `13a501cc37a32342b3047c4ce09741827af2d1a6` |
 | Pleb | `4c08e6aff6e8a0c216a5d8c4fc3bca1042d66236` | `4cf84b44ee5fb7c43eff0f288a62829bb959cdb4` |
 | Content | `ce6c0c63a852b10c6ca2b2f7ed8087934d75f4d0` | `ad620c1429d825230e1c337a20f8a9682ff060d4` |
-| Needle | `7de641763c403f8c54873ef4d044277c946d4445` | `53e881ef7bee42964882d40ad51713f2526b7cea` |
+| Needle | `b5c16bc37ef526374f45a09dc9c28c6a7fa237b8` | `b52cf3f5dcebbff012104121c4473e5b0fdc6a04` |
 | TUI utils | `8b461045715f176218c57b17ff16ccfd756aace1` | Same |
 | Licence | `ca8a0f479893ab9c8cd6cadc2716c474aaad2820` | Same |
 
@@ -25,12 +25,12 @@ For the integration history, the following exact objects were resolved and confi
 - OS desktop merge `c4fbfb5a3ea6bbe4472b401e6773fea530aeabd2` and review fix `c788a3d9709585870ad3cc015b4ef1aad94c47be`, followed by candidate `4588779fbd9f9fbe99ab33ad0727dee2558c47bb`.
 - Host main input `44740f4cc1e964ed0530026105b07d5afce9730c`, desktop input `784adf956e4214ddbc5920d0bfe2c4574d26e85c`, multiplexer-pin input `bb436d92d562db2839aafedfb6a006ec9c57527f`, and the accepted host base.
 - Content main input `34ef86a57789f5b065f34cf0203bd43001e61396` and the accepted Content base.
-- Needle main input `ecf5110d2229f25806b88b386d122ca842eaa2f8` and the accepted Needle base.
+- Needle main input `d8c784f6abe0c50e661eec33c5d80b906084742a` and the accepted Needle base.
 - Amp `92f252b3cf64ad85c252b7e0ab00c6325ea8442f` to `e5ce674e40212b3ca410e430d922926fff770094`, a strict descendant with two commits. The complete diff is retained in `logs/amp-diff.patch`.
 
 The unchanged voice selection inspected by the F100 delivery check was `a12be47e289ca03fccd46840276add1833df5760`; its selected Bonsai route was `630da3cf64d28b35fb65cafd4e7c8a4ad54b8685`. Additional provider tests used an extracted copy of their selected provider `e255d4af90eb3593c880e10894f2a128aa28eec7`, without fetching packages or weights.
 
-**Selection and Content findings.** Read-only `git rev-parse <candidate>:third_party/kilix-content` returned `ad620c1429d825230e1c337a20f8a9682ff060d4`, exactly the carrier interface and host `config/kilix_sdk/qwen_provider.py` `CONTENT_REF`. The host TUI installer default, Content's TUI package selection and Needle's TUI gitlink all equal `8b461045715f176218c57b17ff16ccfd756aace1`. Content selects Needle `53e881ef7bee42964882d40ad51713f2526b7cea`. Needle main's older TUI gitlink `75ce46b57ea45262fd56f87766b24ed6100b0449` was replaced by the accepted Help Search selection; the candidate preserves the accepted base's `8b461045` gitlink. The Needle diff from the accepted base adds transcript replay, its pinned replay dependency, documentation and tests; it does not change the TUI gitlink or model authority.
+**Selection and Content findings.** Read-only `git rev-parse <candidate>:third_party/kilix-content` returned `ad620c1429d825230e1c337a20f8a9682ff060d4`, exactly the carrier interface and host `config/kilix_sdk/qwen_provider.py` `CONTENT_REF`. The host TUI installer default, Content's TUI package selection and Needle's TUI gitlink all equal `8b461045715f176218c57b17ff16ccfd756aace1`. Content selects Needle `b52cf3f5dcebbff012104121c4473e5b0fdc6a04`. Needle main's older TUI gitlink `75ce46b57ea45262fd56f87766b24ed6100b0449` was replaced by the accepted Help Search selection; the candidate preserves the accepted base's `8b461045` gitlink. The Needle diff from the accepted base adds transcript replay, its pinned replay dependency, documentation and tests; it does not change the TUI gitlink or model authority.
 
 Content's complete base-to-candidate diff contains only four files: `CHANGELOG.md`, `src/kilix_content/catalog/plebian.json`, `src/kilix_content/receipt.py`, and the documentation/literal changes in `tests/test_consumer_selection.py`. The catalog changes exactly the Needle and Amp source refs; their remaining entry fields and every other catalog field are equal. The transcript-replay Needle line is a changelog update inherited from Content main. The TUI ref itself is unchanged from the accepted Content base, despite the supplied release-notes paragraph describing changes to TUI selections.
 

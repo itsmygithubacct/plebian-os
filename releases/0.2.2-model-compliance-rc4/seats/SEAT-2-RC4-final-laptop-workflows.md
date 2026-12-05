@@ -58,7 +58,7 @@ Compared with that accepted laptop base, only four manifest values move:
 host, desktop, carrier content and carrier digest. Native package, native
 source/content, speech-library, dictation archive, voice, licence, Pleb and
 model-sizer inputs remain equal. Content's application entry selects
-`12f5f7b7ead238ae7b39c6b13ead61f734024729`; the host detector installer selects
+`6fb58b06bf587f7fb2b1d0a52b5399f30b63c095`; the host detector installer selects
 `029ea556082d07772848f82c1f5bed9e3ffff4b4`. Both match the product selection.
 I independently hashed the catalog and confirmed its production trust digest.
 

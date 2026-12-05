@@ -36,7 +36,7 @@
       "gitlinks": {}
     },
     "needle": {
-      "head": "0e3c6fb7c78fdab6653cabc631ab9c5bbfa82222",
+      "head": "9192d123324fb8c31aea155d248c842aea03da3d",
       "tree": "1b02131106026e17cfd882bfa76d46d95f28fd7f",
       "gitlinks": {
         "third_party/kilix-content": "c3d6e6ffdecd9ba3c1893f6cb3c74384551d6a50",
@@ -124,7 +124,7 @@
   "rollback": {
     "host": "9049a1a645e6a670a57ae9bc028ef0e6a0265ac6",
     "content": "8085aed526aa9b129cf0c032658797b21d7fe6c7",
-    "needle": "de68eff0174fed8c349580e61bb4b14d1bdef3e2",
+    "needle": "b0dcf83cc1be551e6e94fc71f1fbc32f906fb66b",
     "help": "c4bf4367a23fffef6efa941550baf8603424fb2c",
     "host_manager": "61a514f536a804d82f20bda7e65c7bf3145a229a"
   },

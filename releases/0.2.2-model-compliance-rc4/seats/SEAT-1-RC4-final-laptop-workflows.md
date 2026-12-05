@@ -28,7 +28,7 @@ The archived release manifest agrees with `PRODUCT-SELECTION.json` on these full
 | Voice | `a12be47e289ca03fccd46840276add1833df5760` |
 | Licence | `993c8ec0df87c677521652b7c3a8ca9797ce2cba` |
 
-I resolved the commits from their object stores, checked the host's content/engine gitlinks, and checked K95's exact-host CI pin. The catalog selects Needle `12f5f7b7ead238ae7b39c6b13ead61f734024729`; the host installer selects Yolox `029ea556082d07772848f82c1f5bed9e3ffff4b4`. This identifies source provenance; it does not independently certify remote CI, a resulting executable, or inference performance.
+I resolved the commits from their object stores, checked the host's content/engine gitlinks, and checked K95's exact-host CI pin. The catalog selects Needle `6fb58b06bf587f7fb2b1d0a52b5399f30b63c095`; the host installer selects Yolox `029ea556082d07772848f82c1f5bed9e3ffff4b4`. This identifies source provenance; it does not independently certify remote CI, a resulting executable, or inference performance.
 
 All six vendored determination files were compared with their ORIGINAL paths: lgraph, small, VibeVoice and its C2/J1-J2 rulings, and Whisper. The original bytes and independent SHA-256 values match. Supplying these original records to the archived generator with the exact content/licence inputs reproduced all 37 pre-seat files byte for byte. The carrier digest above matches both the release environment and requirements file. The notes closure table names the same content commit. Old seat records and `ACCEPTANCE.json` are absent. See [fresh originality and generation checks](seat-1-final-logs/authenticity-regeneration.log).
 

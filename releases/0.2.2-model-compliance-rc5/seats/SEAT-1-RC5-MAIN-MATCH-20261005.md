@@ -16,7 +16,7 @@ The component inputs were the following accepted-base and candidate commits. The
 | Kilix 95 | `14b466a998074d151d2e63dee6b0d8f2763034d0` | `13a501cc37a32342b3047c4ce09741827af2d1a6` |
 | Pleb | `4c08e6aff6e8a0c216a5d8c4fc3bca1042d66236` | `4cf84b44ee5fb7c43eff0f288a62829bb959cdb4` |
 | Content | `ce6c0c63a852b10c6ca2b2f7ed8087934d75f4d0` | `ad620c1429d825230e1c337a20f8a9682ff060d4` |
-| Needle | `7de641763c403f8c54873ef4d044277c946d4445` | `53e881ef7bee42964882d40ad51713f2526b7cea` |
+| Needle | `b5c16bc37ef526374f45a09dc9c28c6a7fa237b8` | `b52cf3f5dcebbff012104121c4473e5b0fdc6a04` |
 | TUI utils | `8b461045715f176218c57b17ff16ccfd756aace1` | unchanged |
 | Licence | `ca8a0f479893ab9c8cd6cadc2716c474aaad2820` | unchanged |
 | Amp selection | `92f252b3cf64ad85c252b7e0ab00c6325ea8442f` | `e5ce674e40212b3ca410e430d922926fff770094` |
@@ -36,7 +36,7 @@ The abbreviated integration inputs in the brief resolve to:
 | Host desktop `784adf9` | `784adf956e4214ddbc5920d0bfe2c4574d26e85c` |
 | Host multiplexer pin `bb436d9` | `bb436d92d562db2839aafedfb6a006ec9c57527f` |
 | Content main `34ef86a` | `34ef86a57789f5b065f34cf0203bd43001e61396` |
-| Needle main `ecf5110` | `ecf5110d2229f25806b88b386d122ca842eaa2f8` |
+| Needle main `d8c784f` | `d8c784f6abe0c50e661eec33c5d80b906084742a` |
 
 The six owner determination inputs in `../determinations` match both carriers byte for byte. Their SHA-256 values are recorded in `logs/evidence.log`: `109fc3ad04b0bd7d76c00e8987a7bdbdc81e7dac389b4c3c46f7eea8b3ecdecf`, `b6a44eca20a27c550b7fe1cf8e83e384f5ead0c2086130d24dd7684c1a536263`, `889658d7317c30f3fc8cdd1780f961feaeb9017573dccdfc552185967228bd33`, `48c5bd4c2e23f78e538dd1608fbd27c429b3e5c4b785b8284e63ce989472d6ba`, `3618c282d871e8333b53aec18561658fb2a9d94b91dd9861358c901cbff6dcf9`, and `8723530b4c230e08627dbd2a7dd94ad8e4b25c25cd9dfa40f265832fb6d4b3d6`.
 
@@ -44,7 +44,7 @@ The six owner determination inputs in `../determinations` match both carriers by
 
 `git rev-parse 798db9c92fdb4b372b985c17ce5a28164e4b9448:third_party/kilix-content` equals `ad620c1429d825230e1c337a20f8a9682ff060d4`, exactly the carrier's Content interface. The host's `config/kilix_sdk/qwen_provider.py` `CONTENT_REF` equals that same full commit. Its authority-check test passes against the actual local candidate host and Content checkouts.
 
-The host TUI installer default, every Content entry selecting TUI utils, and both the accepted and candidate Needle TUI gitlinks equal `8b461045715f176218c57b17ff16ccfd756aace1`. Content selects Needle `53e881ef7bee42964882d40ad51713f2526b7cea`. The Needle diff preserves the TUI selection and Help Search work; its added functionality is terminal-transcript replay, with build plumbing, documentation and tests. Host and Needle select the same replay helper, `638b7919d196bb8c5efce51355d42fca73bf24eb`. These are code and log-processing changes, with no changed model record or model-delivery route.
+The host TUI installer default, every Content entry selecting TUI utils, and both the accepted and candidate Needle TUI gitlinks equal `8b461045715f176218c57b17ff16ccfd756aace1`. Content selects Needle `b52cf3f5dcebbff012104121c4473e5b0fdc6a04`. The Needle diff preserves the TUI selection and Help Search work; its added functionality is terminal-transcript replay, with build plumbing, documentation and tests. Host and Needle select the same replay helper, `638b7919d196bb8c5efce51355d42fca73bf24eb`. These are code and log-processing changes, with no changed model record or model-delivery route.
 
 Content's complete diff has exactly four changed files: `CHANGELOG.md`, `src/kilix_content/catalog/plebian.json`, `src/kilix_content/receipt.py`, and `tests/test_consumer_selection.py`. The catalog changes only the Needle and Amp source refs. The changelog preserves the transcript-replay Needle line from main and describes the Amp move; the consumer test updates its typed Amp literal and explanation. All 32 asset mappings and every other catalog field are unchanged. Both asset/v3 schema copies remain byte-identical, SHA-256 `07cb268fb8aa0c6131d6c230af3f7ede094270a1214efd3ae5deb407d6a8e870`. The vendored licence selection is unchanged.
 
