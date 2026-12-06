@@ -260,6 +260,80 @@ class HardwareAgeGate(unittest.TestCase):
         self.assertEqual(out.stdout.strip(), "REFUSE:NORECOMMENDATION")
 
 
+def _icd(package):
+    script = f"""
+set -euo pipefail
+apt-cache() {{ echo "  Candidate: (none)"; }}
+{_helper_functions()}
+if icd=$(vulkan_icd_package "$1"); then echo "ICD:$icd"; else echo "NONE"; fi
+"""
+    return subprocess.run(["bash", "-c", script, "bash", package],
+                          capture_output=True, text=True, check=False)
+
+
+class VulkanDriverIsInstalledExplicitly(unittest.TestCase):
+    """Plebian-OS installs without Recommends; the Vulkan ICD is one."""
+
+    def test_each_driver_series_maps_to_its_vulkan_icd(self):
+        for driver, icd in (("nvidia-driver", "nvidia-vulkan-icd"),
+                            ("nvidia-legacy-390xx-driver", "nvidia-legacy-390xx-vulkan-icd"),
+                            ("nvidia-tesla-535-driver", "nvidia-tesla-535-vulkan-icd")):
+            with self.subTest(driver=driver):
+                out = _icd(driver)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertEqual(out.stdout.strip(), f"ICD:{icd}")
+        for other in ("nouveau", "firmware-nvidia-graphics", ""):
+            with self.subTest(other=other):
+                self.assertEqual(_icd(other).stdout.strip(), "NONE")
+
+    def _install(self, candidates):
+        source = HELPER.read_text()
+        start = source.index("do_install() {")
+        function = source[start:source.index("\n}\n", start) + 3]
+        cases = "\n".join(f'    {name}) echo "  Candidate: {v}" ;;' for name, v in candidates.items())
+        script = f"""
+set -euo pipefail
+need_root() {{ :; }}; preflight() {{ :; }}; driver_available() {{ :; }}; confirm() {{ :; }}
+head_() {{ :; }}; say() {{ :; }}; ok() {{ :; }}; info() {{ :; }}
+warn() {{ printf 'WARN %s\\n' "$*" >> "$LOG"; }}
+apt-get() {{ printf 'apt-get %s\\n' "$*" >> "$LOG"; }}
+apt-cache() {{
+  case "$2" in
+{cases}
+    *) echo "  Candidate: (none)" ;;
+  esac
+}}
+nvidia-detect() {{ printf '%s' "$DETECT"; }}
+WARNINGS=0; FORCE=1; NEWEST_KERNEL=""; RUNNING_KERNEL=""; SCRIPT_NAME=helper
+{_helper_functions()}
+{function}
+do_install
+"""
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "calls.log"
+            result = subprocess.run(
+                ["bash", "-c", script],
+                env={**os.environ, "LOG": str(log), "DETECT": HardwareAgeGate.SUPPORTED,
+                     "PATH": "/usr/bin:/bin"},
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return log.read_text().splitlines()
+
+    def test_install_adds_the_vulkan_icd_after_the_driver(self):
+        calls = self._install({"nvidia-driver": "550.163.01-2",
+                               "nvidia-vulkan-icd": "550.163.01-2"})
+        installs = [c for c in calls if c.startswith("apt-get install")]
+        self.assertEqual(installs[-2:], ["apt-get install -y nvidia-driver",
+                                         "apt-get install -y nvidia-vulkan-icd"])
+        self.assertFalse([c for c in calls if c.startswith("WARN") and "Vulkan" in c])
+
+    def test_a_driver_without_a_packaged_icd_warns_instead(self):
+        calls = self._install({"nvidia-driver": "550.163.01-2"})
+        self.assertNotIn("apt-get install -y nvidia-vulkan-icd", calls)
+        self.assertIn("apt-get install -y nvidia-driver", calls)
+        self.assertTrue([c for c in calls if c.startswith("WARN") and "Vulkan" in c], calls)
+
+
 class NeverUsesTheUpstreamRunInstaller(unittest.TestCase):
     def test_no_run_installer_download(self):
         text = HELPER.read_text().lower()

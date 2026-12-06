@@ -186,6 +186,19 @@ legacy_series_of() {
   grep -oiE 'legacy[ -]?[0-9]{3}xx' <<<"$1" | head -1 || true
 }
 
+# The Vulkan driver that belongs to a driver package: nvidia-driver gives
+# nvidia-vulkan-icd, nvidia-legacy-390xx-driver gives
+# nvidia-legacy-390xx-vulkan-icd. Debian ships it only as a Recommends of the
+# driver libraries, and Plebian-OS installs without Recommends, so the helper
+# names it. Without it, Vulkan programs such as the llama.cpp runtime that
+# `kilix omp` uses cannot see the NVIDIA GPU.
+vulkan_icd_package() {
+  case "$1" in
+    nvidia*-driver) printf '%s-vulkan-icd' "${1%-driver}" ;;
+    *) return 1 ;;
+  esac
+}
+
 preflight() {
   head_ "Preflight"
 
@@ -384,6 +397,14 @@ do_install() {
   apt-get install -y "$pkg"
   ok "$pkg installed"
 
+  local icd
+  if icd=$(vulkan_icd_package "$pkg") && [ -n "$(apt_candidate "$icd")" ]; then
+    apt-get install -y "$icd"
+    ok "$icd installed (Vulkan for the NVIDIA GPU)"
+  else
+    warn "no packaged Vulkan driver for $pkg — Vulkan programs will not use this GPU"
+  fi
+
   head_ "Verifying the DKMS build"
   if command -v dkms >/dev/null 2>&1; then
     local dkms_out
@@ -449,6 +470,12 @@ do_status() {
       | awk '{print "    "$2" "$3}' | head -20
   else
     info "no nvidia-driver package installed (running the open-source stack)"
+  fi
+  if [ -e /usr/share/vulkan/icd.d/nvidia_icd.json ]; then
+    ok "NVIDIA Vulkan driver present"
+  elif grep -qE '^ii[[:space:]]+nvidia(-legacy-[0-9]+xx)?-driver' <<<"$dpkg_out"; then
+    info "the NVIDIA Vulkan driver is missing: install nvidia-vulkan-icd (or the"
+    info "  matching legacy -vulkan-icd package) for Vulkan programs to use this GPU"
   fi
 
   say ""
