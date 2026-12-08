@@ -1,3 +1,9 @@
+plebian-os (0.2.4~rc1~dev14) UNRELEASED; urgency=medium
+
+  * Install the NVIDIA Vulkan driver with the proprietary driver.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Mon, 07 Dec 2026 00:00:00 +0000
+
 plebian-os (0.2.4~rc1~dev13) UNRELEASED; urgency=medium
 
   * Select Neuronte 2.7.0 and update the verified payload inventory.
