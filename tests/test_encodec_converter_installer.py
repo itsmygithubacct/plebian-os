@@ -253,11 +253,11 @@ class EncodecConverterInstallerTests(unittest.TestCase):
         source = (ROOT / 'provision/plebian-os-provision.sh').read_text()
         start = source.rindex('\nnormalize_accounts_service_package_directory\n')
         end = source.index('# Ship only the small source-closure installer', start)
-        # The Ollama install is defined with the library functions and stubbed here.
+        # Keep unrelated installers from consulting the host's package state.
         sequence = source[start:end].replace(
             '$PLEBIAN_OS_SBINDIR/' + HELPER.name, str(root / 'installed-helper'))
         stubs = ''.join(name + '() { :; }\n' for name in (
-            'install_ollama_runtime_from_carrier',
+            'install_ollama_runtime_from_carrier', 'install_kilix_secrets',
             'normalize_accounts_service_package_directory', 'install_no_beep_defaults',
             'disable_audio_holding_user_units', 'install_quiet_console_defaults',
             'install_lid_defaults', 'install_desktop_wallpaper', 'install_version_marker',
