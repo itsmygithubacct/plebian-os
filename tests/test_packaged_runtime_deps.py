@@ -29,7 +29,7 @@ class PackagedRuntimeDepsTests(unittest.TestCase):
         result = run_bash(INSTALLER, "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         packages = {pkg for group in install_requests(result.stdout) for pkg in group}
-        self.assertLessEqual({"build-essential", "gcc"}, packages)
+        self.assertLessEqual({"build-essential", "gcc", "zlib1g-dev"}, packages)
         self.assertIn("installing group: build toolchain", result.stdout)
 
     def test_packaged_runtime_keeps_runtime_packages_and_their_floors(self):
@@ -48,7 +48,7 @@ class PackagedRuntimeDepsTests(unittest.TestCase):
         packages = {pkg for group in install_requests(result.stdout) for pkg in group}
         self.assertLessEqual({
             "chromium", "pipewire", "wireplumber", "libfluidsynth3", "libonnxruntime1.21",
-            "libsamplerate0", "libssl3t64", "wget", "openssh-client", "file", "e2fsprogs", "parted",
+            "libsamplerate0", "libssl3t64", "zlib1g-dev", "wget", "openssh-client", "file", "e2fsprogs", "parted",
         }, packages)
         for pkg in ("libonnxruntime1.21", "libsamplerate0", "libssl3t64"):
             self.assertIn(f"+ require {pkg} >= ", result.stdout)

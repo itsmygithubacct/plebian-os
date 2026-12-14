@@ -65,6 +65,13 @@ command -v docker >/dev/null 2>&1 || runtime=podman
     apt-get install -y --no-install-recommends --print-uris "${packages[@]}" \
         | grep -E "^.https?://" > /tmp/uris
     apt-get install -y --no-install-recommends --download-only "${packages[@]}" >&2
+    # The builder may already have a newer zlib than the offline installer.
+    # zlib1g-dev requires the matching runtime even on a minimal Debian base.
+    if ! grep -q " zlib1g_" /tmp/uris; then
+        cd /var/cache/apt/archives
+        apt-get --print-uris download zlib1g >> /tmp/uris
+        apt-get download zlib1g >&2
+    fi
     while read -r url file _; do
         url=${url#?}; url=${url%?}
         echo "$url $(stat -c %s /var/cache/apt/archives/$file) $(sha256sum /var/cache/apt/archives/$file | cut -d" " -f1)"

@@ -40,6 +40,8 @@ PLAYALONG_BUILD_PACKAGES = {"libsdl2-dev", "libsndfile1-dev", "pkg-config"}
 # These share install-deps groups with runtime packages. The rest of the
 # checkout build dependencies come from the group named "build toolchain".
 BUILD_PACKAGES_OUTSIDE_TOOLCHAIN = {
+    # The late desktop task supplies zlib headers even when pkgsel is offline.
+    "zlib1g-dev",
     "libssh2-1-dev", "libbrotli-dev", "libpipewire-0.3-dev",
     "libonnxruntime-dev", "libsamplerate0-dev",
     "gcc", "clang", "autoconf", "autoconf-archive", "automake", "bison",
@@ -736,7 +738,7 @@ class DependencyManifestTests(unittest.TestCase):
                 else:
                     self.assertNotIn("GROUP FAILED", result.stderr)
 
-    def test_application_build_prerequisites_are_checkout_only(self):
+    def test_application_build_prerequisites_stay_out_of_pkgsel(self):
         checkout = package_names(install_deps_packages())
         disc = package_names(preseed_packages())
         for feature, required in (

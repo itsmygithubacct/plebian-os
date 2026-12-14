@@ -334,7 +334,7 @@ class DiscClosureTests(unittest.TestCase):
             "fprintd",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
             "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
-            "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev",
+            "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
@@ -406,6 +406,12 @@ class DiscClosureTests(unittest.TestCase):
             self.assertTrue(url.startswith(PROJECT_POOL), url)
             self.assertEqual(url.rsplit("/", 1)[-1], name)
         self.assertEqual(len({row[0].split("_", 1)[0] for row in rows}), len(rows))
+
+    def test_disc_carries_matching_zlib_headers_and_runtime(self):
+        files = {row[0] for row in lock_rows()}
+        headers = [name for name in files if name.startswith("zlib1g-dev_")]
+        self.assertEqual(len(headers), 1)
+        self.assertIn(headers[0].replace("zlib1g-dev_", "zlib1g_"), files)
 
     def test_lock_rows_are_pinned_to_a_dated_snapshot(self):
         rows = lock_rows()

@@ -315,7 +315,7 @@ class DebianPackagingTests(unittest.TestCase):
             "build-essential", "cmake", "pkg-config", "rsync", "glslc",
             "libvulkan-dev", "spirv-headers", "libopenblas-dev", "ffmpeg", "unzip",
             "mesa-vulkan-drivers (>= 25.0.7-2+deb13u1)",
-            "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev",
+            "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",
             "plebian-desktop-base (= ${binary:Version})", "${misc:Depends}",
         })
         self.assertIn("Depends: pleb-desktop (= ${binary:Version}), ${misc:Depends}",

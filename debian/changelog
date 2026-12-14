@@ -1,3 +1,9 @@
+plebian-os (0.2.4~rc1~dev15) UNRELEASED; urgency=medium
+
+  * Install zlib1g-dev on new desktops and upgrades for Kilix object detection.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Mon, 14 Dec 2026 00:00:00 +0000
+
 plebian-os (0.2.4~rc1~dev14) UNRELEASED; urgency=medium
 
   * Install the NVIDIA Vulkan driver with the proprietary driver.
