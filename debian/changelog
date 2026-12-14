@@ -1,3 +1,10 @@
+plebian-os (0.2.4~rc1~dev16) UNRELEASED; urgency=medium
+
+  * Install Kilix Secrets and its library with the desktop task. Keep
+    first boot from rebuilding them under /usr/local on packaged systems.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Mon, 14 Dec 2026 21:00:00 +0000
+
 plebian-os (0.2.4~rc1~dev15) UNRELEASED; urgency=medium
 
   * Install zlib1g-dev on new desktops and upgrades for Kilix object detection.

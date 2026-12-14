@@ -338,7 +338,7 @@ class DiscClosureTests(unittest.TestCase):
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
-            "kilix-needle", "pleb", "tmux-tui",
+            "kilix-needle", "kilix-secrets", "pleb", "tmux-tui",
         }
         self.assertEqual(outside_dependencies(), direct_debian | direct_project)
         self.assertLessEqual(direct_debian | {"xauth", "xvfb", "libsdl2-image-2.0-0"}, debian)
@@ -371,7 +371,7 @@ class DiscClosureTests(unittest.TestCase):
             direct_project | {
                 "kilix-engine", "kilix-ml", "kilix-mpv", "kilix-native", "kilix-transcript-clean",
                 "kilix-tui-utils",
-                "libkilix-encodec", "libonnxruntime1.21", "libonnxruntime-dev",
+                "libkilix-encodec", "libkilix-secrets0", "libonnxruntime1.21", "libonnxruntime-dev",
                 "tmux-cli",
             },
         )
@@ -406,6 +406,12 @@ class DiscClosureTests(unittest.TestCase):
             self.assertTrue(url.startswith(PROJECT_POOL), url)
             self.assertEqual(url.rsplit("/", 1)[-1], name)
         self.assertEqual(len({row[0].split("_", 1)[0] for row in rows}), len(rows))
+
+    def test_desktop_secrets_package_has_its_exact_library_and_sodium_on_disc(self):
+        project = {row[0] for row in lock_rows(PROJECT_LOCK)}
+        daemon, = [name for name in project if name.startswith("kilix-secrets_")]
+        self.assertIn(daemon.replace("kilix-secrets_", "libkilix-secrets0_"), project)
+        self.assertIn("libsodium23", {row[0].split("_", 1)[0] for row in lock_rows()})
 
     def test_disc_carries_matching_zlib_headers_and_runtime(self):
         files = {row[0] for row in lock_rows()}

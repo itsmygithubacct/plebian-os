@@ -114,5 +114,25 @@ bash() { printf 'child %s\n' "$*"; }
                 self.assertEqual(result.stdout.lower().count("skipping the build toolchain"), int(packaged))
 
 
+    def test_secrets_uses_the_packaged_runtime_with_a_source_pin(self):
+        script = r"""
+PLEBIAN_OS_PROVISION_LIB_ONLY=1 source "$1"
+DRY_RUN=0
+KILIX_SECRETS_REF=0123456789abcdef0123456789abcdef01234567
+missing=$2
+package_is_installed() { [ "$1" != "$missing" ]; }
+log() { echo "$*"; }
+validate_provision_root_transaction_dir() { echo unexpected-source-install >&2; exit 99; }
+install_kilix_secrets
+"""
+        for missing in ("", "kilix-secrets", "libkilix-secrets0"):
+            with self.subTest(missing=missing):
+                result = run_bash("-s", "--", PROVISIONER, missing, script=script)
+                self.assertEqual(result.returncode, int(bool(missing)), result.stderr)
+                if missing:
+                    self.assertIn("packaged Kilix Secrets is incomplete", result.stderr)
+                else:
+                    self.assertIn("using packaged Kilix Secrets", result.stdout)
+
 if __name__ == "__main__":
     unittest.main()

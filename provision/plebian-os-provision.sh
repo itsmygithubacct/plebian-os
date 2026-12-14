@@ -6975,6 +6975,14 @@ print(commit if re.fullmatch("[0-9a-f]{40}", str(commit)) else "")' "$record" 2>
 }
 
 install_kilix_secrets() {
+    # The source pin also records provenance on the installer disc. Only
+    # checkout installations build it. The desktop task owns the runtime.
+    if packages_provide_pleb_and_kilix; then
+        package_is_installed kilix-secrets && package_is_installed libkilix-secrets0 \
+            || die "packaged Kilix Secrets is incomplete. Repair the pleb-desktop dependencies with apt."
+        log "using packaged Kilix Secrets"
+        return 0
+    fi
     [ -n "$KILIX_SECRETS_REF" ] || return 0
     [[ "$KILIX_SECRETS_REF" =~ ^[0-9a-f]{40}$ ]] \
         || die "Kilix Secrets requires an exact KILIX_SECRETS_REF commit"
