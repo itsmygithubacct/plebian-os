@@ -71,7 +71,21 @@ jobs:
       - name: Report timeout provider
         run: command -v timeout && timeout --version
       - name: Python tests
-        run: python3 -m unittest discover -s tests -v
+        run: |
+          # The root namespace tests need real mount points on the runner.
+          mkdir -p "$HOME/.cache" "$HOME/.local"
+          sudo mkdir -p /etc/pleb
+          # Ubuntu 24.04 restricts user namespaces on hosted runners. Keep
+          # this change within the test step and require a working namespace.
+          if ! unshare --user --map-root-user --mount true; then
+            test "$RUNNER_ENVIRONMENT" = github-hosted
+            setting=kernel.apparmor_restrict_unprivileged_userns
+            original=$(sysctl -n "$setting")
+            trap 'sudo sysctl -w "$setting=$original"' EXIT
+            sudo sysctl -w "$setting=0"
+            unshare --user --map-root-user --mount true
+          fi
+          python3 -m unittest discover -s tests -v
       - name: F120 authority profile tests
         # `discover -s tests` never looks under tools/, so the accepted OS0
         # test imported from 019e4116 would otherwise be carried ungated.

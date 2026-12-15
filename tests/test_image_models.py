@@ -702,13 +702,15 @@ class ParadeeWheelTests(unittest.TestCase):
         config = (built / 'pyvenv.cfg').read_text()
         self.assertIn('/usr/lib/kilix/pd', config)
         self.assertNotIn(str(built), config)
-        probe = built / 'lib/python3.13/site-packages/paradee_probe/__init__.py'
+        # This synthetic wheel targets the interpreter running the test.
+        py = f'python{sys.version_info.major}.{sys.version_info.minor}'
+        site = built / 'lib' / py / 'site-packages'
+        probe = site / 'paradee_probe/__init__.py'
         self.assertEqual(probe.read_bytes(), payload)
         subprocess.run(
             [str(built / 'bin/python'), '-c', 'import pip, paradee_probe'],
             check=True,
         )
-        site = built / 'lib/python3.13/site-packages'
         records = list(site.glob('pip-*.dist-info/RECORD'))
         self.assertEqual(len(records), 1)
         matched = [
