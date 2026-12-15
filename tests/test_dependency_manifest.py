@@ -40,8 +40,8 @@ PLAYALONG_BUILD_PACKAGES = {"libsdl2-dev", "libsndfile1-dev", "pkg-config"}
 # These share install-deps groups with runtime packages. The rest of the
 # checkout build dependencies come from the group named "build toolchain".
 BUILD_PACKAGES_OUTSIDE_TOOLCHAIN = {
-    # The late desktop task supplies zlib headers even when pkgsel is offline.
-    "zlib1g-dev",
+    # The late desktop task supplies these headers even when pkgsel is offline.
+    "zlib1g-dev", "libfreetype-dev", "libfontconfig-dev",
     "libssh2-1-dev", "libbrotli-dev", "libpipewire-0.3-dev",
     "libonnxruntime-dev", "libsamplerate0-dev",
     "gcc", "clang", "autoconf", "autoconf-archive", "automake", "bison",

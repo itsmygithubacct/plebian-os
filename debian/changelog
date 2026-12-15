@@ -1,3 +1,10 @@
+plebian-os (0.2.4~rc1~dev17) UNRELEASED; urgency=medium
+
+  * Install FreeType and Fontconfig development files with the desktop
+    so games can build on first use after installation or upgrade.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Tue, 15 Dec 2026 09:02:00 +0000
+
 plebian-os (0.2.4~rc1~dev16) UNRELEASED; urgency=medium
 
   * Install Kilix Secrets and its library with the desktop task. Keep

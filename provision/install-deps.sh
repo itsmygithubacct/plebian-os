@@ -814,6 +814,8 @@ DEP_GROUPS=(
     # of its uv-locked Python/Brotli application environment.
     # Kilix builds the object detector on first use, including on packaged desktops.
     "0.2.1 compression providers|zlib1g zlib1g-dev libbz2-1.0 liblzma5 libzstd1 bzip2 xz-utils zip"
+    # Packaged desktops also build game text renderers on first use.
+    "game font headers|libfreetype-dev libfontconfig-dev"
     # Chromium is the always-present graphical browser and default link
     # handler. Firefox ESR is deliberately absent here: F107-B installs it in
     # the same transaction that selects it as the alternative default. The
@@ -873,7 +875,7 @@ DEP_GROUPS=(
     # kilix-secrets links libsodium 1.0.18 and libsystemd at provision time.
     # kilix-llm builds llama.cpp on first use with the CPU (OpenBLAS) and
     # Vulkan backends; packaged installs get the same set from pleb-desktop.
-    "build toolchain|build-essential cmake pkg-config glslc libvulkan-dev spirv-headers libopenblas-dev libavformat-dev libavcodec-dev libavfilter-dev libavutil-dev golang-go nodejs npm python3-dev libsqlite3-dev libx11-dev libxres-dev libxrandr-dev libxinerama-dev libxcursor-dev libxrender-dev libxcomposite-dev libxdamage-dev libxfixes-dev libimlib2-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-xkb-dev libdbus-1-dev libgl1-mesa-dev libfontconfig-dev libxft-dev libxext-dev libpng-dev liblcms2-dev libcairo2-dev libglib2.0-dev libpoppler-glib-dev libharfbuzz-dev libssl-dev libxxhash-dev libsimde-dev libwayland-dev wayland-protocols libsdl2-dev libsdl2-image-dev libsndfile1-dev libfluidsynth-dev libsodium-dev libsystemd-dev"
+    "build toolchain|build-essential cmake pkg-config glslc libvulkan-dev spirv-headers libopenblas-dev libavformat-dev libavcodec-dev libavfilter-dev libavutil-dev golang-go nodejs npm python3-dev libsqlite3-dev libx11-dev libxres-dev libxrandr-dev libxinerama-dev libxcursor-dev libxrender-dev libxcomposite-dev libxdamage-dev libxfixes-dev libimlib2-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-xkb-dev libdbus-1-dev libgl1-mesa-dev libxft-dev libxext-dev libpng-dev liblcms2-dev libcairo2-dev libglib2.0-dev libpoppler-glib-dev libharfbuzz-dev libssl-dev libxxhash-dev libsimde-dev libwayland-dev wayland-protocols libsdl2-dev libsdl2-image-dev libsndfile1-dev libfluidsynth-dev libsodium-dev libsystemd-dev"
     # F106's collector is read-only. dmidecode is invoked only through its
     # separately reviewed fixed privileged helper; no mutating hardware tools
     # or automatic sensors-detect run is part of provisioning.

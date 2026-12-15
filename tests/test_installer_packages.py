@@ -335,6 +335,7 @@ class DiscClosureTests(unittest.TestCase):
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
             "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
             "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",
+            "libfreetype-dev", "libfontconfig-dev",
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
@@ -418,6 +419,19 @@ class DiscClosureTests(unittest.TestCase):
         headers = [name for name in files if name.startswith("zlib1g-dev_")]
         self.assertEqual(len(headers), 1)
         self.assertIn(headers[0].replace("zlib1g-dev_", "zlib1g_"), files)
+
+    def test_disc_carries_game_font_headers_and_their_build_dependencies(self):
+        files = [row[0] for row in lock_rows()]
+        packages = {name.split("_", 1)[0] for name in files}
+        self.assertLessEqual({
+            "libbrotli-dev", "libbz2-dev", "libexpat1-dev", "libpng-dev", "uuid-dev",
+        }, packages)
+        for headers, runtime in (("libfreetype-dev", "libfreetype6"),
+                                 ("libfontconfig-dev", "libfontconfig1")):
+            with self.subTest(headers=headers):
+                matches = [name for name in files if name.startswith(headers + "_")]
+                self.assertEqual(len(matches), 1)
+                self.assertIn(runtime + matches[0][len(headers):], files)
 
     def test_lock_rows_are_pinned_to_a_dated_snapshot(self):
         rows = lock_rows()
