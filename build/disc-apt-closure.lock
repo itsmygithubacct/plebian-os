@@ -1,7 +1,7 @@
 # Debian packages carried in the installer disc repository.
 # Written by build/refresh-disc-closure.sh; do not edit by hand.
 # snapshot: 20261116T000000Z
-# for: accountsservice build-essential ca-certificates cmake curl ffmpeg fprintd git glslc libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libfontconfig-dev libfreetype-dev libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter mesa-vulkan-drivers pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd unzip xserver-xorg zlib1g-dev
+# for: accountsservice build-essential ca-certificates cmake curl ffmpeg fprintd git glslc libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libfontconfig-dev libfreetype-dev libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter mesa-vulkan-drivers pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd unzip xdg-utils xserver-xorg zlib1g-dev
 # FILE SHA256 BYTES URL
 accountsservice_23.13.9-7_amd64.deb f63a8ee4a1c2b759637d0d0826da5feffd561a38627ef066b330db533761a221 90396 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/accountsservice/accountsservice_23.13.9-7_amd64.deb
 adduser_3.152_all.deb e50984d2e1ef6300e3fd51303839842189a077b10cb5cadff1923df10c61c493 190932 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/adduser/adduser_3.152_all.deb
@@ -647,6 +647,7 @@ xbitmaps_1.1.1-2.2_all.deb 734fe116a1f5c3fef110f3a2926619ce13ae4c9f7804fedf1d1cf
 xdg-desktop-portal-gtk_1.15.3-1_amd64.deb 84fdc449f05ffa0772e6eb4c6ccb348a353d2abd382dacc206ba3c5eee71f630 127524 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xdg-desktop-portal-gtk/xdg-desktop-portal-gtk_1.15.3-1_amd64.deb
 xdg-desktop-portal_1.20.3+ds-1_amd64.deb 9dce4bf7ca1cc9afce6d48735a4a9897a27bcfd17791a05031eb73ac76788922 408456 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xdg-desktop-portal/xdg-desktop-portal_1.20.3%2bds-1_amd64.deb
 xdg-user-dirs_0.18-2_amd64.deb d3be3c7315722fe58921839f8bbf962e638540f2936627acc29464e63feded95 53244 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xdg-user-dirs/xdg-user-dirs_0.18-2_amd64.deb
+xdg-utils_1.2.1-2_all.deb 01dd31db093f1e810824519200112ec3fd447ba0341f7213244525eaa289355e 75840 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xdg-utils/xdg-utils_1.2.1-2_all.deb
 xfce4-power-manager-data_4.20.0-1_all.deb 2738edc575fdf76e6c2498ae70e261e1f9ebe453f4d9499eddbf2eeff5ed97a8 408808 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xfce4-power-manager/xfce4-power-manager-data_4.20.0-1_all.deb
 xfce4-power-manager_4.20.0-1_amd64.deb 56c1d74c1bd53c28c9bf23177e7c4435cbeda4e16054df81e8d53c35f34abec0 135644 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xfce4-power-manager/xfce4-power-manager_4.20.0-1_amd64.deb
 xfconf_4.20.0-1_amd64.deb 84cf28a22c060073254f9e83e418edad88ce6146c3114556fa2f8470662cfd16 128136 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/x/xfconf/xfconf_4.20.0-1_amd64.deb

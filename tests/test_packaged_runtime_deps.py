@@ -32,6 +32,14 @@ class PackagedRuntimeDepsTests(unittest.TestCase):
         self.assertLessEqual({"build-essential", "gcc", "zlib1g-dev"}, packages)
         self.assertIn("installing group: build toolchain", result.stdout)
 
+    def test_session_screensaver_helper_is_requested_on_both_install_paths(self):
+        for flags in ([], ["--packaged-runtime"]):
+            with self.subTest(flags=flags):
+                result = run_bash(INSTALLER, "--dry-run", *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                packages = [p for group in install_requests(result.stdout) for p in group]
+                self.assertEqual(packages.count("xdg-utils"), 1)
+
     def test_game_font_headers_are_requested_once_on_both_install_paths(self):
         for flags in ([], ["--packaged-runtime"]):
             with self.subTest(flags=flags):
