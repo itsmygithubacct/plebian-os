@@ -625,8 +625,18 @@ printf 'staged\n'
         self.assertFalse((parent / "waydroid").exists())
 
         host = Path("/usr/lib/plebian-os/waydroid")
-        before = host.stat().st_mtime_ns
-        names_before = sorted(path.name for path in host.iterdir())
+        before = host.stat().st_mtime_ns if host.exists() else None
+        names_before = sorted(path.name for path in host.iterdir()) if host.is_dir() else None
+
+        # Source-only workers may have neither the helper nor its parent.
+        # Reuse the private root there, with a safe on-disk mode so that
+        # only the reported group-write permission causes the rejection.
+        fixed_root = ""
+        expected_parent = host.parent
+        if not host.parent.is_dir():
+            parent.chmod(0o755)
+            fixed_root = str(fake.resolve())
+            expected_parent = parent.resolve()
         lied = self.run_root(r"""
 stat() {
     local format="" path="" take_format=0 arg
@@ -651,7 +661,7 @@ stat() {
                 *) command stat "$@" ;;
             esac
             ;;
-        /usr/lib/plebian-os)
+        "$FIXED_ROOT"/usr/lib/plebian-os)
             case "$format" in
                 %u) printf '0\n' ;;
                 %a) printf '775\n' ;;
@@ -663,12 +673,16 @@ stat() {
 }
 stage_waydroid_first_use_helper
 printf 'staged\n'
-""", production_path=True)
+""", production_path=True, fixed_root=fixed_root)
         self.assertNotEqual(lied.returncode, 0, lied.stdout + lied.stderr)
-        self.assertIn("unsafe Waydroid first-use parent: /usr/lib/plebian-os", lied.stderr)
+        self.assertIn(f"unsafe Waydroid first-use parent: {expected_parent}", lied.stderr)
         self.assertNotIn("staged", lied.stdout)
-        self.assertEqual(host.stat().st_mtime_ns, before)
-        self.assertEqual(sorted(path.name for path in host.iterdir()), names_before)
+        self.assertFalse((parent / "waydroid").exists())
+        if before is None:
+            self.assertFalse(host.exists() or host.is_symlink())
+        else:
+            self.assertEqual(host.stat().st_mtime_ns, before)
+            self.assertEqual(sorted(path.name for path in host.iterdir()), names_before)
 
     def test_fixed_root_seam_publishes_under_the_fake_root(self):
         fake = self.tmp / "fake-root"
