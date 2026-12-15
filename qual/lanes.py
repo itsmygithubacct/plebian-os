@@ -145,6 +145,15 @@ OS_WORKFLOW = (
 )
 
 
+def kilix_fixture_variables(steps: dict[str, str]) -> set[str]:
+    """Newer Kilix workflows pin a separate monitor checkout for the OMP sizer."""
+    names = KILIX_FIXTURE_VARIABLES.copy()
+    sizer = "KILIX_OMP_SIZER_TEST_SOURCE"
+    if sizer in steps["shared"]:
+        names.add(sizer)
+    return names
+
+
 def workflow_commands(repo: Path, required: tuple) -> tuple[dict[str, str], list[str]]:
     path = repo / ".github" / "workflows" / "test.yml"
     text = path.read_text() if path.is_file() else ""

@@ -254,6 +254,42 @@ class QualifyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid source assignment"):
             qualify_run._kilix_test_fixtures(repo, self.root / "invalid", self.root / "invalid.log", run)
 
+    def test_kilix_a2_requires_the_separate_omp_sizer_when_declared(self):
+        repo = self.root / "kilix"
+        workflow = repo / ".github" / "workflows" / "test.yml"
+        workflow.parent.mkdir(parents=True)
+        sizer = "KILIX_OMP_SIZER_TEST_SOURCE"
+        base = sorted(lanes.KILIX_FIXTURE_VARIABLES)
+
+        def stage(case, advertised, supplied):
+            steps = {"qwen": "echo qwen", "shared": "echo shared"}
+            if advertised:
+                steps["shared"] = f'fetch_fixture kilix-system-monitor "$sizer_ref" {sizer} kilix-system-monitor-sizer'
+            workflow.write_text("".join(
+                f"- name: {title}\n  run: {steps[key]}\n" for key, title in lanes.KILIX_FIXTURE_WORKFLOW
+            ))
+
+            def run(command, _cwd, _log, env):
+                self.assertEqual(command[-1], "echo qwen\n" + steps["shared"])
+                with Path(env["GITHUB_ENV"]).open("w") as output:
+                    for i, name in enumerate(supplied):
+                        path = Path(env["RUNNER_TEMP"]) / f"source-{i}"
+                        (path / ".git").mkdir(parents=True)
+                        output.write(f"{name}={path}\n")
+                return 0, ""
+
+            return qualify_run._kilix_test_fixtures(repo, self.root / case, self.root / f"{case}.log", run)
+
+        result = stage("new", True, base + [sizer])
+        self.assertEqual(set(result), set(base + [sizer]))
+        self.assertNotEqual(result[sizer], result["KILIX_DEVICE_LEASE_TEST_SOURCE"])
+        with self.assertRaisesRegex(ValueError, "missing: " + sizer):
+            stage("missing", True, base)
+        with self.assertRaisesRegex(ValueError, "invalid source assignment"):
+            stage("unexpected", False, base + [sizer])
+        with self.assertRaisesRegex(ValueError, "invalid source assignment"):
+            stage("repeated", True, base + [sizer, sizer])
+
     def test_counts_use_outer_unittest_summary_after_nested_failure(self):
         from qual.gates import counts_from
 

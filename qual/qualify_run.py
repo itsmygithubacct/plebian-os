@@ -316,16 +316,17 @@ def _kilix_test_fixtures(repo: Path, scratch: Path, log: Path, runner) -> dict[s
     status, _output = runner(["bash", "-e", "-c", body], repo, log, env)
     if status != 0:
         raise ValueError(f"pinned Kilix test fixture setup exited {status}. See {log}")
+    expected = lanes.kilix_fixture_variables(steps)
     sources = {}
     for entry in assignments.read_text().splitlines():
         key, separator, value = entry.partition("=")
         path = Path(value)
-        if (not separator or key not in lanes.KILIX_FIXTURE_VARIABLES or key in sources
+        if (not separator or key not in expected or key in sources
                 or not path.is_absolute() or not path.resolve().is_relative_to(scratch.resolve())
                 or not (path / ".git").is_dir()):
             raise ValueError("invalid source assignment from the Kilix fixture workflow")
         sources[key] = str(path.resolve())
-    missing_keys = lanes.KILIX_FIXTURE_VARIABLES - sources.keys()
+    missing_keys = expected - sources.keys()
     if missing_keys:
         raise ValueError("Kilix test fixtures missing: " + ", ".join(sorted(missing_keys)))
     return sources
