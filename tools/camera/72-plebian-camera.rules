@@ -1,0 +1,22 @@
+# Apply the administrator's camera switch after 70-uaccess and before 73-seat-late.
+ACTION!="add|change|bind", GOTO="plebian_camera_end"
+TEST!="/etc/plebian-os-camera-disabled", GOTO="plebian_camera_end"
+
+# Only block video interfaces of composite USB devices.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="0e", RUN+="/usr/libexec/plebian-os/camera-access usb-add %k"
+
+SUBSYSTEM!="video4linux", GOTO="plebian_camera_end"
+KERNEL!="video[0-9]*", GOTO="plebian_camera_end"
+ENV{ID_V4L_CAPABILITIES}=="*:video_m2m:*", GOTO="plebian_camera_end"
+ENV{ID_V4L_CAPABILITIES}=="*:capture:*", GOTO="plebian_camera_block"
+ENV{ID_V4L_CAPABILITIES}=="", ATTR{index}=="0", ATTR{name}==i"*camera*|*webcam*", GOTO="plebian_camera_block"
+GOTO="plebian_camera_end"
+
+LABEL="plebian_camera_block"
+# A queued uaccess builtin can still use the old seat after the tag is
+# removed. Keep a blocked input off login seats until Enable replays add.
+ENV{ID_SEAT}="seat-plebian-camera-disabled"
+TAG-="uaccess", OWNER:="root", GROUP:="root", MODE:="0000", ENV{PLEBIAN_CAMERA_BLOCKED}="1"
+RUN+="/usr/libexec/plebian-os/camera-access video-add %k"
+
+LABEL="plebian_camera_end"

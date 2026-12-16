@@ -6,6 +6,9 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
 ## [0.2.4] — Unreleased
 
+- Kilix shows a camera widget when it detects a camera. Right-click for
+  details, device selection, a local preview or the administrator switch
+  for camera access across apps. The setting survives reboot and hotplug.
 - The desktop installs Debian fprintd, and the installer disc carries that
   daemon with libfprint, libgusb, and libusb (4 packages, 520148 bytes, snapshot
   20261116T000000Z). Kilix fingerlock still asks before it installs anything

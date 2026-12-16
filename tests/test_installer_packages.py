@@ -331,7 +331,7 @@ class DiscClosureTests(unittest.TestCase):
         direct_debian = {
             "accountsservice", "ca-certificates", "curl", "git", "lightdm", "lightdm-gtk-greeter",
             "pulseaudio", "pulseaudio-utils", "python3", "python3-venv", "sudo", "systemd", "xserver-xorg",
-            "fprintd", "tmux", "xdg-utils",
+            "fprintd", "tmux", "udev", "xdg-utils",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
             "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
             "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",

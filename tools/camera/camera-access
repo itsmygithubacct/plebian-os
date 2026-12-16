@@ -1,0 +1,210 @@
+#!/usr/bin/python3 -I
+"""Administrator-only camera access switch and short USB hotplug handler."""
+
+import fcntl
+import os
+import re
+import stat
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+
+DISABLED = Path('/etc/plebian-os-camera-disabled')
+STATE = Path('/run/plebian-os-camera')
+USB = Path('/sys/bus/usb/devices')
+PROBE = USB.parent / 'drivers_probe'
+VIDEO = Path('/sys/class/video4linux')
+UDEV = Path('/run/udev/data')
+DEV = Path('/dev')
+INTERFACE = re.compile(r'[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+')
+
+
+@contextmanager
+def locked(name):
+    with (STATE / name).open('a') as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        yield
+
+
+def read(path):
+    return path.read_text(encoding='utf-8', errors='replace').strip()
+
+
+def identity(interface):
+    # A new device on the same port must not inherit permission from the old one.
+    parent = USB / interface.name.split(':')[0]
+    return f"{interface.stat().st_ino} {read(parent / 'busnum')} {read(parent / 'devnum')}"
+
+
+def video_interfaces():
+    for path in sorted(USB.glob('*:*')):
+        if INTERFACE.fullmatch(path.name):
+            try:
+                if read(path / 'bInterfaceClass').lower() == '0e':
+                    yield path
+            except FileNotFoundError:
+                continue
+
+
+def block_usb(name):
+    if not INTERFACE.fullmatch(name):
+        raise ValueError('Invalid USB interface')
+    path = USB / name
+    with locked('interfaces'):
+        if not DISABLED.exists():
+            return
+        try:
+            # Only USB video interfaces. Leave microphones, hubs and the parent device alone.
+            if read(path / 'bInterfaceClass').lower() != '0e' or read(path / 'authorized') != '1':
+                return
+            token = identity(path)
+            record = STATE / name
+            record.write_text(token, encoding='ascii')
+            if identity(path) != token:
+                raise OSError('USB interface changed')
+            (path / 'authorized').write_text('0', encoding='ascii')
+            if read(path / 'authorized') != '0':
+                raise OSError('USB camera still authorized')
+        except FileNotFoundError:
+            if path.exists():
+                raise
+
+
+def restore_usb():
+    # Authorize every interface of a composite camera before asking for a probe.
+    pending = []
+    for path in video_interfaces():
+        record = STATE / path.name
+        try:
+            if record.is_file() and read(record) == identity(path):
+                if read(path / 'authorized') == '0':
+                    (path / 'authorized').write_text('1', encoding='ascii')
+                if read(path / 'authorized') != '1':
+                    raise OSError('USB camera still blocked')
+                pending.append((path, record))
+        except FileNotFoundError:
+            if path.exists():
+                raise
+    for path, record in pending:
+        try:
+            if read(record) == identity(path) and not (path / 'driver').exists():
+                PROBE.write_text(path.name, encoding='ascii')
+            record.unlink()
+        except FileNotFoundError:
+            if path.exists():
+                raise
+
+
+def udev(*args):
+    subprocess.run(['/usr/bin/udevadm', *args], timeout=30, check=True, stdin=subprocess.DEVNULL,
+                   env={'PATH': '/usr/sbin:/usr/bin', 'LC_ALL': 'C'})
+
+
+def clear_seat_mask(node, info):
+    # An existing desktop ACL may still have an effective group mask after
+    # udev removes uaccess. Pin this exact node without opening a stream.
+    fd = os.open(node, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        current = os.fstat(fd)
+        if not os.path.samestat(info, current) or current.st_rdev != info.st_rdev:
+            raise OSError('Camera was replaced')
+        os.chmod(f'/proc/self/fd/{fd}', 0)
+        if not os.path.samestat(current, node.lstat()) or os.fstat(fd).st_mode & 0o777:
+            raise OSError('Camera permissions still allow access')
+    finally:
+        os.close(fd)
+
+
+def check_video(path):
+    try:
+        number = read(path / 'dev')
+        if not re.fullmatch(r'[0-9]+:[0-9]+', number):
+            raise OSError('Invalid camera device number')
+        info = read(UDEV / ('c' + number)).splitlines()
+        flags = next((v.split('=', 1)[1].split(':') for v in info
+                      if v.startswith('E:ID_V4L_CAPABILITIES=')), [])
+        if flags:
+            if 'capture' not in flags or 'video_m2m' in flags:
+                return
+        elif read(path / 'index') != '0' or not re.search(r'camera|webcam', read(path / 'name'), re.I):
+            return
+        node = (DEV / path.name).lstat()
+        if (not stat.S_ISCHR(node.st_mode) or node.st_uid or node.st_gid or node.st_mode & 0o707 or
+                number != f'{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}' or
+                'Q:uaccess' in info or 'E:PLEBIAN_CAMERA_BLOCKED=1' not in info or
+                'E:ID_SEAT=seat-plebian-camera-disabled' not in info):
+            raise OSError('Camera permissions still allow access')
+        if node.st_mode & 0o070:
+            clear_seat_mask(DEV / path.name, node)
+    except FileNotFoundError:
+        if path.exists():
+            raise
+
+
+def check_block():
+    for path in video_interfaces():
+        try:
+            if read(path / 'authorized') != '0':
+                raise OSError('Camera still authorized')
+        except FileNotFoundError:
+            if path.exists():
+                raise
+    for path in VIDEO.glob('video[0-9]*'):
+        check_video(path)
+
+
+def change(disable):
+    # The hotplug worker does not wait on this lock. Never wait for udev while
+    # holding the interface lock, since a USB event may itself need that lock.
+    with locked('operation'):
+        udev('control', '--reload')
+        error = STATE / 'incomplete'
+        error.touch()
+        if disable:
+            DISABLED.touch()
+            for path in video_interfaces():
+                block_usb(path.name)
+        else:
+            with locked('interfaces'):
+                DISABLED.unlink(missing_ok=True)
+                restore_usb()
+        # Debian assigns the video group on add. A change event alone
+        # would keep the root-only owner and permissions after Enable.
+        udev('trigger', '--action=add', '--settle', '--subsystem-match=video4linux',
+             '--sysname-match=video[0-9]*')
+        if disable:
+            check_block()
+        error.unlink(missing_ok=True)
+
+
+def main(args):
+    if os.geteuid() != 0:
+        return 1
+    usb = len(args) == 2 and args[0] == 'usb-add' and INTERFACE.fullmatch(args[1])
+    video = len(args) == 2 and args[0] == 'video-add' and re.fullmatch(r'video[0-9]+', args[1])
+    if not (usb or video) and args not in (['enable'], ['disable']):
+        return 2
+    os.umask(0o022)
+    STATE.mkdir(mode=0o755, exist_ok=True)
+    info = STATE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_mode & 0o022:
+        return 1
+    try:
+        if usb:
+            block_usb(args[1])
+        elif video:
+            with locked('interfaces'):
+                if DISABLED.exists():
+                    check_video(VIDEO / args[1])
+        else:
+            change(args[0] == 'disable')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        (STATE / 'incomplete').touch()
+        print('Camera access change incomplete. Retry from camera settings.', file=sys.stderr)
+        return 3
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

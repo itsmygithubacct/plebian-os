@@ -87,6 +87,8 @@ AGENT_PAYLOAD = {
 }
 OWNED_EXTRAS = {
     *AGENT_PAYLOAD,
+    "/usr/libexec/plebian-os/camera-access",
+    "/usr/lib/udev/rules.d/72-plebian-camera.rules",
     "/usr/libexec/plebian-os/neuronte/install-neuronte.py",
     "/usr/libexec/plebian-os/neuronte/neuronte-payload.json",
     "/usr/libexec/plebian-os/image-models/install-image-models.py",
@@ -153,7 +155,7 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 30)
         self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
-        self.assertEqual(len(rows), 77)
+        self.assertEqual(len(rows), 79)
         self.assertNotIn(
             ("plebian-os-tools", "0755",
              "provision/plebian-os-select-closure.sh",
@@ -174,6 +176,17 @@ class DebianPackagingTests(unittest.TestCase):
         package = control.split("Package: plebian-os-tools", 1)[1].split("\n\n", 1)[0]
         depends = package.split("Depends: ", 1)[1].split("\nSuggests:", 1)[0]
         self.assertTrue({"tmux-cli", "tmux"} <= {p.strip() for p in depends.split(",")})
+
+    def test_camera_access_requires_an_administrator(self):
+        rows = install_map()
+        for mode, source, destination in [
+            ("0755", "camera-access", "/usr/libexec/plebian-os/camera-access"),
+            ("0644", "72-plebian-camera.rules", "/usr/lib/udev/rules.d/72-plebian-camera.rules"),
+        ]:
+            self.assertIn(("plebian-os-tools", mode, "tools/camera/" + source, destination), rows)
+        control = (DEBIAN / "control").read_text().split("Package: plebian-os-tools", 1)[1].split("\n\n", 1)[0]
+        depends = control.split("Depends: ", 1)[1].split("\nSuggests:", 1)[0]
+        self.assertTrue({"sudo", "python3", "udev"} <= {p.strip() for p in depends.split(",")})
 
     def test_offline_network_unit_matches_the_installer_text(self):
         script = (ROOT / "provision/plebian-os-offline-install").read_text()
@@ -325,10 +338,10 @@ class DebianPackagingTests(unittest.TestCase):
                        if block.startswith("Package: pleb-desktop\n"))
         deps = re.search(r"^Depends: (.*(?:\n [^\n]*)*)", desktop, re.MULTILINE)
         self.assertEqual({item.strip() for item in deps[1].split(",")}, {
-            "kilix (>= 0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1)",
+            "kilix (>= 0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera1)",
             "kilix-95 (>= 0.2.3+packaging6)",
             "kilix-amp (>= 0.20261029+packaging4)", "kilix-content (>= 0.4.0+packaging3)",
-            "kilix-engine (>= 0.48.2+git20261123.c76d1297-1)", "kilix-multiplexer",
+            "kilix-engine (>= 0.48.2+git20261127.58276dee-1+neuronte1+dictation3+camera1)", "kilix-multiplexer",
             "kilix-needle (>= 0.20261116+packaging12)", "kilix-secrets (>= 0.1.0+packaging1)",
             "pleb", "tmux-tui",
             "accountsservice", "lightdm", "lightdm-gtk-greeter", "pulseaudio",

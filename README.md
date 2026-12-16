@@ -44,6 +44,25 @@ the Pleb session, graphical login and audio. The installer also sets up the
 bundled Paradee runtime. When the Debian archive is unreachable, the desktop
 starts and network provisioning stays pending until a connected boot.
 
+When a camera is connected, Kilix shows a camera icon beside the microphone
+on the page strip. Click it for device details. Right-click it or run
+`kilix settings --widget camera` to select a camera, refresh the list or start
+a silent local preview. Closing the menu ends the preview.
+
+**Disable cameras for all apps** asks for administrator authorization. It
+applies to every user, including cameras connected later, and survives
+reboots. USB video interfaces disconnect, leaving other functions such as
+the microphone alone. For other Linux video capture devices, the rule
+blocks new opens by ordinary apps. Close any existing streams on those
+devices. This software setting is separate from a physical shutter.
+Right-click the **off** icon and choose **Enable cameras for all apps** to
+restore normal device permissions. If a change fails, check camera settings
+and retry. The menu also works while cameras are unplugged.
+
+Hiding the icon or turning off Kilix previews does not change system access.
+To restore a hidden icon, run
+`kilix settings --set camera=on`.
+
 On 0.2.4, open **Model Setup → Audio / EnCodec** or open a
 `.kenc` track in Media Player to set up its model. The prompt shows the model
 download and the one-time shared converter download. Choose **Later** to

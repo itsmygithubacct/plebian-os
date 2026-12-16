@@ -8,6 +8,8 @@ plebian-os-release   0644 VERSION                                             /u
 plebian-os-release   0644 debian/plebian-@VERSION@.sources                    /etc/apt/sources.list.d/plebian.sources
 plebian-os-release   0644 releases/@VERSION@.env                              /usr/share/plebian-os/ollama-release.env
 
+plebian-os-tools     0755 tools/camera/camera-access                          /usr/libexec/plebian-os/camera-access
+plebian-os-tools     0644 tools/camera/72-plebian-camera.rules                /usr/lib/udev/rules.d/72-plebian-camera.rules
 plebian-os-tools     0755 tools/agents/tb-agent                               /usr/bin/tb-agent
 plebian-os-tools     0755 tools/agents/agent-session                          /usr/bin/agent-session
 plebian-os-tools     0755 tools/agents/agent-update                           /usr/bin/agent-update
