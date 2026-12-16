@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# agent-update: install or update the codex, grok, claude and omp CLIs to the latest release.
+set -uo pipefail
+
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+if [[ $here == */bin ]]; then
+  here="$here/../libexec/plebian-os/agents"
+fi
+all=(codex grok claude omp)
+
+usage() {
+  cat <<'USAGE'
+Usage: agent-update [--check] [--force] {codex|grok|claude|omp|all}...
+
+Installs the latest release of each named agent, or updates it if it is already
+installed. An agent that is already current is left alone.
+
+  -c, --check   show installed and latest versions; change nothing
+  -f, --force   run the installer even if the agent is already current
+  -h, --help    show this help
+
+With --check and no names, checks all four. Codex uses npm and may
+need sudo for a system prefix. Install or update only providers you trust.
+Sessions that are already running keep their old version until restarted.
+
+Exit codes: 0 all current or updated, 1 something failed, 2 usage error,
+            10 --check found an update or a missing agent
+USAGE
+}
+
+say()  { printf '==> %s\n' "$*"; }
+fail() { printf 'agent-update: %s\n' "$*" >&2; }
+semver() { grep -oE '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?' | head -n1; }
+
+# True if version $1 is at least $2.
+at_least() { [[ $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1) == "$1" ]]; }
+
+installed() {
+  local path
+  path=$(command -v "$1") || return 0
+  # Inside a Claude session `claude --version` can report that session's version,
+  # so prefer the versioned file the native install links to.
+  if [[ $1 == claude && $(readlink -f "$path") == */claude/versions/* ]]; then
+    basename "$(readlink -f "$path")"
+  else
+    "$path" --version 2>/dev/null </dev/null | semver
+  fi
+}
+
+latest() {
+  local pkg
+  case $1 in
+    codex)  pkg=@openai/codex ;;
+    claude) pkg=@anthropic-ai/claude-code ;;
+    omp)    pkg=@oh-my-pi/pi-coding-agent ;;
+    grok)   # Not on npm; only an installed grok can say what is latest.
+      command -v grok >/dev/null &&
+        grok update --check --json 2>/dev/null </dev/null |
+        grep -oE '"latestVersion": *"[^"]+"' | semver
+      return 0 ;;
+  esac
+  curl -fsS --max-time 20 "https://registry.npmjs.org/$pkg/latest" 2>/dev/null |
+    grep -oE '"version": *"[^"]+"' | semver
+}
+
+# A failed or partial download must never be run as an installer.
+install_script() (
+  local dir
+  umask 077
+  dir=$(mktemp -d) || exit 1
+  trap 'rm -f -- "$dir/install"; rmdir -- "$dir"' EXIT
+  curl --proto '=https' --proto-redir '=https' -fsSL --max-time 120 \
+    -o "$dir/install" "$1" && [[ -s $dir/install ]] && "$2" "$dir/install"
+)
+
+update() {
+  case $1 in
+    codex)
+      "$here/install-codex.sh" ;;
+    claude) "$here/update_claude.py" --yes ;;
+    grok)
+      if command -v grok >/dev/null; then
+        if ((force)); then grok update --force-reinstall; else grok update; fi
+      else
+        install_script https://x.ai/cli/install.sh bash
+      fi ;;
+    omp)
+      if command -v omp >/dev/null; then
+        if ((force)); then omp update --force; else omp update; fi
+      else
+        install_script https://omp.sh/install sh
+      fi ;;
+  esac
+}
+
+check=0 force=0 names=()
+for arg in "$@"; do
+  case $arg in
+    -c|--check) check=1 ;;
+    -f|--force) force=1 ;;
+    -h|--help)  usage; exit 0 ;;
+    all)        names+=("${all[@]}") ;;
+    codex|grok|claude|omp) names+=("$arg") ;;
+    *) fail "unknown argument: $arg"; usage >&2; exit 2 ;;
+  esac
+done
+if ((${#names[@]} == 0)); then
+  ((check)) || { usage >&2; exit 2; }
+  names=("${all[@]}")
+fi
+
+# A first install may land in a directory this shell does not have on PATH yet.
+user_path=$PATH
+PATH=$PATH:$HOME/.local/bin:$HOME/.grok/bin
+
+status=0 summary=() seen=' '
+for name in "${names[@]}"; do
+  [[ $seen == *" $name "* ]] && continue
+  seen+="$name "
+  before=$(installed "$name")
+  want=$(latest "$name")
+
+  if ((check)); then
+    if [[ -z $before ]]; then note='not installed'; [[ $status == 1 ]] || status=10
+    elif [[ -z $want ]]; then note='could not check latest'; status=1
+    elif at_least "$before" "$want"; then note='current'
+    else note='update available'; [[ $status == 1 ]] || status=10
+    fi
+    summary+=("$(printf '%-7s %-12s %-12s %s' "$name" "${before:--}" "${want:--}" "$note")")
+    continue
+  fi
+
+  if [[ -n $before && -n $want ]] && ((!force)) && at_least "$before" "$want"; then
+    summary+=("$name: already current ($before)")
+    continue
+  fi
+  say "$name: ${before:-not installed} -> ${want:-latest}"
+  update "$name"; rc=$?
+  hash -r
+  after=$(installed "$name")
+  if ((rc)) || [[ -z $after ]]; then
+    summary+=("$name: FAILED (exit $rc, installed: ${after:-none})"); status=1
+  elif [[ -n $want ]] && ! at_least "$after" "$want"; then
+    summary+=("$name: FAILED (still $after, latest is $want)"); status=1
+  elif [[ $before == "$after" ]]; then
+    summary+=("$name: $after (unchanged)")
+  else
+    summary+=("$name: ${before:-not installed} -> $after")
+  fi
+  if [[ -n $after ]] && ! PATH=$user_path command -v "$name" >/dev/null; then
+    summary+=("  note: $(command -v "$name") is not on your PATH; open a new shell or add its directory")
+  fi
+done
+
+echo
+((check)) && printf '%-7s %-12s %-12s %s\n' AGENT INSTALLED LATEST STATUS
+printf '%s\n' "${summary[@]}"
+exit "$status"

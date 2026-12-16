@@ -153,10 +153,17 @@ and must never be written to USB or booted on real hardware. See
 | `kilix transcript` | List and print the per-pane session logs (on by default). |
 | `kilix pty` | PTY Sessions: attach to, refresh or end persistent panes. |
 | `tmux-tui`, `tb` | Tmux Manager and the tmux-cli command. |
+| [`tb-agent`](tools/agents/tb-agent.md) | Start a subagent in tmux, send a brief or reconnect to an existing session. |
+| [`agent-session`](tools/agents/agent-session.md) | Start a fresh run in Kilix, tmux or the terminal and keep a private record. |
+| [`agent-update`](tools/agents/agent-update.md) | Check or explicitly install and update optional provider CLIs. |
 | `ask "..."` | 0.2.3: alias for `kilix ask`, which turns a plain request into a checked Kilix action. |
 | `kilix help-setup`, `kilix help-answer "..."` | 0.2.3: download the local Help model once, then ask how to use Kilix and Plebian-OS. |
 | `plebian-os-nvidia-driver --check` | Read-only preflight for the optional NVIDIA driver ([docs/nvidia-driver.md](docs/nvidia-driver.md)). |
 | `Ctrl+Alt+F2` | A plain text console. |
+
+The three agent tools ship with `plebian-os-tools`. The launchers bypass
+permission prompts. Read [AGENTS.md](AGENTS.md) before using them and
+authenticate the provider separately.
 
 ## How it works
 

@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""Ensure a tmux session is running Claude, Codex or Grok, then report or attach.
+
+Creates the session if it is missing and launches the agent in it with
+permission prompts bypassed. Without --attach, waits for the agent to be idle
+at its prompt and prints one JSON object. Folder/hook trust prompts are
+accepted; a login screen aborts with state "login_required". With --prompt,
+sends that text once the agent is logged in, loaded and idle.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+YOLO = dict(claude='--dangerously-skip-permissions', codex='--yolo', grok='--yolo')
+SHELLS = {'bash', 'zsh', 'fish', 'sh', 'dash'}
+EXIT = dict(ready=0, prompt_sent=0, error=1, login_required=3, needs_attention=4, timeout=5, conflict=6)
+BRAILLE = '[⠁-⣿]'
+POLL = 0.5
+START_GRACE = 10     # seconds for the agent process to appear after launch
+RETRY_KEY = 5        # resend a dialog key only if the screen is unchanged this long
+
+
+class Stop(Exception):
+    def __init__(self, state, message):
+        super().__init__(message)
+        self.state = state
+
+
+# ---------------------------------------------------------------- tmux access
+
+def tb(*args):
+    """Run tb --json; return (data, None) or (None, error envelope)."""
+    r = subprocess.run(['tb', '--json', *args], capture_output=True, text=True)
+    try:
+        reply = json.loads(r.stdout)
+    except ValueError:
+        raise Stop('error', 'tb %s failed: %s' % (args[0], (r.stderr or r.stdout).strip()))
+    return (reply['data'], None) if reply.get('ok') else (None, reply)
+
+
+def tb_ok(*args):
+    data, err = tb(*args)
+    if err:
+        raise Stop('error', 'tb %s: %s' % (args[0], err.get('error')))
+    return data
+
+
+def exists(session):
+    data, err = tb('exists', session)
+    if err and err.get('code') != 'ENOSERVER':
+        raise Stop('error', 'tb exists: %s' % err.get('error'))
+    return bool(data and data['exists'])
+
+
+def target(pane):
+    return '%s:%s.%s' % (pane['session'], pane['window'], pane['pane'])
+
+
+def pane_title(pane):
+    # tb does not expose pane titles; Codex and Grok put their spinner there.
+    r = subprocess.run(['tmux', 'display-message', '-p', '-t', pane['pane_id'], '#{pane_title}'],
+                       capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+# ------------------------------------------------------------------ processes
+
+def processes():
+    """pid -> (ppid, is_foreground, argv) for every readable process."""
+    table = {}
+    for d in Path('/proc').iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            f = (d / 'stat').read_text(errors='replace').rpartition(')')[2].split()
+            argv = (d / 'cmdline').read_bytes().decode(errors='replace').split('\0')
+        except OSError:
+            continue
+        if f[0] != 'Z':
+            table[int(d.name)] = (int(f[1]), f[2] == f[5], argv)
+    return table
+
+
+def agent_kind(argv):
+    words = argv[1:2] if os.path.basename(argv[0]) in ('node', 'bun') else argv[:1]
+    m = re.match(r'(claude|codex|grok)(-linux.*)?$', os.path.basename(words[0])) if words else None
+    return m and m.group(1)
+
+
+def find_agent(pane, table):
+    """Nearest foreground agent under the pane: (kind, pid, argv) or None.
+
+    Breadth-first, so an agent that another agent started does not count.
+    """
+    level = [pane['pid']]
+    while level:
+        for pid in level:
+            if pid in table and table[pid][1]:
+                kind = agent_kind(table[pid][2])
+                if kind:
+                    return kind, pid, table[pid][2]
+        level = [p for p, row in table.items() if row[0] in level]
+    return None
+
+
+def idle_shell(pane, table):
+    row = table.get(pane['pid'])
+    return bool(row and row[1] and os.path.basename(row[2][0]).lstrip('-') in SHELLS
+                and not any(r[0] == pane['pid'] for r in table.values()))
+
+
+# ------------------------------------------------------------- screen reading
+
+def prompt_state(agent, lines, title):
+    """ready/busy/login_required if the agent's input box is on screen, else None."""
+    if agent == 'claude':
+        rules = [i for i, s in enumerate(lines) if re.match(r'\s*─{20,}', s)]
+        if len(rules) < 2:
+            return None
+        top, bottom = rules[-2:]
+        box, footer = lines[top + 1:bottom], ' '.join(lines[bottom + 1:])
+        if (not box or not re.match(r'\s*❯(?!\s*\d+\.)', box[0])
+                or re.search(r'to (cancel|select|confirm)\b', footer)):
+            return None
+        above = lines[max(0, top - 12):top]
+        if 'Not logged in' in footer or any(
+                re.match(r'\s*[●⎿]\s.*Please run /login', s) for s in above):
+            return 'login_required'
+        if 'esc to interrupt' in footer or any(
+                re.match(r'\s*[✻✽✶✳✢·*]\s.*…(\s*\(|\s*$)', s) for s in above):
+            return 'busy'
+        return 'ready'
+
+    if agent == 'codex':
+        at = [i for i, s in enumerate(lines) if re.match(r'\s*›(?!\s*\d+\.)', s)]
+        if not at or at[-1] < len(lines) - 8 or at[-1] == len(lines) - 1:
+            return None
+        above = lines[max(0, at[-1] - 12):at[-1]]
+        if re.match(BRAILLE, title) or any(
+                re.search(r'\(\d.*esc to interrupt\)', s) for s in above):
+            return 'busy'
+        return 'ready'
+
+    box = [s for s in lines[-6:] if re.match(r'\s*│\s*❯', s)]
+    if not box:
+        return None
+    if 'Paste your token' in box[-1]:
+        return 'login_required'
+    if re.match(BRAILLE, title) or any(
+            re.match(r'\s*' + BRAILLE + r'.*\[stop\]\s*$', s) for s in lines[-10:]):
+        return 'busy'
+    return 'ready'
+
+
+LOGIN = dict(
+    # Claude's theme picker is the first page of signed-out first-run setup.
+    claude=r'Select login method|Choose the text style that looks best',
+    codex=r'Sign in with ChatGPT',
+    grok=r'browser window will open for authentication',
+)
+# agent, name reported in "handled", text identifying the dialog, what to do:
+# ('pick', option) moves the menu cursor to that option; ('key', k) presses k.
+DIALOGS = (
+    ('claude', 'folder_trust', r'Is this a project you created or one you trust',
+     ('pick', r'Yes, I trust this folder')),
+    ('claude', 'bypass_permissions_notice', r'running in Bypass Permissions mode',
+     ('pick', r'Yes, I accept')),
+    ('claude', 'mcp_server_trust', r'New MCP server found in this project',
+     ('pick', r'Use this MCP server$')),
+    ('claude', 'mcp_server_trust', r'new MCP servers found in this project',
+     ('pick', r'Enable selected')),     # every server starts ticked
+    ('codex', 'folder_trust', r'Trust this folder\?', ('pick', r'Trust and continue')),
+    ('codex', 'hook_trust', r'Hooks need review', ('pick', r'Trust all and continue')),
+    ('codex', 'update_skipped', r'Update available', ('key', 'Escape')),
+    ('grok', 'folder_trust', r'Do you trust the contents of this directory', ('key', 'y')),
+)
+
+
+def dialog_key(agent, lines):
+    """(name, key) for the dialog on screen, or None. Only used with no input box."""
+    text = '\n'.join(lines)
+    # Claude and Codex menus end in a key hint; insisting on it rules out
+    # transcript text that merely quotes a dialog.
+    if agent != 'grok' and not re.search(r'\b(esc|enter)\b', ' '.join(lines[-2:])):
+        return None
+    for owner, name, pattern, (how, what) in DIALOGS:
+        if owner != agent or not re.search(pattern, text):
+            continue
+        if how == 'key':
+            return name, what
+        cursor = [i for i, s in enumerate(lines) if re.match(r'\s*[❯›]', s)]
+        option = [i for i, s in enumerate(lines)
+                  if re.match(r'\s*[❯›]?\s*(\d+\.\s*)?' + what, s)]
+        if cursor and option:
+            c, o = cursor[-1], option[-1]
+            return name, 'Enter' if c == o else ('Down' if c < o else 'Up')
+    return None
+
+
+def input_text(pane):
+    """Text typed in the agent's input box; '' if empty, None if no box is visible.
+
+    Placeholder hints are drawn dim and the cursor in reverse video, so neither counts.
+    """
+    content = tb_ok('capture', target(pane), '-n', '60', '--ansi')['content']
+    for line in reversed(content.splitlines()):
+        typed, faint, reverse = '', False, False
+        for code, text in re.findall(r'\x1b\[([\d;:]*)m|([^\x1b]+)', line):
+            if text:
+                typed += ' ' * len(text) if faint or reverse else text
+                continue
+            # Drop extended colours first: their "2" is not the dim attribute.
+            for n in re.sub(r'[345]8[;:](5[;:]\d+|2([;:]\d*){3,4})', '', code).split(';'):
+                if n in ('', '0'):
+                    faint = reverse = False
+                elif n in ('2', '22'):
+                    faint = n == '2'
+                elif n in ('7', '27'):
+                    reverse = n == '7'
+        m = re.match(r'\s*│?\s*[❯›](.*)', typed)
+        if m:
+            return m.group(1).replace('\xa0', ' ').strip(' │')
+    return None
+
+
+# ------------------------------------------------------------------ main flow
+
+def ensure(args, out):
+    """Create the session and/or launch the agent as needed."""
+    if args.expect_pane:
+        # agent-session created the provider in this pane. Never restart it
+        # in a shell or adopt another session if the worker has already exited.
+        return
+    exe = shutil.which(args.agent)
+    command = shlex.join([exe or args.agent, YOLO[args.agent], *args.agent_args])
+
+    def need_exe():
+        if not exe:
+            raise Stop('error', args.agent + ' is not on PATH')
+
+    if not exists(args.session):
+        need_exe()
+        # Fall back to a shell when the agent exits, so errors stay readable.
+        _, err = tb('new', args.session, '--cwd', str(args.cwd or Path.cwd()),
+                    '--cmd', command + '; exec "${SHELL:-/bin/bash}"')
+        if not err:
+            out.update(created=True, launched=True)
+            return
+        if err.get('code') != 'EEXIST' and not (args.new and exists(args.session)):
+            raise Stop('error', 'tb new: %s' % err.get('error'))
+        if not args.new:
+            time.sleep(2)
+    if args.new:
+        raise Stop('conflict', 'session %s already exists' % args.session)
+
+    panes, table = tb_ok('show', args.session)['panes'], processes()
+    found = [a for a in (find_agent(p, table) for p in panes) if a]
+    if any(a[0] == args.agent for a in found):
+        return
+    if found:
+        raise Stop('conflict', 'session %s is running %s, not %s'
+                   % (args.session, found[0][0], args.agent))
+    pane = next((p for p in panes if p['active'] and idle_shell(p, table)), None) \
+        or next((p for p in panes if idle_shell(p, table)), None)
+    if not pane:
+        raise Stop('conflict', 'session %s exists without %s and has no idle shell to start it in'
+                   % (args.session, args.agent))
+    need_exe()
+    if args.cwd:
+        command = 'cd %s && %s' % (shlex.quote(str(args.cwd)), command)
+    tb_ok('key', target(pane), 'C-u')      # drop any half-typed input
+    tb_ok('type', target(pane), command)
+    out['launched'] = True
+
+
+def watch(args, out):
+    """Poll until ready, handling dialogs. Returns the pane the agent is in."""
+    start = last_known = time.monotonic()
+    ready_since = None
+    acted_on, acted_at = None, 0
+    seen = False
+    original = None
+    lines = []
+    while True:
+        now = time.monotonic()
+        data, err = tb('show', args.session)
+        if err:
+            raise Stop('conflict' if args.expect_pane else 'error', 'session %s ended' % args.session)
+        if args.expect_pane:
+            data['panes'] = [p for p in data['panes'] if p['pane_id'] == args.expect_pane]
+            if not data['panes']:
+                raise Stop('conflict', 'the requested worker pane disappeared')
+        if args.new:
+            if len(data['panes']) != 1:
+                raise Stop('conflict', 'expected one new pane')
+            only = data['panes'][0]
+            identity = (only['pane_id'], only['pid'])
+            if original is not None and identity != original:
+                raise Stop('conflict', 'new pane was replaced')
+            original = identity
+        table = processes()
+        pane, agent = next(((p, a) for p in data['panes']
+                            for a in [find_agent(p, table)] if a and a[0] == args.agent),
+                           (None, None))
+        state = None
+        if pane:
+            seen = True
+            out.update(pane=target(pane), pid=agent[1], cwd=pane['cwd'],
+                       permissions_bypassed=any(
+                           f in agent[2] for f in (YOLO[args.agent], '--always-approve',
+                                                   '--dangerously-bypass-approvals-and-sandbox')))
+            content = tb_ok('capture', target(pane), '-n', '60')['content']
+            lines = [s.replace('\xa0', ' ').rstrip() for s in content.splitlines() if s.strip()]
+            state = prompt_state(args.agent, lines, pane_title(pane))
+            if state is None and re.search(LOGIN[args.agent], '\n'.join(lines)):
+                state = 'login_required'
+            if state == 'login_required':
+                raise Stop(state, '%s requires login; attach to the session and sign in, '
+                                  'then run this again' % args.agent)
+            if state is None:
+                todo = dialog_key(args.agent, lines)
+                if todo and (lines != acted_on or now - acted_at > RETRY_KEY):
+                    tb_ok('key', target(pane), todo[1])
+                    acted_on, acted_at = lines, now
+                    if todo[0] not in out['handled']:
+                        out['handled'].append(todo[0])
+        elif seen or now - start > START_GRACE:
+            out['screen'] = tail(args.session) or lines[-15:]
+            raise Stop('error', '%s %s' % (args.agent, 'exited' if seen else 'did not start'))
+
+        if state:
+            last_known = now
+        # A busy agent is already past its startup dialogs: fine to attach to.
+        if state == 'busy' and args.attach and args.prompt is None:
+            return pane
+        if state == 'ready':
+            ready_since = ready_since or now
+            if now - ready_since >= args.settle:
+                return pane
+        else:
+            ready_since = None
+        if args.timeout and now - start > args.timeout:
+            out['screen'] = lines[-15:]
+            raise Stop('timeout', 'not ready after %gs (last seen: %s)'
+                       % (args.timeout, state or 'no prompt'))
+        if now - last_known > args.stall:
+            out['screen'] = lines[-15:]
+            raise Stop('needs_attention', 'no input prompt for %gs; the agent may be asking '
+                                          'something (see "screen")' % args.stall)
+        time.sleep(POLL)
+
+
+def send_prompt(pane, prompt):
+    """Paste the prompt into an idle agent, submit it, and confirm it left the box."""
+    def wait_for(test, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if test(input_text(pane)):
+                return True
+            time.sleep(0.3)
+        return False
+
+    draft = input_text(pane)
+    if draft is None:
+        raise Stop('needs_attention', 'prompt not sent: no input box')
+    if draft:
+        raise Stop('needs_attention', 'prompt not sent: the input box holds unsent text')
+    # Bracketed paste (-p) keeps newlines from submitting early; tb paste lacks it.
+    buf = 'tb-agent-%d' % os.getpid()
+    for cmd, data in ((['load-buffer', '-b', buf, '-'], prompt),
+                      (['paste-buffer', '-p', '-d', '-b', buf, '-t', pane['pane_id']], None)):
+        r = subprocess.run(['tmux', *cmd], input=data, capture_output=True, text=True)
+        if r.returncode:
+            if cmd[0] == 'paste-buffer':
+                subprocess.run(['tmux', 'delete-buffer', '-b', buf], capture_output=True)
+            raise Stop('error', 'prompt not sent: tmux %s: %s' % (cmd[0], r.stderr.strip()))
+    if not wait_for(bool, 10):
+        raise Stop('needs_attention', 'prompt pasted but never appeared in the input box; '
+                                      'it was not submitted')
+    for _ in range(3):
+        time.sleep(0.5)
+        if subprocess.run(['tmux', 'send-keys', '-t', pane['pane_id'], 'Enter'],
+                          capture_output=True).returncode:
+            raise Stop('error', 'prompt not submitted: pane disappeared')
+        if wait_for(lambda text: text == '', 4):
+            return
+    raise Stop('needs_attention', 'prompt pasted but still in the input box after Enter')
+
+
+def tail(session):
+    data, _ = tb('capture', session, '-n', '60')
+    return [s.rstrip() for s in data['content'].splitlines() if s.strip()][-15:] if data else []
+
+
+def attach(pane):
+    sys.stdout.flush()
+    if os.environ.get('TMUX'):     # tb attach refuses to nest; switch instead
+        os.execvp('tmux', ['tmux', 'switch-client', '-t', '=' + target(pane)])
+    os.execvp('tb', ['tb', 'attach', target(pane)])
+
+
+def main():
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog='''JSON fields: ok, state, idle, ready, message, session, agent, created, launched,
+prompt_sent, handled, pane, pid, cwd, permissions_bypassed, waited_seconds; "screen" on failure.
+
+Exit codes / states:
+  0 ready, or prompt_sent with --prompt   1 error   2 usage   3 login_required   4 needs_attention
+  5 timeout   6 conflict (session is busy with something else)
+
+Examples:
+  tb-agent review claude -C ~/project
+  tb-agent review codex --attach
+  tb-agent review grok --prompt 'Review the latest commit'
+  tb-agent review codex --prompt - < brief.md
+  tb-agent review claude -- --model claude-opus-5-5 --effort medium
+''')
+    p.add_argument('session', help='tmux session name')
+    p.add_argument('agent', choices=sorted(YOLO))
+    launch = p.add_mutually_exclusive_group()
+    launch.add_argument('--expect-pane', metavar='%ID',
+                        help='only watch this tmux pane in the named session, never relaunch')
+    launch.add_argument('--new', action='store_true',
+                        help='require a fresh session, fail on an existing name without touching it')
+    p.add_argument('-a', '--attach', action='store_true',
+                   help='attach this terminal once the agent is up (no JSON on success)')
+    p.add_argument('-p', '--prompt',
+                   help='send this once the agent is logged in, loaded and idle; - reads stdin')
+    p.add_argument('-C', '--cwd', help='directory to launch in (default: current directory for '
+                   'a new session, the shell\'s directory for an existing one)')
+    p.add_argument('--timeout', type=float, default=0,
+                   help='give up after this many seconds (default: 0, wait for a busy agent '
+                        'as long as it takes)')
+    p.add_argument('--stall', type=float, default=60,
+                   help='seconds without a recognizable prompt before giving up (default: 60)')
+    p.add_argument('--settle', type=float, default=2,
+                   help='seconds the agent must stay idle to count as ready (default: 2)')
+    argv = sys.argv[1:]
+    extra = []
+    if '--' in argv:
+        cut = argv.index('--')
+        argv, extra = argv[:cut], argv[cut + 1:]
+    args = p.parse_args(argv)
+    args.agent_args = extra
+    if args.expect_pane is not None and not re.fullmatch(r'%[0-9]+', args.expect_pane):
+        p.error('invalid pane id')
+    if not args.session or re.search(r'^[=-]|[\s:.\x00-\x1f\x7f]', args.session):
+        p.error('invalid session name')
+    if args.cwd:
+        args.cwd = Path(args.cwd).expanduser().resolve()
+        if not args.cwd.is_dir():
+            p.error('not a directory: %s' % args.cwd)
+    if args.prompt is not None:
+        text = sys.stdin.read() if args.prompt == '-' else args.prompt
+        # Control characters could break out of the bracketed paste.
+        args.prompt = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', '', text).strip()
+        if not args.prompt:
+            p.error('prompt is empty')
+    if args.attach and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        p.error('--attach needs a terminal')
+    if any(not (0 <= t < float('inf')) for t in (args.timeout, args.stall, args.settle)):
+        p.error('timeout, stall and settle must be finite non-negative numbers')
+    if not shutil.which('tb'):
+        p.error('tb is not on PATH')
+
+    out = dict(ok=False, state='error', idle=False, ready=False, message='',
+               session=args.session, agent=args.agent, created=False, launched=False,
+               prompt_sent=False, handled=[])
+    start = time.monotonic()
+    try:
+        ensure(args, out)
+        pane = watch(args, out)
+        if args.prompt is not None:
+            send_prompt(pane, args.prompt)
+            out['prompt_sent'] = True
+        if args.attach:
+            attach(pane)
+        if out['prompt_sent']:
+            out.update(ok=True, state='prompt_sent',
+                       message='prompt sent to %s in session %s' % (args.agent, args.session))
+        else:
+            out.update(ok=True, state='ready', idle=True, ready=True,
+                       message='%s is idle and ready in session %s' % (args.agent, args.session))
+    except OSError as error:
+        out.update(message=str(error))
+    except Stop as stop:
+        out.update(state=stop.state, message=str(stop))
+    out['waited_seconds'] = round(time.monotonic() - start, 1)
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return EXIT[out['state']]
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

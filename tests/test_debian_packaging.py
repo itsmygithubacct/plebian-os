@@ -8,7 +8,7 @@ here as literals, so neither list can move a file or change a mode without
 the other. The packages also install the archive key, Qt pin, desktop
 defaults, tasksel descriptor, one-way converter, image-model pins, espeak
 notices, Zell helper, offline network unit, Ollama entry points and the
-packaged backports policy.
+packaged backports policy, agent commands, private helpers and guides.
 """
 import hashlib
 import re
@@ -76,7 +76,17 @@ ESPEAK_NOTICES = (
     "espeakng-loader-0.2.4-build.txt",
     "espeakng-loader-0.2.4-build.sh",
 )
+AGENT_PAYLOAD = {
+    **{f"/usr/bin/{name}": ("0755", f"tools/agents/{name}")
+       for name in ("tb-agent", "agent-session", "agent-update")},
+    **{f"/usr/libexec/plebian-os/agents/{name}": ("0755", f"tools/agents/{name}")
+       for name in ("install-codex.sh", "update_claude.py")},
+    **{f"/usr/share/doc/plebian-os-tools/{name}.md": ("0644", f"tools/agents/{name}.md")
+       for name in ("tb-agent", "agent-session", "agent-update")},
+    "/usr/share/doc/plebian-os-tools/AGENTS.md": ("0644", "AGENTS.md"),
+}
 OWNED_EXTRAS = {
+    *AGENT_PAYLOAD,
     "/usr/libexec/plebian-os/neuronte/install-neuronte.py",
     "/usr/libexec/plebian-os/neuronte/neuronte-payload.json",
     "/usr/libexec/plebian-os/image-models/install-image-models.py",
@@ -143,7 +153,7 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 30)
         self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
-        self.assertEqual(len(rows), 68)
+        self.assertEqual(len(rows), 77)
         self.assertNotIn(
             ("plebian-os-tools", "0755",
              "provision/plebian-os-select-closure.sh",
@@ -154,6 +164,16 @@ class DebianPackagingTests(unittest.TestCase):
             {row[3] for row in rows if row[3] in OWNED_EXTRAS},
             OWNED_EXTRAS,
         )
+
+    def test_agent_commands_helpers_and_guides(self):
+        rows = install_map()
+        for dest, (mode, source) in AGENT_PAYLOAD.items():
+            self.assertIn(("plebian-os-tools", mode, source, dest), rows)
+            self.assertTrue((ROOT / source).is_file())
+        control = (DEBIAN / "control").read_text()
+        package = control.split("Package: plebian-os-tools", 1)[1].split("\n\n", 1)[0]
+        depends = package.split("Depends: ", 1)[1].split("\nSuggests:", 1)[0]
+        self.assertTrue({"tmux-cli", "tmux"} <= {p.strip() for p in depends.split(",")})
 
     def test_offline_network_unit_matches_the_installer_text(self):
         script = (ROOT / "provision/plebian-os-offline-install").read_text()
@@ -305,10 +325,11 @@ class DebianPackagingTests(unittest.TestCase):
                        if block.startswith("Package: pleb-desktop\n"))
         deps = re.search(r"^Depends: (.*(?:\n [^\n]*)*)", desktop, re.MULTILINE)
         self.assertEqual({item.strip() for item in deps[1].split(",")}, {
-            "kilix (>= 0.2.3+packaging15)", "kilix-95 (>= 0.2.3+packaging6)",
+            "kilix (>= 0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1)",
+            "kilix-95 (>= 0.2.3+packaging6)",
             "kilix-amp (>= 0.20261029+packaging4)", "kilix-content (>= 0.4.0+packaging3)",
             "kilix-engine (>= 0.48.2+git20261123.c76d1297-1)", "kilix-multiplexer",
-            "kilix-needle (>= 0.20261116+packaging7)", "kilix-secrets (>= 0.1.0+packaging1)",
+            "kilix-needle (>= 0.20261116+packaging12)", "kilix-secrets (>= 0.1.0+packaging1)",
             "pleb", "tmux-tui",
             "accountsservice", "lightdm", "lightdm-gtk-greeter", "pulseaudio",
             "pulseaudio-utils", "python3-venv", "xserver-xorg", "fprintd", "xdg-utils",

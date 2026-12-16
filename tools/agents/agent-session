@@ -1,0 +1,596 @@
+#!/usr/bin/env python3
+"""Launch one Codex, Claude, Grok, MiniMax, or Gemini session (headless by default)."""
+import argparse
+import fcntl
+import hashlib
+import math
+import time
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import uuid
+
+# Providers run through omp (oh-my-pi): default model, key variable, key file.
+OMP = dict(
+    minimax=('minimax-code/MiniMax-M3.1-Flash', 'MINIMAX_CODE_API_KEY',
+             Path(os.environ.get('MINIMAX_KEY_FILE', '~/.minimax_api_key.txt')).expanduser()),
+    gemini=('google/gemini-4-argon', 'GEMINI_API_KEY',
+            Path(os.environ.get('GEMINI_KEY_FILE', '~/.gemini_api_key.txt')).expanduser()),
+)
+PROVIDERS = ('codex', 'claude', 'grok', *OMP)
+STATE = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state')
+if not STATE.is_absolute():
+    STATE = Path.home() / '.local/state'
+TB_AGENT = Path(__file__).resolve().parent / 'tb-agent'
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def save(path, value):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(value, indent=2) + '\n')
+    tmp.replace(path)
+
+
+def command(provider, executable, model, effort, run, session, name,
+            interactive=False, prompt=''):
+    if provider in OMP:
+        # Bare model IDs get the default's omp provider (minimax-code/, google/).
+        default = OMP[provider][0]
+        if model and '/' not in model:
+            model = default.split('/')[0] + '/' + model
+        argv = [executable, '--approval-mode', 'yolo', '--allow-home',
+                '--model', model or default]
+        if effort:
+            argv += ['--thinking', effort]
+        if interactive:
+            return argv + (['--', prompt] if prompt else [])
+        return argv + ['--print', '--mode', 'json']
+    if interactive:
+        argv = [executable, '--dangerously-skip-permissions' if provider == 'claude' else '--yolo']
+        if provider == 'claude':
+            argv += ['--session-id', session, '--name', name, '--no-chrome']
+        elif provider == 'grok':
+            argv += ['--session-id', session]
+        if model:
+            argv += ['--model', model]
+        if effort:
+            if provider == 'codex':
+                argv += ['-c', 'model_reasoning_effort=' + json.dumps(effort)]
+            else:
+                argv += ['--effort' if provider == 'claude' else '--reasoning-effort', effort]
+        return argv + (['--', prompt] if prompt else [])
+    if provider == 'codex':
+        argv = [executable, 'exec', '--yolo', '--json',
+                '--output-last-message', str(run / 'final.txt')]
+        if model:
+            argv += ['--model', model]
+        if effort:
+            argv += ['-c', 'model_reasoning_effort=' + json.dumps(effort)]
+        return argv + ['-']
+    if provider == 'claude':
+        argv = [executable, '--print', '--verbose', '--output-format', 'stream-json',
+                '--dangerously-skip-permissions', '--session-id', session,
+                '--name', name, '--no-chrome']
+        if model:
+            argv += ['--model', model]
+        if effort:
+            argv += ['--effort', effort]
+        return argv
+    argv = [executable, '--yolo', '--prompt-file', str(run / 'prompt.txt'),
+            '--output-format', 'streaming-json', '--session-id', session]
+    if model:
+        argv += ['--model', model]
+    if effort:
+        argv += ['--reasoning-effort', effort]
+    return argv
+
+
+
+def interactive_worker(run, r, env):
+    """Keep the real terminal and foreground process group for the provider TUI."""
+    receipt_path = run / 'run.json'
+    proc = None
+    interrupted = None
+    def stop(signum, frame):
+        nonlocal interrupted
+        # Terminal Ctrl-C reaches both processes; the TUI decides how to handle it.
+        if signum == signal.SIGINT:
+            return
+        interrupted = signum
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.send_signal(signum)
+            except ProcessLookupError:
+                pass
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, stop)
+    try:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise ValueError('interactive mode needs a terminal; use --tab from automation')
+        proc = subprocess.Popen(r['argv'], cwd=r['cwd'], env=env)
+        r.update(status='running', pid=proc.pid, process_group=os.getpgrp(),
+                 output_mode='native-terminal')
+        save(receipt_path, r)
+        if interrupted:
+            proc.send_signal(interrupted)
+        code = proc.wait()
+        r.update(exit_code=code, ended_at=now(),
+                 status='interrupted' if interrupted else ('failed' if code else 'completed'))
+        save(receipt_path, r)
+        return 128 + (-code) if code < 0 else code
+    except Exception as exc:
+        r.update(status='failed', ended_at=now(), error=str(exc))
+        save(receipt_path, r)
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
+def worker(run):
+    os.umask(0o077)
+    # Exclusive claim prevents accidental double execution of a prepared run.
+    with (run / 'worker.claim').open('x') as f:
+        f.write(str(os.getpid()) + '\n')
+    receipt_path = run / 'run.json'
+    r = json.loads(receipt_path.read_text())
+    r.update(status='starting', runner_pid=os.getpid(), started_at=now(),
+             pane_id=os.environ.get('TMUX_PANE' if r['launch_mode'] == 'tmux' else 'KITTY_WINDOW_ID'))
+    save(receipt_path, r)
+    env = os.environ.copy()
+    env.update(AGENT_SESSION_DIR=str(run), TMPDIR=str(run / 'tmp'),
+               PYTHONUNBUFFERED='1', GIT_TERMINAL_PROMPT='0')
+    if r['provider'] in OMP:
+        # Read the key here so it never lands in run.json or a process listing.
+        try:
+            env[OMP[r['provider']][1]] = Path(r['key_file']).read_text().strip()
+        except OSError as exc:
+            r.update(status='failed', ended_at=now(), error=str(exc))
+            save(receipt_path, r)
+            print(str(exc), file=sys.stderr)
+            return 1
+    if r.get('interactive'):
+        return interactive_worker(run, r, env)
+    proc = None
+    interrupted = None
+    def stop(signum, frame):
+        nonlocal interrupted
+        interrupted = signum
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signum)
+            except ProcessLookupError:
+                pass
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, stop)
+    try:
+        with (run / 'prompt.txt').open('rb') as prompt, \
+             (run / 'events.jsonl').open('xb') as output, \
+             (run / 'stderr.log').open('xb') as errors:
+            if interrupted:
+                raise InterruptedError('Interrupted before provider startup')
+            proc = subprocess.Popen(r['argv'], cwd=r['cwd'], env=env,
+                                    stdin=prompt if r['provider'] != 'grok' else subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=errors, start_new_session=True)
+            r.update(status='running', pid=proc.pid, process_group=proc.pid)
+            save(receipt_path, r)
+            display = True
+            for line in proc.stdout:
+                output.write(line)
+                output.flush()
+                if display:
+                    try:
+                        sys.stdout.buffer.write(line)
+                        sys.stdout.buffer.flush()
+                    except BrokenPipeError:
+                        display = False
+            code = proc.wait()
+        # Preserve raw output; record identities only where the schema is known.
+        provider_error = False
+        reply = None
+        with (run / 'events.jsonl').open(errors='replace') as events:
+            for line in events:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get('type') == 'thread.started':
+                    r['session_id'] = event.get('thread_id')
+                if event.get('type') == 'system' and event.get('subtype') == 'init':
+                    r.update(session_id=event.get('session_id'), actual_model=event.get('model'))
+                if event.get('type') in ('turn.failed', 'error') or event.get('is_error'):
+                    provider_error = True
+                if r['provider'] == 'claude' and event.get('type') == 'result':
+                    (run / 'final.txt').write_text(str(event.get('result', '')) + '\n')
+                if r['provider'] in OMP:
+                    message = event.get('message')
+                    if event.get('type') == 'session':
+                        r['session_id'] = event.get('id')
+                    if (event.get('type') == 'message_end' and isinstance(message, dict)
+                            and message.get('role') == 'assistant'):
+                        reply = message
+        if reply is not None:
+            # Judge the last reply only; omp may recover from an earlier failed attempt.
+            r['actual_model'] = reply.get('model')
+            provider_error = provider_error or reply.get('stopReason') == 'error'
+            (run / 'final.txt').write_text(''.join(
+                c.get('text', '') for c in reply.get('content') or []
+                if isinstance(c, dict) and c.get('type') == 'text') + '\n')
+        r.update(exit_code=code, ended_at=now(), provider_error=provider_error,
+                 status='interrupted' if interrupted else
+                        ('failed' if code or provider_error else 'completed'))
+        save(receipt_path, r)
+        return 128 + (-code) if code < 0 else (code or int(provider_error))
+    except Exception as exc:
+        r.update(status='failed', ended_at=now(), error=str(exc))
+        save(receipt_path, r)
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
+def grid_launch(run, r, child, tab_name, pane_name, new_tab=False):
+    """Serialize discovery + launch; live Kilix panes are the capacity oracle."""
+    state = Path.home() / '.local/state/agent-session'
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    def remote(*args):
+        result = subprocess.run(['kilix', '@', *args], capture_output=True,
+                                text=True, timeout=50)
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or 'Kilix command failed')
+        return result.stdout
+    receipt = dict(status='preparing', tab_name=tab_name, pane_name=pane_name)
+    with (state / 'grid.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            windows = json.loads(remote('ls'))
+            caller = os.environ.get('KITTY_WINDOW_ID')
+            target = next((w for w in windows if any(str(p['id']) == caller
+                          for t in w['tabs'] for p in t['windows'])), None)
+            if target is None:
+                target = next((w for w in windows if w.get('is_focused')), None)
+            if target is None and len(windows) == 1:
+                target = windows[0]
+            if target is None:
+                raise RuntimeError('Cannot identify the target Kilix OS window')
+            tabs = target['tabs']
+            group = hashlib.sha256(tab_name.encode()).hexdigest()[:24]
+            matching = [t for t in tabs if any(
+                p.get('user_vars', {}).get('agent_session_group') == group
+                for p in t['windows']) and len(t['windows']) < 8]
+            selected = matching[-1] if matching and not new_tab else None
+            argv = ['kilix', '@', 'launch', '--type=window' if selected else '--type=tab',
+                    '--hold', '--cwd='+r['cwd'], '--title='+pane_name,
+                    '--var=agent_session_group='+group]
+            if selected:
+                argv += ['--match=id:'+str(selected['id'])]
+            else:
+                anchor = next((p for t in tabs for p in t['windows']), None)
+                if anchor is None:
+                    raise RuntimeError('Target OS window has no anchor pane')
+                argv += ['--next-to=id:'+str(anchor['id']), '--tab-title='+tab_name]
+            argv += child
+            r['launcher_argv'] = argv
+            save(run / 'run.json', r)
+            receipt.update(status='launching', argv=argv)
+            save(run / 'launch.json', receipt)
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=50)
+            receipt.update(stdout=result.stdout, stderr=result.stderr, exit_code=result.returncode)
+            if result.returncode or not result.stdout.strip().isdigit():
+                raise RuntimeError('Kilix launch result uncertain; inspect launch.json before retry')
+            pane = int(result.stdout.strip())
+            receipt.update(status='created', pane_id=pane)
+            save(run / 'launch.json', receipt)
+            remote('goto-layout', '--match=window_id:'+str(pane), 'grid')
+            receipt.update(status='submitted', layout='grid')
+            save(run / 'launch.json', receipt)
+            print('Pane: '+str(pane)+'; tab group: '+tab_name, flush=True)
+            return 0
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            receipt.update(status='uncertain' if receipt['status'] != 'preparing' else 'failed', error=str(exc))
+            save(run / 'launch.json', receipt)
+            print(str(exc), file=sys.stderr)
+            return 1
+
+
+def tmux_launch(run, r, child, attach=False):
+    """Run the worker in a new tmux session; tb-agent readies interactive UIs."""
+    name = r['tmux_session']
+    # Leave a shell behind when the agent exits, like the grid's --hold.
+    argv = ['tb', '--json', 'new', name, '--cwd', r['cwd'],
+            '--cmd', shlex.join(child) + '; exec "${SHELL:-/bin/bash}"']
+    receipt = dict(status='launching', tmux_session=name, argv=argv)
+    r['launcher_argv'] = argv
+    save(run / 'run.json', r)
+    save(run / 'launch.json', receipt)
+
+    def fail(message, code=1, **extra):
+        receipt.update(status='failed', error=message, **extra)
+        save(run / 'launch.json', receipt)
+        print(message, file=sys.stderr)
+        return code
+
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=50)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return fail('tb new: ' + str(exc))
+    if result.returncode:
+        try:
+            error = json.loads(result.stdout)['error']
+        except (ValueError, KeyError):
+            error = (result.stderr or result.stdout).strip()
+        return fail('tb new: ' + error)
+    receipt['status'] = 'created'
+    save(run / 'launch.json', receipt)
+    print('tmux session: ' + name + '  (attach: tb attach ' + name + ')', flush=True)
+
+    if r['prompt_via'] == 'tb-agent':
+        # tb-agent looks for the agent process, so wait until the worker has started it.
+        deadline = time.monotonic() + 20
+        while True:
+            state = json.loads((run / 'run.json').read_text())
+            if state['status'] not in ('prepared', 'starting'):
+                break
+            if time.monotonic() > deadline:
+                return fail('the runner did not start; see: tb capture ' + name)
+            time.sleep(0.2)
+        if state['status'] != 'running':
+            return fail('agent did not stay running: ' + state['status'])
+        pane = state.get('pane_id')
+        if not pane:
+            return fail('the worker did not report a tmux pane')
+        argv = [str(TB_AGENT), name, r['provider'], '--expect-pane', pane, '--timeout', '300']
+        prompt = (run / 'prompt.txt').read_text()
+        if prompt.strip():
+            argv += ['--prompt', '-']
+        result = subprocess.run(argv, input=prompt, capture_output=True, text=True)
+        try:
+            ready = json.loads(result.stdout)
+        except ValueError:
+            return fail('tb-agent: ' + (result.stderr or result.stdout).strip())
+        receipt['tb_agent'] = ready
+        if result.returncode:
+            return fail(ready['state'] + ': ' + ready['message'], result.returncode)
+        print(ready['message'], flush=True)
+    receipt['status'] = 'submitted'
+    save(run / 'launch.json', receipt)
+    if attach:
+        if os.environ.get('TMUX'):     # tmux refuses to nest; switch instead
+            os.execvp('tmux', ['tmux', 'switch-client', '-t', '=' + name])
+        os.execvp('tb', ['tb', 'attach', name])
+    return 0
+
+
+def batch_main():
+    parser = argparse.ArgumentParser(description='Launch a JSON list of agent-session argument lists; default stagger 30 seconds.')
+    parser.add_argument('--batch', required=True, help='JSON file: [["claude", "-i", ...], ["grok", ...]]')
+    parser.add_argument('--stagger', type=float, default=30, help='minimum seconds between batch launch submissions (default: 30)')
+    parser.add_argument('--tab-name', help='default tab group for entries without --tab-name')
+    parser.add_argument('--dry-run', action='store_true', help='validate all entries and print plans without launching or waiting')
+    if '--help' in sys.argv[1:] or '-h' in sys.argv[1:]:
+        parser.print_help()
+        return 0
+    args = parser.parse_args()
+    if not math.isfinite(args.stagger) or args.stagger < 0:
+        parser.error('stagger must be finite and nonnegative')
+    entries = json.loads(Path(args.batch).expanduser().read_text())
+    if not isinstance(entries, list) or not entries:
+        parser.error('batch must be a nonempty JSON array')
+    plans = []
+    for entry in entries:
+        if not isinstance(entry, list) or not entry or entry[0] not in PROVIDERS or not all(isinstance(x,str) for x in entry):
+            parser.error('each entry must be an argument list starting with ' + ', '.join(PROVIDERS))
+        if any(x in entry for x in ('--batch','--_worker','--foreground','--attach','--dry-run','--help','-h')):
+            parser.error('entries must be launch instructions (no nested batch, foreground, attach, dry-run, or help)')
+        if args.tab_name and not any(x == '--tab-name' or x.startswith('--tab-name=') for x in entry):
+            entry = [*entry, '--tab-name', args.tab_name]
+        cmd = [sys.executable, str(Path(__file__).resolve()), *entry]
+        result = subprocess.run([*cmd, '--dry-run'], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        if result.returncode:
+            parser.error('invalid batch entry: '+result.stderr.strip())
+        plan = json.loads(result.stdout)
+        if plan['launch_mode'] == 'foreground':
+            parser.error('batch entries cannot run in foreground')
+        plans.append((cmd, plan))
+    if args.dry_run:
+        print(json.dumps(dict(stagger_seconds=args.stagger, launches=[p for _,p in plans]), indent=2))
+        return 0
+    last = None
+    for cmd, plan in plans:
+        if last is not None:
+            delay = max(0, args.stagger - (time.monotonic()-last))
+            if delay:
+                print(f'Next launch in {delay:.1f}s', flush=True)
+                time.sleep(delay)
+        last = time.monotonic()
+        result = subprocess.run(cmd, stdin=subprocess.DEVNULL)
+        if result.returncode:
+            print('Batch stopped; earlier launches remain running. No automatic retry.', file=sys.stderr)
+            return result.returncode
+    return 0
+
+
+def main():
+    if len(sys.argv) > 1 and (sys.argv[1] == "--batch" or sys.argv[1].startswith("--batch=")):
+        return batch_main()
+    if len(sys.argv) == 3 and sys.argv[1] == '--_worker':
+        return worker(Path(sys.argv[2]))
+    parser = argparse.ArgumentParser(description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog='''Model/effort selection (passed verbatim; availability depends on your account):
+  codex  --model gpt-6.1-sol --effort medium
+         Common efforts: low, medium, high, xhigh, max; support is model-specific.
+  claude --model claude-opus-5-5 --effort medium
+         Also accepts aliases such as opus/sonnet.
+         Example efforts: low, medium, high, xhigh, max.
+  grok   --model grok-4.7 --effort high
+         Example efforts include low, medium, high and xhigh. See `grok models`.
+  minimax --model MiniMax-M3.1-Flash --effort low
+         Runs omp on the MiniMax coding plan (default model MiniMax-M3.1-Flash).
+         Efforts: minimal, low, medium, high. Key: ~/.minimax_api_key.txt
+         (override with MINIMAX_KEY_FILE); see `omp models minimax-code`.
+  gemini --model gemini-4-argon --effort medium
+         Runs omp on the Gemini API (default model gemini-4-argon).
+         Efforts: minimal, low, medium, high. Key: ~/.gemini_api_key.txt
+         (override with GEMINI_KEY_FILE); see `omp models google`.
+Omit model/effort to retain the provider's configured defaults.
+
+Permission mode is ALWAYS Codex/Grok --yolo, omp --approval-mode yolo, or Claude
+--dangerously-skip-permissions. Existing authentication/configuration is inherited.
+Default: Kilix grid panes, eight per managed tab, grouped by --tab-name.
+Batch: --batch FILE [--stagger SECONDS] [--tab-name NAME] [--dry-run].
+FILE is a JSON list of argument lists. Default stagger: 30 seconds.
+No automatic retries or worktree creation.
+--foreground waits; default grid, --tmux and --background return on launch.
+--tmux: one new tmux session per run, named by --name (default PROVIDER-ID).
+  The session keeps a shell open after the agent exits. Combine with --attach
+  to open it here. Interactive codex/claude/grok go through tb-agent: it accepts
+  trust prompts, sends the prompt once the UI is idle, and exits 3 if a login is
+  needed (result in launch.json). See tb-agent.md for its other exit codes.
+Headless logs: prompt.txt, events.jsonl, stderr.log, run.json; all but Grok also final.txt.
+Interactive: native terminal UI, optional initial prompt, prompt.txt and run.json only.
+Use --interactive for a native UI in the grid, or --foreground in this terminal.
+--background is headless only.
+Run completion is not review acceptance. --dry-run starts nothing and writes nothing.
+
+Examples:
+  agent-session claude --interactive -m claude-opus-5-5 -e medium --tab
+  agent-session codex --interactive -C /path/to/worktree
+  agent-session claude --interactive -C /path/to/worktree -f brief.txt --tmux --name review
+  agent-session codex -C /path/to/worktree -f brief.txt --tmux
+  agent-session claude -m claude-opus-5-5 -e medium -C /path/to/worktree -f brief.txt --tab
+  agent-session codex -m gpt-6.1-sol -e high -C /path/to/worktree -f brief.txt --background
+  agent-session grok -m grok-4.7 -e high -C /path/to/worktree -p 'Describe this checkout'
+  agent-session minimax --interactive -C /path/to/worktree --tab
+  agent-session minimax -e high -C /path/to/worktree -f brief.txt --background
+  agent-session gemini --interactive -C /path/to/worktree --tab
+  cat brief.txt | agent-session codex -C /path/to/worktree --dry-run
+''')
+    parser.add_argument('provider', choices=PROVIDERS)
+    parser.add_argument('-m', '--model', help='exact model ID or provider alias')
+    parser.add_argument('-e', '--effort', help='provider reasoning effort (see below)')
+    parser.add_argument('-C', '--cwd', default=os.getcwd(), help='existing worktree/directory')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('-f', '--prompt-file', help='UTF-8 task brief; - reads stdin')
+    source.add_argument('-p', '--prompt', help='task text (prefer a file for large briefs)')
+    parser.add_argument('-i', '--interactive', action='store_true',
+                        help='open the native interactive UI; initial prompt is optional')
+    parser.add_argument('--name', '--pane-name', dest='name', help='pane/session title, and the tmux session name with --tmux (default: provider)')
+    parser.add_argument('--tab-name', default='agent-sessions', help='managed tab group/title (default: %(default)s)')
+    parser.add_argument('--log-root', default=str(STATE / 'agent-session/runs'),
+                        help='parent for unique run directories (default: %(default)s)')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--tab', action='store_true', help='use the default managed grid')
+    mode.add_argument('--new-tab', action='store_true', help='force a new managed grid tab')
+    mode.add_argument('--tmux', action='store_true', help='run in a new tmux session (needs tb)')
+    mode.add_argument('--foreground', action='store_true', help='run in this terminal instead of Kilix')
+    mode.add_argument('--background', action='store_true', help='detach runner from this terminal')
+    parser.add_argument('--attach', action='store_true',
+                        help='with --tmux: attach this terminal after launching')
+    parser.add_argument('--dry-run', action='store_true', help='print argv and paths without launching')
+    args = parser.parse_args()
+    grid = not (args.foreground or args.background or args.tmux)
+    if not args.tab_name.strip() or (args.name is not None and not args.name.strip()):
+        parser.error('tab and pane names must not be blank')
+    if args.interactive and args.background:
+        parser.error('--interactive cannot be combined with --background; use --tab or --tmux')
+    if args.attach and not args.tmux:
+        parser.error('--attach requires --tmux')
+    if args.attach and not args.dry_run and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        parser.error('--attach needs a terminal')
+    if args.interactive and args.foreground and not args.dry_run and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        parser.error('interactive mode needs a terminal; use --tab or --tmux from automation')
+    cwd = Path(args.cwd).expanduser().resolve()
+    if not cwd.is_dir():
+        parser.error('cwd must be an existing directory')
+    program = 'omp' if args.provider in OMP else args.provider
+    executable = shutil.which(program)
+    if not executable and not args.dry_run:
+        parser.error(program + ' is not on PATH')
+    if not args.dry_run and args.provider in OMP and not os.access(OMP[args.provider][2], os.R_OK):
+        parser.error('cannot read the key file ' + str(OMP[args.provider][2]))
+    if grid and not shutil.which('kilix') and not args.dry_run:
+        parser.error('kilix is not on PATH')
+    # tb-agent knows these three UIs; omp gets its prompt on the command line.
+    via_tb_agent = args.tmux and args.interactive and args.provider not in OMP
+    if args.tmux and not args.dry_run:
+        if not shutil.which('tb'):
+            parser.error('tb is not on PATH')
+        if via_tb_agent and not os.access(TB_AGENT, os.X_OK):
+            parser.error('cannot run ' + str(TB_AGENT))
+    if args.prompt is not None:
+        prompt = args.prompt
+    elif args.prompt_file and args.prompt_file != '-':
+        prompt = Path(args.prompt_file).expanduser().read_text()
+    elif args.interactive and args.prompt_file != '-':
+        prompt = ''
+    else:
+        if sys.stdin.isatty():
+            parser.error('supply --prompt, --prompt-file, or piped stdin')
+        prompt = sys.stdin.read()
+    if not prompt.strip() and not args.interactive:
+        parser.error('prompt is empty')
+    session = str(uuid.uuid4())
+    name = args.name or args.provider
+    # tmux session names cannot contain whitespace, ':' or '.', or start with - or =.
+    tmux_session = (re.sub(r'[\s:.]+', '-', args.name.strip()).lstrip('-=') if args.name
+                    else args.provider + '-' + session[:8]) if args.tmux else None
+    if args.tmux and not tmux_session:
+        parser.error('--name leaves no usable tmux session name')
+    if args.tmux and not args.dry_run and subprocess.run(
+            ['tb', 'exists', tmux_session], capture_output=True).returncode == 0:
+        parser.error('tmux session ' + tmux_session + ' already exists; choose another --name')
+    run = Path(args.log_root).expanduser().resolve() / (
+        dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + args.provider + '-' + session[:8])
+    argv = command(args.provider, executable or program, args.model, args.effort, run, session, name,
+                   interactive=args.interactive, prompt='' if via_tb_agent else prompt)
+    child = [sys.executable, str(Path(__file__).resolve()), '--_worker', str(run)]
+    launch = None if grid else child
+    r = dict(provider=args.provider, interactive=args.interactive, requested_model=args.model, effort=args.effort,
+             requested_session=session if args.provider in ('claude', 'grok') else None,
+             cwd=str(cwd), argv=argv, launcher_argv=launch, created_at=now(), status='prepared',
+             launch_mode='grid' if grid else 'tmux' if args.tmux else ('background' if args.background else 'foreground'),
+             tab_name=args.tab_name if grid else None, pane_name=name,
+             grid_capacity=8 if grid else None, force_new_tab=args.new_tab)
+    if args.tmux:
+        r.update(tmux_session=tmux_session, prompt_via='tb-agent' if via_tb_agent else 'launch')
+    if args.provider in OMP:
+        r['key_file'] = str(OMP[args.provider][2])
+    if args.dry_run:
+        print(json.dumps(dict(run_dir=str(run), executable_found=bool(executable), **r), indent=2))
+        return 0
+    os.umask(0o077)
+    run.mkdir(parents=True, mode=0o700)
+    (run / 'tmp').mkdir(mode=0o700)
+    (run / 'prompt.txt').write_text(prompt)
+    save(run / 'run.json', r)
+    print('Run directory: ' + str(run), flush=True)
+    if grid:
+        return grid_launch(run, r, child, args.tab_name, name, args.new_tab)
+    if args.tmux:
+        return tmux_launch(run, r, child, args.attach)
+    if args.background:
+        with (run / 'runner.log').open('xb') as log:
+            proc = subprocess.Popen(child, cwd=cwd, stdin=subprocess.DEVNULL,
+                                    stdout=log, stderr=log, start_new_session=True)
+        save(run / 'launch.json', dict(status='submitted', runner_pid=proc.pid))
+        print('Runner PID: ' + str(proc.pid))
+        return 0
+    return worker(run)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError) as exc:
+        print('agent-session: ' + str(exc), file=sys.stderr)
+        sys.exit(1)
