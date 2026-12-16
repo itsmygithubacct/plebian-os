@@ -185,6 +185,32 @@ class SourceSelectionTests(unittest.TestCase):
         update_failed = self._run_branch(offline=True, update_rc=100, install_rc=0, succeeds=False)
         self.assertNotIn("apt-get install", update_failed["log"])
 
+    def test_offline_upgrade_is_disc_only_and_required_after_install(self):
+        args = (
+            "apt-get upgrade -y --no-remove -o APT::Get::Upgrade-Allow-New=false "
+            "--no-install-recommends "
+            "-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/plebian-os-installer.list "
+            "-o Dir::Etc::sourceparts=/var/empty"
+        )
+        for rc in (0, 100):
+            with self.subTest(upgrade_rc=rc):
+                result = self._run_branch(
+                    offline=True, update_rc=0, install_rc=0, upgrade_rc=rc, succeeds=rc == 0,
+                )
+                commands = result["log"].splitlines()
+                self.assertEqual(commands[-1], args)
+                self.assertEqual(commands.count(args), 1)
+                self.assertTrue(commands[-2].startswith("apt-get install "))
+
+        failed = self._run_branch(
+            offline=True, update_rc=0, install_rc=100, succeeds=False,
+        )
+        self.assertNotIn("apt-get upgrade", failed["log"])
+        online = self._run_branch(
+            offline=False, update_rc=0, install_rc=0, succeeds=True,
+        )
+        self.assertNotIn("apt-get upgrade", online["log"])
+
     def test_disc_profile_mismatch_exits_before_apt(self):
         preseed = PRESEED.read_text()
         late = preseed.split("d-i preseed/late_command string", 1)[1]
@@ -830,7 +856,7 @@ class SourceSelectionTests(unittest.TestCase):
         ])
 
     def _run_branch(
-        self, *, offline, update_rc, install_rc, succeeds, prepare_rc=0,
+        self, *, offline, update_rc, install_rc, succeeds, prepare_rc=0, upgrade_rc=0,
         disc_bytes=b"interactive-v1\n", target_bytes=b"interactive-v1\n",
     ):
         with tempfile.TemporaryDirectory(prefix="installer-branch-") as td:
@@ -861,6 +887,7 @@ class SourceSelectionTests(unittest.TestCase):
                 case "$1 $2" in
                     "apt-get update") exit {update_rc} ;;
                     "apt-get install") exit {install_rc} ;;
+                    "apt-get upgrade") exit {upgrade_rc} ;;
                 esac
                 exit 0
                 """))
