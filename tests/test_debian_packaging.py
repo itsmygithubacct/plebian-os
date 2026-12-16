@@ -79,7 +79,7 @@ ESPEAK_NOTICES = (
 AGENT_PAYLOAD = {
     **{f"/usr/bin/{name}": ("0755", f"tools/agents/{name}")
        for name in ("tb-agent", "agent-session", "agent-update")},
-    **{f"/usr/libexec/plebian-os/agents/{name}": ("0755", f"tools/agents/{name}")
+    **{f"/usr/libexec/plebian-os/tools/agents/{name}": ("0755", f"tools/agents/{name}")
        for name in ("install-codex.sh", "update_claude.py")},
     **{f"/usr/share/doc/plebian-os-tools/{name}.md": ("0644", f"tools/agents/{name}.md")
        for name in ("tb-agent", "agent-session", "agent-update")},

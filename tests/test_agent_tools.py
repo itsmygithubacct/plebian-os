@@ -20,7 +20,7 @@ class AgentTools(unittest.TestCase):
         self.home = Path(home.name)
         self.bin = self.home / "usr/bin"
         self.bin.mkdir(parents=True)
-        private = self.home / "usr/libexec/plebian-os/agents"
+        private = self.home / "usr/libexec/plebian-os/tools/agents"
         private.mkdir(parents=True)
         for name in ("tb-agent", "agent-session", "agent-update"):
             shutil.copy2(TOOLS / name, self.bin / name)

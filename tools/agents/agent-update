@@ -4,7 +4,7 @@ set -uo pipefail
 
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 if [[ $here == */bin ]]; then
-  here="$here/../libexec/plebian-os/agents"
+  here="$here/../libexec/plebian-os/tools/agents"
 fi
 all=(codex grok claude omp)
 

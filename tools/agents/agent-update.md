@@ -67,7 +67,7 @@ success. One failure does not stop the remaining agents.
 | omp | `omp update` | `omp.sh/install` | npm | No |
 
 The package installs the two helpers under
-`/usr/libexec/plebian-os/agents/`. A first install of Grok, Claude or omp
+`/usr/libexec/plebian-os/tools/agents/`. A first install of Grok, Claude or omp
 can download and run a vendor installer. Review the provider and select
 only the tools you intend to install. Installing or upgrading the OS
 does not run these installers.

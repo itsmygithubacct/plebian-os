@@ -11,8 +11,8 @@ plebian-os-release   0644 releases/@VERSION@.env                              /u
 plebian-os-tools     0755 tools/agents/tb-agent                               /usr/bin/tb-agent
 plebian-os-tools     0755 tools/agents/agent-session                          /usr/bin/agent-session
 plebian-os-tools     0755 tools/agents/agent-update                           /usr/bin/agent-update
-plebian-os-tools     0755 tools/agents/install-codex.sh                       /usr/libexec/plebian-os/agents/install-codex.sh
-plebian-os-tools     0755 tools/agents/update_claude.py                       /usr/libexec/plebian-os/agents/update_claude.py
+plebian-os-tools     0755 tools/agents/install-codex.sh                       /usr/libexec/plebian-os/tools/agents/install-codex.sh
+plebian-os-tools     0755 tools/agents/update_claude.py                       /usr/libexec/plebian-os/tools/agents/update_claude.py
 plebian-os-tools     0644 tools/agents/tb-agent.md                            /usr/share/doc/plebian-os-tools/tb-agent.md
 plebian-os-tools     0644 tools/agents/agent-session.md                       /usr/share/doc/plebian-os-tools/agent-session.md
 plebian-os-tools     0644 tools/agents/agent-update.md                        /usr/share/doc/plebian-os-tools/agent-update.md
