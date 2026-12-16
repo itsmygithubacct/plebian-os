@@ -1,7 +1,7 @@
 # Debian packages carried in the installer disc repository.
 # Written by build/refresh-disc-closure.sh; do not edit by hand.
 # snapshot: 20261116T000000Z
-# for: accountsservice build-essential ca-certificates cmake curl ffmpeg fprintd git glslc libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libfontconfig-dev libfreetype-dev libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter mesa-vulkan-drivers pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd unzip xdg-utils xserver-xorg zlib1g-dev
+# for: accountsservice build-essential ca-certificates cmake curl ffmpeg fprintd git glslc libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libfontconfig-dev libfreetype-dev libopenblas-dev libvulkan-dev lightdm lightdm-gtk-greeter mesa-vulkan-drivers pkg-config pulseaudio pulseaudio-utils python3 python3-venv rsync spirv-headers sudo systemd tmux unzip xdg-utils xserver-xorg zlib1g-dev
 # FILE SHA256 BYTES URL
 accountsservice_23.13.9-7_amd64.deb f63a8ee4a1c2b759637d0d0826da5feffd561a38627ef066b330db533761a221 90396 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/accountsservice/accountsservice_23.13.9-7_amd64.deb
 adduser_3.152_all.deb e50984d2e1ef6300e3fd51303839842189a077b10cb5cadff1923df10c61c493 190932 https://snapshot.debian.org/archive/debian/20261116T000000Z/pool/main/a/adduser/adduser_3.152_all.deb

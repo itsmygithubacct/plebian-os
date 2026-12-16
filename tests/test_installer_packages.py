@@ -331,7 +331,7 @@ class DiscClosureTests(unittest.TestCase):
         direct_debian = {
             "accountsservice", "ca-certificates", "curl", "git", "lightdm", "lightdm-gtk-greeter",
             "pulseaudio", "pulseaudio-utils", "python3", "python3-venv", "sudo", "systemd", "xserver-xorg",
-            "fprintd", "xdg-utils",
+            "fprintd", "tmux", "xdg-utils",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
             "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
             "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",
@@ -339,7 +339,7 @@ class DiscClosureTests(unittest.TestCase):
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
-            "kilix-needle", "kilix-secrets", "pleb", "tmux-tui",
+            "kilix-needle", "kilix-secrets", "pleb", "tmux-cli", "tmux-tui",
         }
         self.assertEqual(outside_dependencies(), direct_debian | direct_project)
         self.assertLessEqual(direct_debian | {"xauth", "xvfb", "libsdl2-image-2.0-0"}, debian)
@@ -373,7 +373,6 @@ class DiscClosureTests(unittest.TestCase):
                 "kilix-engine", "kilix-ml", "kilix-mpv", "kilix-native", "kilix-transcript-clean",
                 "kilix-tui-utils",
                 "libkilix-encodec", "libkilix-secrets0", "libonnxruntime1.21", "libonnxruntime-dev",
-                "tmux-cli",
             },
         )
         self.assertFalse(debian & project)
