@@ -56,11 +56,11 @@ Description: Plebian-OS archive signing key
 
 Package: pleb-desktop
 Architecture: all
-Depends: kilix (>= 0.2.4~rc4+omp2+needle1+fingerlock1+content1+omp4gb2+help2+zell1+puzzllm1+zell2+agents1+camera2+ask1+handoff1+ask2),
- kilix-95 (>= 0.2.3+packaging7+capture1+wizard1+power1+menu1+camera1),
+Depends: kilix (>= 0.2.4),
+ kilix-95 (>= 0.2.4),
  kilix-amp (>= 0.20261029+packaging4), kilix-content (>= 0.4.0+packaging3),
  kilix-engine (>= 0.48.2+git20261127.58276dee-1+neuronte1+dictation3+camera1), kilix-multiplexer,
- kilix-needle (>= 0.20261116+packaging14), kilix-secrets (>= 0.1.0+packaging1),
+ kilix-needle (>= 0.20261116+packaging15), kilix-secrets (>= 0.1.0+packaging1),
  pleb, tmux-tui,
  accountsservice, lightdm, lightdm-gtk-greeter, pulseaudio, pulseaudio-utils,
  python3-venv, xserver-xorg, fprintd, xdg-utils,

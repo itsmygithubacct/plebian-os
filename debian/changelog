@@ -1,3 +1,10 @@
+plebian-os (0.2.4) UNRELEASED; urgency=medium
+
+  * Set the coordinated version for Plebian-OS 0.2.4.
+  * Require the matching Kilix, Kilix 95 and Needle packages.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 25 Dec 2026 11:26:17 +0000
+
 plebian-os (0.2.4~rc1~dev17+xdg1+agents2+camera1+desktop1+ask1) UNRELEASED; urgency=medium
 
   * Require the matching Kilix and Needle packages for Ask during desktop

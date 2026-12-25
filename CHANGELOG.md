@@ -4,8 +4,10 @@ All notable changes to Plebian-OS — and its coordinated
 pleb / kilix / kilix-95 release — are recorded here. The stack uses a single
 shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
-## [0.2.4] — Unreleased
+## [0.2.4] — 2026-12-25
 
+- A new Codex pane is reported ready before its first message, and Kilix reads
+  the session logs current Codex versions write.
 - Kilix shows a camera widget when it detects a camera. Right-click for
   details, device selection, a local preview or the administrator switch
   for camera access across apps. The setting survives reboot and hotplug.
@@ -44,20 +46,18 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   selected both system commands with Kilix `0.2.3+packaging7` without a build.
   First boot now downloads the published compact archive (239 MB on amd64,
   173 MB on arm64).
-- The installer carries Kilix 0.2.3+packaging15, Kilix 95 0.2.3+packaging6,
-  Amp 0.20261029+packaging4, TUI Utils 0.3.1+packaging2, Needle
-  0.20261116+packaging7 and Content 0.4.0+packaging3, with the Ask engine
-  0.48.2+git20261123.c76d1297-1. The desktop installs Ask, its runtime
-  dependencies and the docked Media Player from the disc.
+- The installer carries Kilix, Kilix 95 and Pleb 0.2.4 with the matching
+  engine, Amp, TUI Utils, Needle and Content packages. The desktop installs
+  Ask, its runtime dependencies and the docked Media Player from the disc.
   Ask offers its optional command model on first use. On older desktops with
   a Kilix checkout, first boot can still install Needle from the catalog when
   the Needle package is missing.
 - Closure rollback now selects the most recent snapshot when two releases
   were selected within the same second. That checkout behaviour is not the
   packaged update path.
-- `releases/0.2.4-notes.md` records the unpublished kilix-llm stack (llama.cpp
-  v1.0.0, draft-and-judge, and the model catalogue) and the PuzzLLM harness
-  choice. Kilix's install pin does not move to those branches in this tree.
+- Kilix pins kilix-llm `26454b16`: llama.cpp v1.0.0, draft-and-judge, the
+  model catalogue and the llama.cpp updater. PuzzLLM offers the harness choice.
+  `releases/0.2.4-notes.md` describes them.
 - On a packaged installation, `plebian-os-update` says recovery is apt
   remove and reinstall, and that an interrupted install is recovered with
   `dpkg --configure -a`. It does not run that command and it does not offer
@@ -65,8 +65,8 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 - A root-owned `/etc/plebian-os/ollama-runtime-host-managed` file tells the
   provisioner and the updater to leave that machine's Ollama runtime alone.
   A symlink is ignored.
-- The desktop image pins neuronte-v2 2.5.0
-  (`94224536fe80c8ef2b2a215132047b7370298415`). Installer splash, banners and
+- The desktop image pins neuronte-v2 2.7.0
+  (`7bdafd9c9d9d152b27beb03ddd0f3b025fe0915e`). Installer splash, banners and
   the desktop wallpaper are the drawings made from that face. `0.2.3.env`
   keeps the commit 0.2.3 published.
 

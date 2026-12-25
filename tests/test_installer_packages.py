@@ -371,7 +371,7 @@ class DiscClosureTests(unittest.TestCase):
             project,
             direct_project | {
                 "kilix-engine", "kilix-ml", "kilix-mpv", "kilix-native", "kilix-transcript-clean",
-                "kilix-tui-utils",
+                "kilix-tui-utils", "kilix-playalong", "python3-kilix-tmux",
                 "libkilix-encodec", "libkilix-secrets0", "libonnxruntime1.21", "libonnxruntime-dev",
             },
         )

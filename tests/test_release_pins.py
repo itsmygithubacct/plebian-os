@@ -522,11 +522,12 @@ class GenerateTests(unittest.TestCase):
 
 
 class TreeGuardTests(unittest.TestCase):
-    def test_numeric_version_and_release_mode_stay_on_the_development_file(self):
+    def test_release_manifest_names_the_release_and_its_tag(self):
         self.assertEqual((ROOT / "VERSION").read_text().strip(), "0.2.4")
         text = (ROOT / "releases" / "0.2.4.env").read_text()
-        self.assertIn("PLEBIAN_OS_RELEASE_MODE=0\n", text)
-        self.assertEqual(source_release(ROOT), "0.2.3")
+        self.assertIn("PLEBIAN_OS_RELEASE_MODE=1\n", text)
+        self.assertIn("PLEBIAN_OS_REF=v0.2.4\n", text)
+        self.assertEqual(source_release(ROOT), "0.2.4")
 
     def test_renderer_rejects_a_path_shaped_candidate(self):
         with self.assertRaises(ValueError):
