@@ -101,10 +101,35 @@ class QtClosureTests(unittest.TestCase):
         result = subprocess.run(['/bin/bash', '-euc', command], capture_output=True)
         self.assertEqual(result.returncode, 0)
 
+    def test_packaged_first_boot_leaves_qt_to_apt(self):
+        for packaged in (True, False):
+            with self.subTest(packaged=packaged), tempfile.TemporaryDirectory() as outer:
+                status = 'installed' if packaged else 'config-files'
+                command = 'source ' + str(ROOT / 'provision/plebian-os-provision.sh') + '\n'
+                command += 'dpkg-query() { printf ' + status + '; }\n' + r'''
+DRY_RUN=0
+qt_download_archive() { echo download; return 1; }
+qt_runtime_command() { echo "helper $1"; }
+apply_selected_qt_runtime "$OUTER" 0 || echo refused
+[ "$QT_RUNTIME_TRANSACTION_STARTED" = 0 ]
+'''
+                result = subprocess.run(['/bin/bash', '-euc', command],
+                    env={'PATH': '/usr/bin:/bin', 'HOME': outer, 'OUTER': outer, 'PLEBIAN_OS_PROVISION_LIB_ONLY': '1',
+                         'PLEBIAN_OS_RELEASE': '0.2.4', 'PLEBIAN_OS_VERSION': '0.2.4',
+                         'PLEBIAN_OS_RELEASE_MODE': '1', **VALUES}, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if packaged:
+                    self.assertIn('not using the Qt bundle', result.stdout)
+                    self.assertNotIn('download', result.stdout)
+                    self.assertEqual(os.listdir(outer), [])
+                else:
+                    self.assertIn('download\nrefused', result.stdout)
+
     def test_apply_records_interrupted_recovery_before_package_mutation(self):
         for source in ('provision/plebian-os-provision.sh', 'provision/plebian-os-update.sh'):
             with self.subTest(source=source), tempfile.TemporaryDirectory() as outer:
-                command = '\n'.join(closure.shell_function(source, name) for name in
+                command = 'packages_provide_pleb_and_kilix() { return 1; }\n'
+                command += '\n'.join(closure.shell_function(source, name) for name in
                     ('validate_qt_release_closure', 'apply_selected_qt_runtime', 'rollback_qt_runtime_transaction'))
                 command += r'''
 QT_RUNTIME_TRANSACTION_STARTED=0

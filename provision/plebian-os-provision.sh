@@ -1405,6 +1405,13 @@ apply_selected_qt_runtime() {
         log "would install and verify the exact selected Qt runtime inside the OS transaction"
         return 0
     fi
+    # The bundle is for checkout installs. On a packaged machine the patched Qt
+    # libraries are ordinary packages, and plebian-desktop-base ships their pin.
+    # The bundle's older build would replace that pin and leave unowned files.
+    if packages_provide_pleb_and_kilix; then
+        log "apt supplies the Qt libraries on this packaged install; not using the Qt bundle"
+        return 0
+    fi
     [ "$QT_RUNTIME_TRANSACTION_STARTED" = 0 ] || return 1
     stage="$(mktemp "$outer/qt-runtime.XXXXXX")" || return 1
     chmod 0600 -- "$stage" || return 1
