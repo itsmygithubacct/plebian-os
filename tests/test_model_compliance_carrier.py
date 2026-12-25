@@ -225,6 +225,58 @@ def artifact_gaps(catalog: dict, pins: dict, root: Path = CARRIER) -> list[str]:
     return gaps
 
 
+MODEL_SECTION = ("KILIX_CHECKOUT_STEPS=1\nif ", "\ninstall_neuronte\n")
+MODEL_STUBS = r'''
+set -euo pipefail
+log() { :; }
+warn() { :; }
+die() { echo "die $*"; exit 1; }
+package_is_installed() { :; }
+install_kilix_needle() { :; }
+install_kilix_claudex() { :; }
+install_kilix_llm() { :; }
+as_user() { printf 'run %s\n' "$*"; }
+install_env=(ENV=1)
+DRY_RUN=1
+PLEBIAN_OS_LIBEXECDIR="$1/libexec"
+PACKAGED_KILIX_HOME="$1/packaged"
+KILIX_DIR="$1/checkout"
+PLEBIAN_OS_DIR="$1/os"
+'''
+
+
+def bundled_install_gaps(provision: str) -> list[str]:
+    """AC-8: first boot installs the disc's models on both installation shapes.
+
+    Runs the provisioner's own model section with the installers replaced by a
+    recorder, once for a packaged install without a Kilix checkout and once for
+    a checkout install.
+    """
+    try:
+        begin = provision.index(MODEL_SECTION[0])
+        body = provision[begin:provision.index(MODEL_SECTION[1], begin)]
+    except ValueError:
+        return ["the provisioner has no model installation section"]
+    gaps = []
+    for shape, packaged in (("packaged", "1"), ("checkout", "0")):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            for name in ("packaged/config/default_models.py", "libexec/image-models/install-default-models.py",
+                         "libexec/image-models/install-image-models.py"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).touch()
+            result = subprocess.run(["/bin/bash", "-c", MODEL_STUBS + f"PACKAGED_PLEB={packaged}\n" + body, "models", scratch],
+                                    capture_output=True, text=True, timeout=20)
+            kilix, tools = (("packaged", "libexec/image-models") if packaged == "1" else ("checkout", "os/provision"))
+            ran = [line for line in result.stdout.splitlines() if line.startswith("run ")]
+            wanted = [f"run env ENV=1 /usr/bin/python3 {root}/{tools}/install-default-models.py --kilix {root}/{kilix} --offline",
+                      f"run env ENV=1 /usr/bin/python3 {root}/{tools}/install-image-models.py --kilix {root}/{kilix} --offline",
+                      f"run env ENV=1 /usr/bin/python3 {root}/{kilix}/config/default_models.py verify"]
+            if result.returncode or ran != wanted:
+                gaps.append(f"a {shape} install does not install and verify the models on the disc")
+    return gaps
+
+
 def delivery_gaps(provision: str, root: Path = CARRIER) -> list[str]:
     """AC-8: the DELIVERY statements are true of this image."""
     gaps = []
@@ -948,6 +1000,26 @@ class ModelComplianceCarrierTests(unittest.TestCase):
         provision = (ROOT / "provision" / "plebian-os-provision.sh").read_text()
         pins = manifest(f"{VERSION}.env")
         self.assertEqual(delivery_gaps(provision), [])
+        self.assertEqual(bundled_install_gaps(provision), [])
+        for planted in (provision.replace(MODEL_SECTION[0], MODEL_SECTION[0].replace("=1", "=0", 1), 1),
+                        provision.replace('    MODEL_KILIX="$PACKAGED_KILIX_HOME"\n', '    MODEL_KILIX="$KILIX_DIR"\n'),
+                        provision.replace('install-image-models.py" --kilix "$MODEL_KILIX" --offline',
+                                          'install-image-models.py" --kilix "$MODEL_KILIX"'),
+                        provision.replace('as_user env "${install_env[@]}" /usr/bin/python3 \\\n    "$MODEL_INSTALLERS/install-default-models.py"',
+                                          '[ "$KILIX_CHECKOUT_STEPS" = 0 ] || as_user env "${install_env[@]}" /usr/bin/python3 \\\n'
+                                          '    "$MODEL_INSTALLERS/install-default-models.py"')):
+            self.assertNotEqual(planted, provision)
+            self.assertTrue(bundled_install_gaps(planted))
+        # Packaged machines are upgraded by apt alone, and every upgrade claim says so.
+        updater = (ROOT / "provision/plebian-os-update.sh").read_text()
+        packaged_update = updater[updater.index("\npackaged_os_update() {"):]
+        packaged_update = packaged_update[:packaged_update.index("\n}\n")]
+        self.assertIn("apt-get upgrade --only-upgrade", packaged_update)
+        self.assertNotIn("models", packaged_update)
+        for delivery in sorted(CARRIER.glob("*/DELIVERY")):
+            text = delivery.read_text()
+            if "upgrade" in text and "nor upgrades download" not in text or "the upgrade installs" in text:
+                self.assertIn("Installations made from Debian packages are upgraded by apt", text, delivery.parent.name)
         # The command model DELIVERY describes what the image installer does.
         installer = (ROOT / "provision" / "install-image-models.py").read_text()
         self.assertEqual(command_installer_gaps(installer), [])

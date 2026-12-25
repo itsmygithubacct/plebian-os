@@ -143,12 +143,13 @@ remaster. To reuse the Paradee wheels and corresponding espeak-ng source
 from existing media, set `PLEBIAN_OS_PARADEE_MEDIA_DIR` to its `plebian-os`
 directory. The remaster verifies both against the current locks.
 
-From 0.2.3 the remaster also requires the release's default model archive and
-Ask command model archive as local files: set
-`PLEBIAN_OS_DEFAULT_MODELS_BUNDLE` and `PLEBIAN_OS_COMMAND_MODEL_BUNDLE`. Their
-URLs, sizes and SHA-256 values are pinned in
-[`provision/default-models.json`](../provision/default-models.json) and
-[`provision/command-model.json`](../provision/command-model.json).
+The remaster also requires the release's default model archive as a local
+file: set `PLEBIAN_OS_DEFAULT_MODELS_BUNDLE`. Its URL, size and SHA-256 value
+are pinned in
+[`provision/default-models.json`](../provision/default-models.json). The Ask
+command model is a first-use download, so the remaster refuses
+`PLEBIAN_OS_COMMAND_MODEL_BUNDLE`. [`RELEASING.md`](../RELEASING.md) lists the
+other local inputs of a release build.
 
 For publishable, version-bound installation media, follow
 [`RELEASING.md`](../RELEASING.md) rather than copying the newest ISO from an

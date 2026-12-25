@@ -16,4 +16,5 @@ member against the manifest. If anything is missing or differs, nothing is insta
 That step runs unattended and shows nothing: it records the same notice receipt only where the v9 receipt
 covers the same licence record, prints where the installed terms are, and withdraws that receipt if the install fails.
 Explicit Ask selections and earlier deliveries are retained.
+Installations made from Debian packages are upgraded by apt, which does not run that step.
 Artifact provenance: github.com.

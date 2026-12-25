@@ -100,12 +100,12 @@ Release assets fetched by checksum on first boot:
 | [tmux-tui](https://github.com/itsmygithubacct/tmux-tui#readme) | `e442022e` | `kilix tmux --install-only --with-tb` | Tmux Sessions (the app's own title is Tmux Manager), with [tmux-cli](https://github.com/itsmygithubacct/tmux-cli#readme) `c1c9a3ff` as the `tb` command |
 | [kilix-amp](https://github.com/itsmygithubacct/kilix-amp#readme) | `eff203a7` | `kilix amp --install-only` | the Media Player |
 | [kilix-pdf](https://github.com/itsmygithubacct/kilix-pdf#readme) | `d59ff451` | `kilix pdf-view --install-only` | the PDF Viewer |
-| [kilix-needle](https://github.com/itsmygithubacct/kilix-needle#readme) | `a887e2fa` | `kilix app install kilix-needle` | plain-language requests (`kilix ask`, the request overlay); its command model is carried in the ISO, and [kilix-ml](https://github.com/itsmygithubacct/kilix-ml#readme) is installed inside it |
+| [kilix-needle](https://github.com/itsmygithubacct/kilix-needle#readme) | `a887e2fa` | `kilix app install kilix-needle` | plain-language requests (`kilix ask`, the request overlay); its command model is a first-use download, and [kilix-ml](https://github.com/itsmygithubacct/kilix-ml#readme) is installed inside it |
 
 Both `pleb install` steps are best effort: if one fails, the program builds the first
 time its command runs.
 
-The image carries three model payloads, all installed without a network:
+The image carries these model payloads, all installed without a network:
 
 - `default-models-0221.tar.xz`, a nine-asset bundle that
   `provision/install-default-models.py` installs at first boot under the standard
@@ -113,14 +113,13 @@ The image carries three model payloads, all installed without a network:
   object-detector sizes used by kilix-yolox, the sound-event model used by
   kilix-sound-detect, the small English dictation models used by kilix-voice, the
   Female-02 voice used by kilix-piper-tts, and three kilix-needle command models.
-- the 1.36 GB archive of the default Ask command model, staged for kilix-needle
-  (updates stage it with administrator rights).
+- the Paradee voice, its English language data and the PP-OCRv6 page OCR models.
 - the stem-separation weights archive that Kilix Playalong uses.
 
-First boot also installs Kilix Playalong's three default models
-(stem separation, pitch detection and transcription) unless the model wizard's Playalong
-page or `KILIX_PLAYALONG_MODELS=0` declined them; two come from the image and one is
-downloaded. The Playalong application itself installs on demand from the catalog.
+Basic Pitch and the stem-separation weights are for Kilix Playalong. They are
+skipped when the model wizard's Playalong page or `KILIX_PLAYALONG_MODELS=0`
+declined them. Its transcription model, Whisper medium.en, is a separate download.
+The Playalong application itself installs on demand from the catalog.
 
 ## 5. Installed on first use at pins held in Kilix
 

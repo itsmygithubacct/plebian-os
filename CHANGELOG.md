@@ -8,6 +8,10 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
 - A new Codex pane is reported ready before its first message, and Kilix reads
   the session logs current Codex versions write.
+- A packaged install now installs the models the disc carries. First boot
+  takes the default bundle, Basic Pitch, Demucs, Paradee, its English language
+  data and the page OCR models from the disc, without a network, and verifies
+  them. Before, the files stayed unopened in `/var/lib/plebian-os/payloads`.
 - Kilix shows a camera widget when it detects a camera. Right-click for
   details, device selection, a local preview or the administrator switch
   for camera access across apps. The setting survives reboot and hotplug.
@@ -21,7 +25,7 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 - The desktop depends on unzip so the voice installer can extract a pinned
   speech library and model archive on an offline install. The installer disc
   carries unzip 6.0-29+deb13u1. The libraries it needs are already in the
-  base system. Speech archives stay a separate, consented download.
+  base system. Larger speech models stay a separate, consented download.
 - The desktop depends on ffmpeg so dictation can decode and chunk audio on
   an offline install. The installer disc carries ffmpeg 7.1.5-0+deb13u1 and
   the eight packages apt still adds for it.

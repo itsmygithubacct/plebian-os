@@ -549,6 +549,8 @@ INSTALLED_USER_RECORD="${PLEBIAN_OS_INSTALLED_USER_RECORD:-/etc/plebian-os/insta
 IDENTITY_PROFILE_RECORD="${PLEBIAN_OS_IDENTITY_PROFILE_RECORD:-/etc/plebian-os/identity-profile}"
 DRY_RUN=0
 PACKAGED_PLEB=0
+# Where the kilix package keeps its program files. Fixed; not taken from the environment.
+PACKAGED_KILIX_HOME=/usr/share/kilix
 PLEB_BRANCH_EXPLICIT=0                         # 1 = --branch given on the command line
 
 # Stable, distribution-owned wallpaper path shared by the builtin Kilix desktop
@@ -9351,17 +9353,28 @@ else
 fi
 
 if [ "$KILIX_CHECKOUT_STEPS" = 0 ]; then
-    log "packaged install has no kilix checkout. Skipping Claudex, kilix-llm, offline default and image models, and default model verification."
+    log "packaged install has no kilix checkout. Skipping Claudex and kilix-llm, which install on first use."
+    # The kilix package carries the same model installer as a checkout, and the
+    # disc carries the models, so a packaged install takes them offline too.
+    MODEL_KILIX="$PACKAGED_KILIX_HOME"
+    MODEL_INSTALLERS="$PLEBIAN_OS_LIBEXECDIR/image-models"
+    for model_file in "$MODEL_KILIX/config/default_models.py" \
+        "$MODEL_INSTALLERS/install-default-models.py" "$MODEL_INSTALLERS/install-image-models.py"; do
+        [ -f "$model_file" ] && [ ! -L "$model_file" ] \
+            || die "installed model installer is missing: $model_file"
+    done
 else
+    MODEL_KILIX="$KILIX_DIR"
+    MODEL_INSTALLERS="$PLEBIAN_OS_DIR/provision"
     install_kilix_claudex
     install_kilix_llm
     # The Kilix Ask command model (LFM2) is not on the installation media and a
     # fresh install does not stage or install it: Kilix Ask uses its grammar and
     # offers the download on first use and in the model wizard.
-    as_user env "${install_env[@]}" /usr/bin/python3 \
-        "$PLEBIAN_OS_DIR/provision/install-default-models.py" --kilix "$KILIX_DIR" --offline \
-        || die "required offline default model installation failed"
 fi
+as_user env "${install_env[@]}" /usr/bin/python3 \
+    "$MODEL_INSTALLERS/install-default-models.py" --kilix "$MODEL_KILIX" --offline \
+    || die "required offline default model installation failed"
 if [ "$DRY_RUN" != 1 ]; then
     if [ "$PACKAGED_PLEB" = 1 ]; then
         [ -f "$PLEBIAN_OS_LIBEXECDIR/image-models/install-image-models.py" ] \
@@ -9376,14 +9389,12 @@ if [ "$DRY_RUN" != 1 ]; then
             || die "required offline Paradee runtime staging failed"
     fi
 fi
-if [ "$KILIX_CHECKOUT_STEPS" = 1 ]; then
-    as_user env "${install_env[@]}" /usr/bin/python3 \
-        "$PLEBIAN_OS_DIR/provision/install-image-models.py" --kilix "$KILIX_DIR" --offline \
-        || die "required offline image model installation failed"
-    as_user env "${install_env[@]}" /usr/bin/python3 "$KILIX_DIR/config/default_models.py" verify \
-        || die "default model verification failed"
-    PROVISION_DEFAULT_MODELS_VERIFIED=1
-fi
+as_user env "${install_env[@]}" /usr/bin/python3 \
+    "$MODEL_INSTALLERS/install-image-models.py" --kilix "$MODEL_KILIX" --offline \
+    || die "required offline image model installation failed"
+as_user env "${install_env[@]}" /usr/bin/python3 "$MODEL_KILIX/config/default_models.py" verify \
+    || die "default model verification failed"
+PROVISION_DEFAULT_MODELS_VERIFIED=1
 install_neuronte
 # `pleb install` is the last step that installs packages, and it installs some
 # this repository does not name: its own runtime set, and whatever the pinned

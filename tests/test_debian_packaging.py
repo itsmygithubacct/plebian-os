@@ -91,6 +91,8 @@ OWNED_EXTRAS = {
     "/usr/lib/udev/rules.d/72-plebian-camera.rules",
     "/usr/libexec/plebian-os/neuronte/install-neuronte.py",
     "/usr/libexec/plebian-os/neuronte/neuronte-payload.json",
+    "/usr/libexec/plebian-os/image-models/install-default-models.py",
+    "/usr/libexec/plebian-os/image-models/default-models.json",
     "/usr/libexec/plebian-os/image-models/install-image-models.py",
     *(f"/usr/libexec/plebian-os/image-models/{name}" for name in IMAGE_MODEL_PINS),
     *(f"/usr/libexec/plebian-os/image-models/bundles/{name}" for name in ESPEAK_NOTICES),
@@ -155,7 +157,7 @@ class DebianPackagingTests(unittest.TestCase):
         self.assertEqual(len(packaged), len(core), "duplicate destination")
         self.assertEqual(len(packaged), 30)
         self.assertEqual(len({destination for _, _, _, destination in rows}), len(rows))
-        self.assertEqual(len(rows), 79)
+        self.assertEqual(len(rows), 81)
         self.assertNotIn(
             ("plebian-os-tools", "0755",
              "provision/plebian-os-select-closure.sh",

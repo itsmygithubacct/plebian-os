@@ -6,6 +6,8 @@ The upgrade first records a local standard-policy receipt; build-time receipts a
 It is not installed when the model wizard's kilix-playalong page was answered no, or when
 KILIX_PLAYALONG_MODELS=0 is set in the shared settings file. A failed download installs
 nothing, and the next upgrade tries again.
+That upgrade step runs only on installations updated from source checkouts.
+Installations made from Debian packages are upgraded by apt, which neither downloads nor changes this model.
 A user can also install whisper-medium-en directly.
 No install route downloads it until a kilix-license receipt covers it:
 The model catalog validates the determined licence and records the receipt, and

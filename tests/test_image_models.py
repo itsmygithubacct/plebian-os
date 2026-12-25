@@ -1953,7 +1953,7 @@ class ImageWiringTests(unittest.TestCase):
                         provision.index('install-image-models.py'))
         self.assertIn(
             'as_user env "${install_env[@]}" /usr/bin/python3 '
-            '"$PLEBIAN_OS_DIR/provision/install-image-models.py" --kilix "$KILIX_DIR" --offline',
+            '"$MODEL_INSTALLERS/install-image-models.py" --kilix "$MODEL_KILIX" --offline',
             re.sub(r'[ \t]*\\\n[ \t]*', ' ', provision))
         self.assertLess(update.index('install-default-models.py'),
                         update.index('install-image-models.py'))
@@ -2075,7 +2075,7 @@ class ImageWiringTests(unittest.TestCase):
             'install -m 0644 "$HERE/provision/install-image-models.py" \\\n'
             '    "$EXTRACT/plebian-os/image-models/install-image-models.py"', remaster)
         self.assertLess(provision.index('--install-paradee-runtime'),
-                        provision.index('install-image-models.py" --kilix "$KILIX_DIR" --offline'))
+                        provision.index('install-image-models.py" --kilix "$MODEL_KILIX" --offline'))
         update = (ROOT / 'provision/plebian-os-update.sh').read_text()
         root_step = update.index(
             '"${command_model_elevate[@]}" /usr/bin/python3 \\\n'

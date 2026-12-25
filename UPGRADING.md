@@ -6,8 +6,9 @@ This policy starts with **Plebian-OS 0.1.7**. It is also encoded for tooling in
 An in-development checkout is not a supported upgrade destination. A target
 becomes supported only when its immutable release manifest, notes, artifacts,
 and adjacent-version acceptance evidence are published together. The current
-release is 0.2.3; its supported upgrade source is 0.2.2, and 0.2.3 release
-candidates move to it with `pleb update --to 0.2.3` (see
+release is 0.2.4, a fresh-install baseline that apt then keeps up to date. The
+last release upgraded from source checkouts is 0.2.3; its supported upgrade
+source is 0.2.2, and 0.2.3 release candidates move to it with `pleb update --to 0.2.3` (see
 **The 0.2.2 to 0.2.3 transition**). Never point the installed updater at a
 development branch or use newer source work to modify an older release
 worktree.
@@ -231,8 +232,11 @@ above:
   - the slim Neuronte v2 set under `~/.local/gpu_terminal/sources/neuronte`,
     fetched into its own `neuronte-v2` component cache;
   - the Waydroid first-use helper. Waydroid itself is not installed.
-- **Model files on upgrade.** A machine that lacks the image's offline models
-  downloads them as root, checked against the image pins:
+- **Model files on upgrade.** This applies to installations that upgrade from
+  source checkouts. Installations made from Debian packages (0.2.4 media) are
+  upgraded by apt, which downloads and changes no model. A machine that lacks
+  the image's offline models downloads them as root, checked against the image
+  pins:
   - Paradee and `en_core_web_sm`;
   - the espeak-ng source;
   - PDF Conversion's page OCR models;

@@ -22,6 +22,7 @@ SETUP = r'''
 source "$1"
 PLEBIAN_OS_BINDIR="$2/bin"
 PLEBIAN_OS_LIBEXECDIR="$2/libexec"
+PACKAGED_KILIX_HOME="$2/share/kilix"
 PLEB_DIR="$2/pleb"
 KILIX_DIR="$2/kilix"
 PLEBIAN_OS_DIR="$2/os"
@@ -75,6 +76,10 @@ class PackagedFirstbootTests(unittest.TestCase):
         installed = self.root / "libexec/image-models/install-image-models.py"
         installed.parent.mkdir(parents=True)
         installed.write_text(stage.read_text())
+        installed.with_name("install-default-models.py").touch()
+        packaged_models = self.root / "share/kilix/config/default_models.py"
+        packaged_models.parent.mkdir(parents=True)
+        packaged_models.touch()
 
     def shell(self, body, *, pleb="installed", kilix="installed", needle="installed", dry=False):
         return subprocess.run(
@@ -116,14 +121,30 @@ class PackagedFirstbootTests(unittest.TestCase):
                             'echo "census=$PROVISION_VOICE_CENSUS_TAKEN models=$PROVISION_DEFAULT_MODELS_VERIFIED"\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         for message in ("using the packaged Needle runtime", "packaged install has no kilix checkout", "neuronte-called", "Paradee stage --install-paradee-runtime --offline",
-                        "packaged kilix-engine", "package command autologin off", "census=1 models=0"):
+                        "packaged kilix-engine", "package command autologin off", "census=1 models=1",
+                        f"{self.root}/libexec/image-models/install-default-models.py --kilix {self.root}/share/kilix --offline",
+                        f"{self.root}/libexec/image-models/install-image-models.py --kilix {self.root}/share/kilix --offline",
+                        f"{self.root}/share/kilix/config/default_models.py verify"):
             self.assertIn(message, result.stdout)
         for action in ("as_user git clone", "checkout-build-called", "needle-called", "claudex-called",
-                       "llm-called", "default_models.py verify", "--kilix "):
+                       "llm-called", f"--kilix {self.root}/kilix"):
             self.assertNotIn(action, result.stdout)
         self.assertFalse((self.root / "sudoers").exists())
         self.assertFalse((self.root / "pleb").exists())
         self.assertFalse((self.root / "kilix").exists())
+
+    def test_packaged_install_stops_when_a_model_installer_is_missing(self):
+        for name in ("share/kilix/config/default_models.py", "libexec/image-models/install-default-models.py",
+                     "libexec/image-models/install-image-models.py"):
+            with self.subTest(name=name):
+                path = self.root / name
+                content = path.read_text()
+                path.unlink()
+                result = self.shell(INSTALL + 'echo "models=$PROVISION_DEFAULT_MODELS_VERIFIED"\n')
+                path.write_text(content)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"installed model installer is missing: {path}", result.stdout + result.stderr)
+                self.assertNotIn("models=1", result.stdout)
 
     def test_existing_kilix_checkout_keeps_the_source_only_model_helpers(self):
         launcher = self.root / "kilix/kilix"

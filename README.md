@@ -137,15 +137,15 @@ Add `--kiosk` to boot straight into Pleb with autologin. Log out and choose
 
 `build/remaster-iso.sh` downloads and verifies the Debian netinst itself. The
 large release inputs are always supplied as local files and checked against
-their pins: the Ollama carrier (above), and from 0.2.3 the default model
-archive and the Ask command model archive pinned in
-[`provision/default-models.json`](provision/default-models.json) and
-[`provision/command-model.json`](provision/command-model.json).
+their pins. The example shows two of them: the Ollama carrier (above) and the
+default model archive pinned in
+[`provision/default-models.json`](provision/default-models.json).
+[RELEASING.md](RELEASING.md) lists the rest. The Ask command model is a
+first-use download, and a build that names an archive for it is refused.
 
 ```sh
 export PLEBIAN_OS_OLLAMA_CARRIER=/path/to/ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz
 export PLEBIAN_OS_DEFAULT_MODELS_BUNDLE=/path/to/default-models-0221.tar.xz
-export PLEBIAN_OS_COMMAND_MODEL_BUNDLE=/path/to/lfm2-kilix-commands-20261106-v9.tar.gz
 build/remaster-iso.sh                       # writes the installer ISO
 build/make-usb.sh --list                    # find the USB stick
 build/build_usb_image.py --device /dev/sdX  # build and flash it, with device safety checks
@@ -256,11 +256,13 @@ Plebian-OS 0.2.3 selects, through [`releases/0.2.3.env`](releases/0.2.3.env):
 - **Local inference:** the Ollama 0.32.14 CPU and Vulkan runtime, embedded in
   the ISO and run as `plebian-os-ollama.service` on `127.0.0.1:11434`, with no
   model weights.
-- **Models in the 0.2.3 image:** the nine-model default bundle, Basic Pitch
-  and Demucs. Other models, including the LFM2 Kilix Ask command model, the
-  Help adapter and the Whisper dictation models, are first-use downloads. Each
-  model's licence record and notices are under
-  [`releases/0.2.3-model-compliance/`](releases/0.2.3-model-compliance/).
+- **Models in the 0.2.4 image:** the nine-model default bundle, Basic Pitch,
+  Demucs, the Paradee voice with its English language data, and the PP-OCRv6
+  page OCR models. First boot installs them without a network. Other models,
+  including the LFM2 Kilix Ask command model, the Help adapter and the Whisper
+  dictation models, are first-use downloads. The licence records and notices
+  that ship with the release are under
+  [`releases/0.2.4-model-compliance/`](releases/0.2.4-model-compliance/).
 - **Optional, never run automatically:** `plebian-os-nvidia-driver`, the
   Ollama and diarization converter installers and the Vulkan TTS installer.
 
