@@ -730,7 +730,7 @@ ollama_carrier_required() {
 
 # The one download location a release manifest may name for the carrier: a
 # Plebian-OS release asset whose file name is the pinned runtime generation.
-OLLAMA_CARRIER_URL_PATTERN='^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz$'
+OLLAMA_CARRIER_URL_PATTERN='^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-vulkan-amd64-r1)\.tar\.xz$'
 
 # Print the manifest's carrier URL; fail unless there is exactly one line and
 # it names the canonical release asset.
@@ -8468,7 +8468,7 @@ install_ollama_runtime_from_carrier() {
     log "installing the pinned $PLEBIAN_OS_VERSION Ollama runtime from its offline carrier"
     if [ "$DRY_RUN" = 1 ]; then
         echo "    + verify the installed runtime and receipt against $manifest; enable the service and return when they match"
-        echo "    + prepare a verified package-owned CUDA runtime when selected"
+        echo "    + prepare a verified package-owned runtime when selected"
         echo "    + otherwise verify the retained archive against $manifest"
         echo "    + safely extract into a private temporary directory"
         echo "    + $installer --closure <verified temporary closure>"
@@ -8502,12 +8502,12 @@ install_ollama_runtime_from_carrier() {
     fi
 
     runtime="$(ollama_carrier_generation_from_manifest "$manifest")"
-    if [ "$runtime" = ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1 ]; then
+    if [ "$runtime" = ollama-0.40.16-kilix-unix-vulkan-amd64-r1 ]; then
         local prepared
-        prepared="$(python3 "$installer" --prepare-packaged-cuda)" \
+        prepared="$(python3 "$installer" --prepare-packaged)" \
             && [ "$prepared" = "$runtime" ] \
-            || die "could not prepare the selected CUDA image package"
-        log "using the verified CUDA runtime installed by the image package"
+            || die "could not prepare the Ollama runtime from the image package"
+        log "using the verified Ollama runtime installed by the image package"
         bytes="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES" { print $2 }' "$manifest")"
         digest="$(awk -F= '$1 == "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256" { print $2 }' "$manifest")"
     else
@@ -8539,7 +8539,7 @@ install_ollama_runtime_from_carrier() {
     local service_failed=0
     systemctl daemon-reload || service_failed=1
     if [ "$service_failed" = 0 ]; then
-        if [ "$runtime" = ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1 ]; then
+        if [ "$runtime" = ollama-0.40.16-kilix-unix-vulkan-amd64-r1 ]; then
             { systemctl enable plebian-os-ollama.service \
                 && systemctl restart plebian-os-ollama.service; } || service_failed=1
         else

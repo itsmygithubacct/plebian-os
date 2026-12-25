@@ -704,11 +704,13 @@ class HookTests(unittest.TestCase):
         self.assertIn('validate_neuronte_release_root\n    validate_voice_release_closure', text)
         self.assertEqual(text.count('    validate_neuronte_release_root\n'), 2)
 
-    def test_installer_copies_the_archive_into_the_target(self):
-        late = PRESEED.read_text().split('d-i preseed/late_command string', 1)[1]
-        self.assertIn('for neuronte in /cdrom/plebian-os/neuronte-*.tar.xz; do', late)
-        self.assertIn('cp "$neuronte" "/target/var/lib/plebian-os/payloads/${neuronte##*/}" || exit 1', late)
-        self.assertIn('chmod 0644 "/target/var/lib/plebian-os/payloads/${neuronte##*/}"', late)
+    def test_the_image_package_carries_the_only_copy_of_the_archive(self):
+        text = REMASTER.read_text()
+        packaged = text.index('image_cmd+=(--payload "$neuronte:${neuronte##*/}")')
+        built = text.index('\n"${image_cmd[@]}"\n')
+        self.assertLess(packaged, built)
+        self.assertLess(built, text.index('rm -f -- "$EXTRACT"/plebian-os/neuronte-*.tar.xz'))
+        self.assertNotIn('neuronte', PRESEED.read_text())
 
     def test_first_boot_installs_after_the_models_and_fails_closed(self):
         text = PROVISION.read_text()

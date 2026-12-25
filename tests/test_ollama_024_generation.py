@@ -1,4 +1,4 @@
-"""The 0.2.4 manifest must select the CUDA generation the image package installs."""
+"""The 0.2.4 manifest must select the generation the image package installs."""
 from pathlib import Path
 import re
 import subprocess
@@ -21,11 +21,12 @@ def generation(manifest: Path) -> str:
 
 
 class Ollama024GenerationTests(unittest.TestCase):
-    def test_manifest_selects_the_packaged_cuda_generation(self):
-        cuda = re.search(r'^CUDA_GENERATION_NAME = "([^"]+)"$', INSTALLER.read_text(), re.M).group(1)
-        self.assertEqual(generation(MANIFEST), cuda)
+    def test_manifest_selects_the_packaged_generation(self):
+        packaged = re.search(r'^PACKAGED_GENERATION_NAME = "([^"]+)"$', INSTALLER.read_text(), re.M).group(1)
+        self.assertEqual(generation(MANIFEST), packaged)
+        self.assertNotIn("cuda", packaged)
 
-    def test_a_manifest_without_the_url_falls_back_to_vulkan(self):
+    def test_a_manifest_without_the_url_falls_back_to_the_old_runtime(self):
         # Control: the defect this file guards against.
         import tempfile
         text = "".join(line for line in MANIFEST.read_text().splitlines(keepends=True)

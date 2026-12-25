@@ -65,7 +65,7 @@ class KilixOllamaRuntimeInstallerTests(unittest.TestCase):
         forbidden = (".gguf", ".safetensors", ".pt", ".pth", ".ckpt", ".onnx")
         self.assertFalse(any(str(path).endswith(forbidden) for path in files))
         # Leave room for service-asset verification while keeping runtime bytes external.
-        self.assertLess(INSTALLER.stat().st_size, 72 * 1024)
+        self.assertLess(INSTALLER.stat().st_size, 76 * 1024)
 
     def test_listener_delta_is_exact_and_carries_tests(self):
         payload = LISTENER_PATCH.read_bytes()
@@ -125,13 +125,14 @@ class KilixOllamaRuntimeInstallerTests(unittest.TestCase):
             with self.assertRaises(self.namespace["InstallFailure"]):
                 self.namespace["verify_carrier_archive"](archive, manifest)
 
-    def test_large_carrier_bound_admits_only_the_exact_cuda_pin(self):
+    def test_a_manifest_cannot_select_the_large_cuda_archive(self):
         size, digest = self.namespace["CUDA_CARRIER_PIN"]
         read_pin = self.namespace["read_carrier_pin"]
         with tempfile.TemporaryDirectory() as directory:
             manifest = Path(directory) / "0.2.4.env"
             for expected, actual_size, actual_digest in (
-                (True, size, digest),
+                (True, *self.namespace["PACKAGED_CARRIER_PIN"]),
+                (False, size, digest),
                 (False, size + 1, digest),
                 (False, size, "0" * 64),
             ):
@@ -143,7 +144,7 @@ class KilixOllamaRuntimeInstallerTests(unittest.TestCase):
                         encoding="utf-8",
                     )
                     if expected:
-                        self.assertEqual(read_pin(manifest, "0.2.4"), (size, digest))
+                        self.assertEqual(read_pin(manifest, "0.2.4"), (actual_size, actual_digest))
                     else:
                         with self.assertRaises(self.namespace["InstallFailure"]):
                             read_pin(manifest, "0.2.4")
@@ -247,15 +248,11 @@ class KilixOllamaRuntimeInstallerTests(unittest.TestCase):
         self.assertIn('configured="${PLEBIAN_OS_OLLAMA_CARRIER:-}"', remaster)
         self.assertIn("resolve to different files", remaster)
         self.assertIn("--verify-carrier \"$OLLAMA_CARRIER\"", remaster)
-        self.assertIn("/plebian-os/ollama-runtime-carrier.tar.xz", remaster)
+        self.assertNotIn("ollama-runtime-carrier.tar.xz", remaster)
         self.assertIn('install -m 0644 "$OLLAMA_MANIFEST"', remaster)
         self.assertIn("/cdrom/plebian-os/ollama-release.env", preseed)
         self.assertIn("local manifest=$PLEBIAN_OS_DATADIR/ollama-release.env", provision)
-        self.assertIn(
-            "cp /cdrom/plebian-os/ollama-runtime-carrier.tar.xz "
-            "/target/var/lib/plebian-os/payloads/ollama-runtime-carrier.tar.xz",
-            preseed,
-        )
+        self.assertNotIn("ollama-runtime-carrier.tar.xz", preseed)
         self.assertIn("--extract-carrier \"$archive\"", provision)
         self.assertIn("--closure \"$work/closure\"", provision)
         self.assertIn("systemctl enable --now plebian-os-ollama.service", provision)

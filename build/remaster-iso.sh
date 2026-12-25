@@ -1239,7 +1239,7 @@ if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
     # Optional (0.2.2 names none). When present it is the one release asset an
     # upgraded machine without the runtime downloads; keep it the canonical one.
     if [ -n "${PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL:-}" ] \
-        && ! [[ "$PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" =~ ^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-cuda-vulkan-amd64-r1)\.tar\.xz$ ]]; then
+        && ! [[ "$PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL" =~ ^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-vulkan-amd64-r1)\.tar\.xz$ ]]; then
         echo "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL must name the canonical Plebian-OS release asset" >&2
         exit 1
     fi
@@ -2375,9 +2375,6 @@ PY
 for notice in espeakng-loader-0.2.4-LICENSE espeakng-loader-0.2.4-build.txt espeakng-loader-0.2.4-build.sh; do
     install -m 0644 "$HERE/provision/bundles/$notice" "$WORK/paradee-wheels/$notice"
 done
-mkdir -p "$EXTRACT/plebian-os/paradee-wheels"
-cp -a "$WORK/paradee-wheels/." "$EXTRACT/plebian-os/paradee-wheels/"
-chmod 0644 "$EXTRACT/plebian-os/paradee-wheels/"*
 install -m 0644 "$WORK/espeak-ng-1.52.0.tar.gz" "$EXTRACT/plebian-os/espeak-ng-1.52.0.tar.gz"
 for notice in espeakng-loader-0.2.4-LICENSE espeakng-loader-0.2.4-build.txt espeakng-loader-0.2.4-build.sh; do
     install -m 0644 "$HERE/provision/bundles/$notice" "$EXTRACT/plebian-os/$notice"
@@ -2461,8 +2458,6 @@ cp "$HERE/provision/plebian-os-install-kilix-ollama-runtime" "$EXTRACT/plebian-o
 if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
     install -m 0644 "$OLLAMA_MANIFEST" \
         "$EXTRACT/plebian-os/ollama-release.env"
-    install -m 0644 "$OLLAMA_CARRIER" \
-        "$EXTRACT/plebian-os/ollama-runtime-carrier.tar.xz"
 fi
 cp "$HERE/provision/plebian-os-native-runtime" "$EXTRACT/plebian-os/"
 cp "$HERE/provision/plebian-os-qt-runtime" "$EXTRACT/plebian-os/"
@@ -2557,9 +2552,7 @@ image_cmd=(
     --payload "$EXTRACT/plebian-os/pp-ocrv6-small-det.tar:pp-ocrv6-small-det.tar"
     --payload "$EXTRACT/plebian-os/pp-ocrv6-small-rec.tar:pp-ocrv6-small-rec.tar"
     --payload-if "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz:zell-0.1.1-x86_64.tar.xz"
-    --payload-dir "$EXTRACT/plebian-os/paradee-wheels:paradee-wheels"
     --payload-dir-if "$EXTRACT/plebian-os/source-carrier:source-carrier"
-    --payload-if "$EXTRACT/plebian-os/ollama-runtime-carrier.tar.xz:ollama-runtime-carrier.tar.xz"
     --file "$EXTRACT/plebian-os/espeak-ng-1.52.0.tar.gz:/usr/share/plebian-os/notices/espeak-ng/espeak-ng-1.52.0.tar.gz"
     --untar "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:/usr/lib/kilix/paradee:onnx/paradee_int8.onnx,config.json,notices/LICENSE-apache-2.0.txt"
 )
@@ -2573,15 +2566,8 @@ python3 "$HERE/provision/install-image-models.py" \
     --paradee-wheels "$WORK/paradee-wheels"
 image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")
 if ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
-    ollama_stage_flags=()
-    if [ "${PLEBIAN_OS_RELEASE_MODE:-0}" = 0 ]; then
-        ollama_stage_flags+=(--development-carrier)
-    fi
     python3 "$HERE/build/stage-image-ollama.py" "$OLLAMA_MANIFEST" "$OLLAMA_CARRIER" \
-        "$PLEBIAN_OS_VERSION" "$WORK/image-ollama" "${ollama_stage_flags[@]}"
-    if [ -f "$WORK/image-ollama/cuda-default.conf" ]; then
-        image_cmd+=(--file "$WORK/image-ollama/cuda-default.conf:/etc/systemd/system/plebian-os-ollama.service.d/50-cuda-default.conf")
-    fi
+        "$PLEBIAN_OS_VERSION" "$WORK/image-ollama"
     python3 "$HERE/build/stage-image-pocket-converter.py" "$WORK/image-pocket-converter"
     image_cmd+=(--tree "$WORK/image-ollama/runtime:/usr/lib/plebian-os/ollama"
                 --tree "$WORK/image-ollama/doc:/usr/share/doc/ollama-runtime")
@@ -2596,6 +2582,14 @@ if [ "${PLEBIAN_OS_INSTALL_UV:-0}" = 1 ]; then
     image_cmd+=(--tree "$WORK/image-uv:/usr")
 fi
 "${image_cmd[@]}"
+# The installer gets these files from the image package, so the disc does not
+# carry a second, loose copy of them.
+for packaged_file in default-models.tar.xz basic-pitch-icassp-2022-onnx.tar.xz \
+    demucs-htdemucs-6s.tar paradee-8m-v1.2.tar en-core-web-sm-3.8.0.tar \
+    pp-ocrv6-small-det.tar pp-ocrv6-small-rec.tar espeak-ng-1.52.0.tar.gz; do
+    rm -- "$EXTRACT/plebian-os/$packaged_file"
+done
+rm -f -- "$EXTRACT"/plebian-os/neuronte-*.tar.xz
 # The image package owns these bytes now. Release the private staging trees
 # before copying the signed package repository and writing the finished ISO.
 rm -rf -- "$WORK/paradee-venv" "$WORK/paradee-wheels" "$WORK/image-ollama" \
@@ -2612,6 +2606,9 @@ echo "==> adding the pinned Debian and project dependencies"
 echo "==> signing the installer package repository"
 "$HERE/build/write-disc-apt.sh" "$pkg_debs" "$EXTRACT/plebian-os/apt"
 rm -rf -- "$pkg_debs"
+
+echo "==> storing repeated installer files once"
+python3 "$HERE/build/link-repeated-files.py" "$EXTRACT"
 
 echo "==> refreshing installer media checksums"
 python3 "$INSTALLER_BRANDER" refresh-md5 "$EXTRACT"

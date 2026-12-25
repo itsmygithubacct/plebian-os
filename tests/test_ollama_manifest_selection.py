@@ -39,7 +39,7 @@ class OllamaManifestSelectionTests(unittest.TestCase):
         cls.stage_media = cls.remaster[start:end]
         preseed = (ROOT / "preseed/preseed.cfg").read_text()
         start = preseed.index('    ollama_version="$(cat /cdrom/plebian-os/VERSION)"')
-        end = preseed.index('    if [ -f /cdrom/plebian-os/ollama-runtime-carrier.tar.xz ]', start)
+        end = preseed.index('    chown root:root /target/etc/lightdm/lightdm-gtk-greeter.conf.d;', start)
         cls.copy_media = preseed[start:end].replace("\\\n", "\n")
         cls.updater = (ROOT / "provision/plebian-os-update.sh").read_text()
         start = cls.updater.index('    install -m 0644 "$PLEBIAN_OS_DIR/VERSION" "$stage/VERSION"')
@@ -85,7 +85,8 @@ class OllamaManifestSelectionTests(unittest.TestCase):
                 result, media = self.media(fixture)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((media / "ollama-release.env").read_bytes(), fixture["manifest"].read_bytes())
-                self.assertEqual((media / "ollama-runtime-carrier.tar.xz").read_bytes(), fixture["payload"])
+                # The image package carries the runtime; the disc has no loose archive.
+                self.assertFalse((media / "ollama-runtime-carrier.tar.xz").exists())
 
     def test_remaster_never_falls_back_to_another_manifest(self):
         fixture = self.fixture("0.2.3")

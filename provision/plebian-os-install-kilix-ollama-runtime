@@ -280,25 +280,40 @@ class CarrierLayout(NamedTuple):
     notice_count: int
 
 
+# The 0.2.4 image package owns the CPU + Vulkan runtime. The CUDA build of the
+# same Ollama is a separate download, installed by plebian-os-install-ollama-cuda
+# outside dpkg. The launcher uses it only while NVIDIA's driver library is present.
+PACKAGED_GENERATION_NAME = "ollama-0.40.16-kilix-unix-vulkan-amd64-r1"
 CUDA_GENERATION_NAME = "ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1"
+CUDA_INSTALL_ROOT = Path("/usr/lib/plebian-os/ollama-cuda")
+CUDA_DRIVER_LIBRARY = Path("/usr/lib/x86_64-linux-gnu/libcuda.so.1")
 INSTALLED_MANIFEST = Path("/usr/share/plebian-os/ollama-release.env")
-CUDA_PROFILE_PATH = SYSTEMD_UNIT.parent / (SYSTEMD_UNIT.name + ".d") / "50-cuda-default.conf"
-CUDA_PROFILE_SOURCE = b"[Service]\nEnvironment=OLLAMA_VULKAN=\n"
-CUDA_WRAPPER_SOURCE = WRAPPER_SOURCE.replace(GENERATION_NAME, CUDA_GENERATION_NAME)
+PACKAGED_WRAPPER_SOURCE = f"""#!/bin/sh
+set -eu
+cuda={CUDA_INSTALL_ROOT}/{CUDA_GENERATION_NAME}/usr/bin/ollama
+if [ -x "$cuda" ] && [ -e {CUDA_DRIVER_LIBRARY} ]; then
+    # Ollama hides CUDA while its Vulkan setting is on.
+    export OLLAMA_VULKAN=
+    exec "$cuda" "$@"
+fi
+exec {INSTALL_ROOT}/{PACKAGED_GENERATION_NAME}/usr/bin/ollama "$@"
+"""
 
+PACKAGED_CARRIER_PIN = (
+    21_591_140,
+    "36da0d917dbbc7ae8751dc5ed181b5b3cc5c35c90a542e7138e9479084758101",
+)
 CUDA_CARRIER_PIN = (
     606_746_364,
     "af111a89a22ba348ea77ff3a7a810afd127b1862c090c886242b44bf6fe00ee1",
 )
-CUDA_LAYOUT_SIZE = 5_442
-CUDA_LAYOUT_SHA256 = "64d1f29496cbceacd3b91b58e0ed3fc6ee55a0deb64a5ceb3370507844052a84"
 
 
-def cuda_layout() -> CarrierLayout:
-    source = Path(__file__).with_name("ollama") / "cuda-carrier-layout.json"
+def recorded_layout(name: str, size: int, digest: str) -> CarrierLayout:
+    source = Path(__file__).with_name("ollama") / name
     if not os.path.lexists(source):
-        source = Path("/usr/share/plebian-os/ollama/cuda-carrier-layout.json")
-    values = json.loads(read_exact_file(source, size=CUDA_LAYOUT_SIZE, digest=CUDA_LAYOUT_SHA256))
+        source = Path("/usr/share/plebian-os/ollama") / name
+    values = json.loads(read_exact_file(source, size=size, digest=digest))
     values["runtime_files"] = {
         PurePosixPath(name): tuple(item) for name, item in values["runtime_files"].items()
     }
@@ -306,6 +321,20 @@ def cuda_layout() -> CarrierLayout:
         PurePosixPath(name): target for name, target in values["runtime_links"].items()
     }
     return CarrierLayout(**values)
+
+
+def packaged_layout() -> CarrierLayout:
+    return recorded_layout(
+        "vulkan-carrier-layout.json", 4_056,
+        "df07d124b21e6e0b3a699171d8e5fd51515593310dd72dcc1e1804c9d6317788",
+    )
+
+
+def cuda_layout() -> CarrierLayout:
+    return recorded_layout(
+        "cuda-carrier-layout.json", 5_442,
+        "64d1f29496cbceacd3b91b58e0ed3fc6ee55a0deb64a5ceb3370507844052a84",
+    )
 
 
 def legacy_layout() -> CarrierLayout:
@@ -532,7 +561,7 @@ def read_carrier_pin(manifest: Path, expected_version: str | None = None) -> tup
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         fail("release manifest has no valid Ollama carrier SHA-256 pin")
     parsed_size = int(size)
-    if parsed_size > MAX_CARRIER_BYTES and (parsed_size, digest) != CUDA_CARRIER_PIN:
+    if parsed_size > MAX_CARRIER_BYTES:
         fail("release carrier pin exceeds the supported archive size")
     return parsed_size, digest
 
@@ -698,8 +727,18 @@ def inspect_carrier_archive(payload: BinaryIO, layout: CarrierLayout) -> tuple[d
 
 def extract_carrier_archive(path: Path, manifest: Path, destination: Path,
                             expected_version: str | None = None) -> None:
-    expected_size, expected_hash = read_carrier_pin(manifest, expected_version)
-    layout = cuda_layout() if (expected_size, expected_hash) == CUDA_CARRIER_PIN else legacy_layout()
+    extract_pinned_carrier(path, *read_carrier_pin(manifest, expected_version), destination)
+
+
+def extract_pinned_carrier(path: Path, expected_size: int, expected_hash: str,
+                           destination: Path) -> None:
+    pin = (expected_size, expected_hash)
+    if pin == CUDA_CARRIER_PIN:
+        layout = cuda_layout()
+    elif pin == PACKAGED_CARRIER_PIN:
+        layout = packaged_layout()
+    else:
+        layout = legacy_layout()
     parent = destination.parent
     try:
         parent_info = parent.lstat()
@@ -1444,7 +1483,7 @@ def sync_public_notices(*, repair: bool, generation: Path | None = None,
         else:
             fail(f"installed release disposition is missing: {PUBLIC_RELEASE_DISPOSITION}")
     elif os.path.lexists(PUBLIC_RELEASE_DISPOSITION):
-        fail("the installed release disposition does not cover the CUDA carrier")
+        fail("the installed release disposition does not cover this runtime")
     directories = parent_directories(set(records))
     for relative in sorted(directories, key=lambda item: (len(item.parts), item.parts)):
         directory = PUBLIC_NOTICE_ROOT.joinpath(*relative.parts)
@@ -1479,28 +1518,28 @@ def sync_public_notices(*, repair: bool, generation: Path | None = None,
     return changed
 
 
-def installed_cuda_selected() -> bool:
-    return os.path.lexists(INSTALLED_MANIFEST) and read_carrier_pin(INSTALLED_MANIFEST) == CUDA_CARRIER_PIN
+def installed_packaged_selected() -> bool:
+    return (os.path.lexists(INSTALLED_MANIFEST)
+            and read_carrier_pin(INSTALLED_MANIFEST) == PACKAGED_CARRIER_PIN)
 
 
-def verify_packaged_cuda_runtime(*, prepare: bool) -> None:
+def verify_packaged_runtime(*, prepare: bool) -> None:
     if not packaged_launcher_expected():
-        fail("the CUDA runtime requires the packaged Ollama launcher")
-    generation = INSTALL_ROOT / CUDA_GENERATION_NAME
+        fail("this runtime requires the packaged Ollama launcher")
+    generation = INSTALL_ROOT / PACKAGED_GENERATION_NAME
     binary = generation / "usr/bin/ollama"
     package_names = set()
-    for path in (binary, LAUNCHER, CUDA_PROFILE_PATH):
+    for path in (binary, LAUNCHER):
         result = _command(["/usr/bin/dpkg-query", "--search", "--", str(path)], "locate image package")
         owner, separator, member = result.stdout.strip().partition(": ")
         if not separator or not owner.startswith("plebian-os-image-files+") or member != str(path):
-            fail(f"CUDA runtime path is not owned by the image package: {path}")
+            fail(f"Ollama runtime path is not owned by the image package: {path}")
         package_names.add(owner)
     if len(package_names) != 1:
-        fail("the CUDA runtime and its service profile must come from the same image package")
-    layout = cuda_layout()
+        fail("the Ollama runtime and its launcher must come from the same image package")
+    layout = packaged_layout()
     verify_generation(generation, layout=layout, generated_files={})
-    _verify_fixed_file(LAUNCHER, CUDA_WRAPPER_SOURCE.encode(), 0o755)
-    _verify_fixed_file(CUDA_PROFILE_PATH, CUDA_PROFILE_SOURCE, 0o644)
+    _verify_fixed_file(LAUNCHER, PACKAGED_WRAPPER_SOURCE.encode(), 0o755)
     sync_public_notices(repair=False, generation=generation, layout=layout)
     if prepare:
         ensure_service_assets()
@@ -1590,8 +1629,8 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="verify the installed runtime, service, and Debian package floors",
     )
-    parser.add_argument("--prepare-packaged-cuda", action="store_true",
-                        help="verify the selected CUDA image package and prepare its service account")
+    parser.add_argument("--prepare-packaged", action="store_true",
+                        help="verify the selected image package runtime and prepare its service account")
     parser.add_argument("--manifest", type=Path, help="selected release manifest for carrier operations")
     parser.add_argument("--expected-version", help="require the manifest's exact numeric OS version")
     parser.add_argument("--check-manifest", action="store_true",
@@ -1608,14 +1647,14 @@ def main(argv: list[str] | None = None) -> int:
         args.closure is not None,
         args.dry_run,
         args.verify,
-        args.prepare_packaged_cuda,
+        args.prepare_packaged,
         args.check_manifest,
         args.verify_carrier is not None,
         args.extract_carrier is not None,
     )) != 1:
         print(
             "plebian-os-install-kilix-ollama-runtime: choose exactly one of "
-            "--closure PATH, --dry-run, --verify, --prepare-packaged-cuda, --verify-carrier PATH, "
+            "--closure PATH, --dry-run, --verify, --prepare-packaged, --verify-carrier PATH, "
             "--extract-carrier PATH, or --check-manifest",
             file=sys.stderr,
         )
@@ -1654,17 +1693,17 @@ def main(argv: list[str] | None = None) -> int:
             extract_carrier_archive(args.extract_carrier, args.manifest, args.destination, args.expected_version)
             print(f"extracted verified Ollama runtime closure to {args.destination}")
             return 0
-        if args.verify or args.prepare_packaged_cuda:
+        if args.verify or args.prepare_packaged:
             verify_platform()
             verify_packages()
-            if installed_cuda_selected():
-                if args.prepare_packaged_cuda and os.geteuid() != 0:
+            if installed_packaged_selected():
+                if args.prepare_packaged and os.geteuid() != 0:
                     fail("preparing the packaged runtime requires root")
-                verify_packaged_cuda_runtime(prepare=args.prepare_packaged_cuda)
-                print(CUDA_GENERATION_NAME if args.prepare_packaged_cuda else f"verified {LAUNCHER}")
+                verify_packaged_runtime(prepare=args.prepare_packaged)
+                print(PACKAGED_GENERATION_NAME if args.prepare_packaged else f"verified {LAUNCHER}")
                 return 0
-            if args.prepare_packaged_cuda:
-                fail("the installed manifest does not select the packaged CUDA runtime")
+            if args.prepare_packaged:
+                fail("the installed manifest does not select the packaged runtime")
             verify_generation()
             verify_launcher()
             verify_service_assets()

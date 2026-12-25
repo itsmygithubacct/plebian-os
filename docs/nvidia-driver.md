@@ -19,6 +19,23 @@ sudo reboot
 plebian-os-nvidia-driver --status     # verify; also try nvidia-smi
 ```
 
+## CUDA for local models
+
+Ollama on the disc runs on the CPU and, through Vulkan, on most GPUs. Once
+NVIDIA's driver is installed you can add the CUDA build of the same version:
+
+```sh
+sudo plebian-os-install-ollama-cuda            # downloads 607 MB, once
+sudo plebian-os-install-ollama-cuda --remove   # go back to the disc's build
+```
+
+It needs 2.5 GB of free space while installing and keeps about 1 GB. Ollama
+uses it only while NVIDIA's driver is installed. The archive contains NVIDIA's
+CUDA runtime, cuBLAS and cuBLASLt libraries, unmodified, under the NVIDIA End
+User License Agreement. The licence text is installed with them.
+
+## Going back to nouveau
+
 `sudo plebian-os-nvidia-driver --rollback` purges the driver and returns the
 machine to nouveau.
 

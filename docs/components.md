@@ -91,6 +91,7 @@ Release assets fetched by checksum on first boot:
 | EnCodec converter bundle | [kilix-encodec](https://github.com/itsmygithubacct/kilix-encodec#readme) release `converters-0.2.2-test.1` | the 24 kHz and 48 kHz converter runtimes, installed into `/usr/lib/plebian-os/kilix-encodec/` by the root helper `plebian-os-install-encodec-converter`; a required step |
 | Qt runtime bundle | plebian-os release `qt-runtime-rc6` | Qt libraries for the applications that need them |
 | diarization converter (optional) | [kilix-transcribe](https://github.com/itsmygithubacct/kilix-transcribe#readme) release `rc6-diarization-converter-20261014` | conversion software for speaker diarization, installed by the root helper `plebian-os-install-diarization-converter`; no models |
+| Ollama CUDA build (optional) | plebian-os release `v0.2.4`, `ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1.tar.xz` | the CUDA build of the packaged Ollama 0.40.16, with NVIDIA's CUDA runtime, cuBLAS and cuBLASLt libraries unmodified, installed by the root helper `plebian-os-install-ollama-cuda`; no models |
 
 ## 4. Installed at first boot at pins held in Kilix or Pleb
 

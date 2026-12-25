@@ -78,7 +78,7 @@ play offline. To start setup in a terminal, run
 
 | | |
 |---|---|
-| Latest release | Plebian-OS 0.2.4 for Debian 13, AMD64: [release page](https://github.com/itsmygithubacct/plebian-os/releases/tag/v0.2.4) with the installer ISO (about 4.4 GiB) and `SHA256SUMS`, [release notes and known issues](releases/0.2.4-notes.md) |
+| Latest release | Plebian-OS 0.2.4 for Debian 13, AMD64: [release page](https://github.com/itsmygithubacct/plebian-os/releases/tag/v0.2.4) with the installer ISO (about 1.8 GiB) and `SHA256SUMS`, [release notes and known issues](releases/0.2.4-notes.md) |
 | Previous release | Plebian-OS 0.2.3: [release page](https://github.com/itsmygithubacct/plebian-os/releases/tag/v0.2.3) |
 | Reproducing a release | the immutable `vX.Y.Z` tag and its `releases/X.Y.Z.env` manifest ([RELEASING.md](RELEASING.md)) |
 
@@ -146,7 +146,7 @@ default model archive pinned in
 first-use download, and a build that names an archive for it is refused.
 
 ```sh
-export PLEBIAN_OS_OLLAMA_CARRIER=/path/to/ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1.tar.xz
+export PLEBIAN_OS_OLLAMA_CARRIER=/path/to/ollama-0.40.16-kilix-unix-vulkan-amd64-r1.tar.xz
 export PLEBIAN_OS_DEFAULT_MODELS_BUNDLE=/path/to/default-models-0221.tar.xz
 build/remaster-iso.sh                       # writes the installer ISO
 build/make-usb.sh --list                    # find the USB stick
@@ -254,9 +254,10 @@ Plebian-OS 0.2.4 selects, through [`releases/0.2.4.env`](releases/0.2.4.env):
   Kilix 95, kilix-tui-utils (Kilix TUI desktop, Temps, Memory, Music), tmux-tui
   and tmux-cli, Kilix Secrets, and the kilix-needle application behind
   `kilix ask`.
-- **Local inference:** the Ollama 0.40.16 CPU, CUDA and Vulkan runtime, embedded in
+- **Local inference:** the Ollama 0.40.16 CPU and Vulkan runtime, embedded in
   the ISO and run as `plebian-os-ollama.service` on `127.0.0.1:11434`, with no
-  model weights.
+  model weights. With NVIDIA's own driver, `sudo plebian-os-install-ollama-cuda`
+  adds the CUDA build (607 MB, downloaded once).
 - **Models in the 0.2.4 image:** the nine-model default bundle, Basic Pitch,
   Demucs, the Paradee voice with its English language data, and the PP-OCRv6
   page OCR models. First-boot setup installs them from the disc and downloads

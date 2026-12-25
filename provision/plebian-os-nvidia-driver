@@ -435,6 +435,8 @@ do_install() {
   say "    reboot"
   say ""
   say "  Afterwards:  $SCRIPT_NAME --status   and   nvidia-smi"
+  say "  To run local models with CUDA (607 MB download, once):"
+  say "    sudo plebian-os-install-ollama-cuda"
 }
 
 do_status() {

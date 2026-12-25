@@ -1951,9 +1951,7 @@ class OwnedImagePackage(unittest.TestCase):
             '--payload "$EXTRACT/plebian-os/default-models.tar.xz:default-models.tar.xz"',
             '--payload "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:paradee-8m-v1.2.tar"',
             '--payload-if "$EXTRACT/plebian-os/zell-0.1.1-x86_64.tar.xz:zell-0.1.1-x86_64.tar.xz"',
-            '--payload-dir "$EXTRACT/plebian-os/paradee-wheels:paradee-wheels"',
             '--payload-dir-if "$EXTRACT/plebian-os/source-carrier:source-carrier"',
-            '--payload-if "$EXTRACT/plebian-os/ollama-runtime-carrier.tar.xz:ollama-runtime-carrier.tar.xz"',
             '--file "$EXTRACT/plebian-os/espeak-ng-1.52.0.tar.gz:/usr/share/plebian-os/notices/espeak-ng/espeak-ng-1.52.0.tar.gz"',
             '--untar "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:/usr/lib/kilix/paradee:'
             'onnx/paradee_int8.onnx,config.json,notices/LICENSE-apache-2.0.txt"',
@@ -1995,11 +1993,7 @@ class OwnedImagePackage(unittest.TestCase):
                 "rm -f /target/etc/apt/sources.list.d/plebian-os-installer.list"
             ),
         )
-        self.assertIn(
-            "cp /cdrom/plebian-os/paradee-8m-v1.2.tar "
-            "/target/var/lib/plebian-os/payloads/paradee-8m-v1.2.tar",
-            preseed,
-        )
+        self.assertNotIn("paradee-8m-v1.2.tar", preseed)
         self.assertIn(
             "cp /cdrom/plebian-os/identity-profile "
             "/target/etc/plebian-os/identity-profile || exit 1",

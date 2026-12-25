@@ -6,6 +6,14 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
 ## [0.2.4] — 2026-12-25
 
+- The installer ISO is smaller. It carries each model and voice file once,
+  inside the image package, and stores repeated Debian packages once. The
+  Paradee voice is installed ready to use, so its Python wheels are no longer
+  on the disc.
+- Ollama 0.40.16 replaces 0.32.14. The disc carries the CPU and Vulkan build.
+  On a machine with NVIDIA's own driver, `sudo plebian-os-install-ollama-cuda`
+  downloads the CUDA build of the same version (607 MB) and Ollama then uses
+  it. `--remove` goes back to the build from the disc.
 - A new Codex pane is reported ready before its first message, and Kilix reads
   the session logs current Codex versions write.
 - A packaged install now installs the models the disc carries. First boot

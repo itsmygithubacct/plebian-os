@@ -1086,8 +1086,7 @@ class ParadeeUpgradeTests(unittest.TestCase):
                 rows)
         source = self.espeak['filename']
         source_dest = str(installer.ESPEAK_DOCS / source)
-        self.assertIn(
-            'cp /cdrom/plebian-os/' + source + ' /target' + source_dest, preseed)
+        self.assertNotIn(source, preseed)
         self.assertIn(
             '--file "$EXTRACT/plebian-os/' + source + ':' + source_dest + '"',
             remaster)
@@ -1962,9 +1961,9 @@ class ImageWiringTests(unittest.TestCase):
             update)
         self.assertIn('test_fail_after_boundary image-models', update)
         self.assertIn(
-            'cp /cdrom/plebian-os/basic-pitch-icassp-2022-onnx.tar.xz '
-            '/target/var/lib/plebian-os/payloads/basic-pitch-icassp-2022-onnx.tar.xz',
-            preseed)
+            '--payload "$EXTRACT/plebian-os/basic-pitch-icassp-2022-onnx.tar.xz:'
+            'basic-pitch-icassp-2022-onnx.tar.xz"', remaster)
+        self.assertNotIn('basic-pitch-icassp-2022-onnx.tar.xz', preseed)
         self.assertIn(
             'install -m 0644 "$HERE/provision/bundles/basic-pitch-icassp-2022-onnx.tar.xz"',
             remaster)
@@ -1973,12 +1972,9 @@ class ImageWiringTests(unittest.TestCase):
             remaster.index('"$EXTRACT/plebian-os/basic-pitch-icassp-2022-onnx.tar.xz"'))
 
     def test_demucs_travels_from_the_build_to_the_installed_system(self):
-        preseed = (ROOT / 'preseed/preseed.cfg').read_text()
         remaster = (ROOT / 'build/remaster-iso.sh').read_text()
         self.assertIn(
-            'cp /cdrom/plebian-os/demucs-htdemucs-6s.tar '
-            '/target/var/lib/plebian-os/payloads/demucs-htdemucs-6s.tar', preseed)
-        self.assertIn('chmod 0644 /target/var/lib/plebian-os/payloads/demucs-htdemucs-6s.tar', preseed)
+            '--payload "$EXTRACT/plebian-os/demucs-htdemucs-6s.tar:demucs-htdemucs-6s.tar"', remaster)
         self.assertEqual(installer.SHARED_BASIC_PITCH / _demucs_pin()['filename'],
                          Path('/var/lib/plebian-os/payloads/demucs-htdemucs-6s.tar'))
         staged = remaster.index('install -m 0644 "$DEMUCS_MODEL_BUNDLE" '
@@ -1995,7 +1991,6 @@ class ImageWiringTests(unittest.TestCase):
         self.assertLess(remaster.index('WORK="$(mktemp -d'), download)
 
     def test_page_ocr_travels_from_the_build_to_the_installed_system(self):
-        preseed = (ROOT / 'preseed/preseed.cfg').read_text()
         remaster = (ROOT / 'build/remaster-iso.sh').read_text()
         self.assertIn('build_pp_ocr_bundle() {', remaster)
         download = remaster.index('_bounded_download "$bytes" 600 "$files/$name"')
@@ -2007,10 +2002,7 @@ class ImageWiringTests(unittest.TestCase):
             with self.subTest(asset=asset_id):
                 self.assertEqual(installer.SHARED_BASIC_PITCH / _pp_ocr_pin(asset_id)['filename'],
                                  Path(f'/var/lib/plebian-os/payloads/{asset_id}.tar'))
-                self.assertIn(
-                    f'cp /cdrom/plebian-os/{asset_id}.tar /target/var/lib/plebian-os/payloads/{asset_id}.tar',
-                    preseed)
-                self.assertIn(f'chmod 0644 /target/var/lib/plebian-os/payloads/{asset_id}.tar', preseed)
+                self.assertIn(f'--payload "$EXTRACT/plebian-os/{asset_id}.tar:{asset_id}.tar"', remaster)
                 # A supplied archive is checked early; a built one is checked
                 # again before staging.
                 self.assertIn(f'{variable}="${{PLEBIAN_OS_{variable}:-}}"', remaster)
@@ -2025,20 +2017,18 @@ class ImageWiringTests(unittest.TestCase):
         preseed = (ROOT / 'preseed/preseed.cfg').read_text()
         remaster = (ROOT / 'build/remaster-iso.sh').read_text()
         provision = (ROOT / 'provision/plebian-os-provision.sh').read_text()
+        for name in ('paradee-8m-v1.2.tar', 'en-core-web-sm-3.8.0.tar'):
+            self.assertIn(f'--payload "$EXTRACT/plebian-os/{name}:{name}"', remaster)
+            self.assertNotIn(name, preseed)
         self.assertIn(
-            'cp /cdrom/plebian-os/paradee-8m-v1.2.tar '
-            '/target/var/lib/plebian-os/payloads/paradee-8m-v1.2.tar', preseed)
-        self.assertIn(
-            'tar -x -C /target/usr/lib/kilix/paradee -f /cdrom/plebian-os/paradee-8m-v1.2.tar '
-            'onnx/paradee_int8.onnx config.json notices/LICENSE-apache-2.0.txt', preseed)
-        self.assertIn(
-            'cp /cdrom/plebian-os/en-core-web-sm-3.8.0.tar '
-            '/target/var/lib/plebian-os/payloads/en-core-web-sm-3.8.0.tar', preseed)
-        self.assertIn(
-            'cp -a /cdrom/plebian-os/paradee-wheels/. '
-            '/target/var/lib/plebian-os/payloads/paradee-wheels/', preseed)
+            '--untar "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:/usr/lib/kilix/paradee:'
+            'onnx/paradee_int8.onnx,config.json,notices/LICENSE-apache-2.0.txt"', remaster)
+        # The image package installs the finished Python environment, so the
+        # disc carries no wheels.
+        self.assertIn('image_cmd+=(--tree "$WORK/paradee-venv:/usr/lib/kilix/pd")', remaster)
+        self.assertNotIn('$EXTRACT/plebian-os/paradee-wheels', remaster)
+        self.assertNotIn('paradee-wheels', preseed)
         self.assertIn('--verify-paradee-wheels "$WORK/paradee-wheels"', remaster)
-        self.assertIn('"$EXTRACT/plebian-os/paradee-wheels/"', remaster)
         download = remaster.index('_bounded_download "$paradee_onnx_bytes" 1800 "$WORK/paradee_int8.onnx"')
         built = remaster.index('--build-paradee-archive "$PARADEE_MODEL_BUNDLE"')
         checked = remaster.rindex('--paradee "$PARADEE_MODEL_BUNDLE"')
@@ -2094,9 +2084,6 @@ class ImageWiringTests(unittest.TestCase):
         self.assertEqual(source['sha256'],
                          'bb4338102ff3b49a81423da8a1a158b420124b055b60fa76cfb4b18677130a23')
         self.assertIn('espeak-ng source size or checksum mismatch', remaster)
-        self.assertIn(
-            'cp /cdrom/plebian-os/espeak-ng-1.52.0.tar.gz '
-            '/target/usr/share/plebian-os/notices/espeak-ng/espeak-ng-1.52.0.tar.gz', preseed)
         install_map = (ROOT / 'debian/install-map').read_text()
         for notice in (
             'espeakng-loader-0.2.4-LICENSE',

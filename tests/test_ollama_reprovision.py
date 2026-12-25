@@ -139,8 +139,8 @@ class OllamaReprovisionTests(unittest.TestCase):
             "case \" $* \" in\n"
             "  *\" --verify \"*) printf 'verify\\n' >>\"$FIXTURE_CALLS\"; "
             "    [ -f \"$FIXTURE_VERIFY_OK\" ] ;;\n"
-            "  *\" --prepare-packaged-cuda \"*) printf 'prepare\\n' >>\"$FIXTURE_CALLS\"; "
-            "    printf '%s\\n' 'ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1' ;;\n"
+            "  *\" --prepare-packaged \"*) printf 'prepare\\n' >>\"$FIXTURE_CALLS\"; "
+            "    printf '%s\\n' 'ollama-0.40.16-kilix-unix-vulkan-amd64-r1' ;;\n"
             "  *\" --extract-carrier \"*) printf 'extract\\n' >>\"$FIXTURE_CALLS\"; exit 0 ;;\n"
             "  *\" --closure \"*) printf 'closure\\n' >>\"$FIXTURE_CALLS\"; exit 0 ;;\n"
             "  *) echo \"unexpected python3 fixture command: $*\" >&2; exit 99 ;;\n"
@@ -221,14 +221,14 @@ class OllamaReprovisionTests(unittest.TestCase):
                 2,
             )
 
-    def test_packaged_cuda_starts_once_and_reuses_its_receipt(self):
+    def test_packaged_runtime_starts_once_and_reuses_its_receipt(self):
         with tempfile.TemporaryDirectory() as td:
             fixture = self.make_fixture(Path(td), with_carrier=False)
-            generation = "ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1"
+            generation = "ollama-0.40.16-kilix-unix-vulkan-amd64-r1"
             fixture["prelude"] = fixture["prelude"].replace("PLEBIAN_OS_VERSION=0.2.2", "PLEBIAN_OS_VERSION=0.2.4")
             (fixture["archive"].parent / "ollama-release.env").write_text(
                 "PLEBIAN_OS_VERSION=0.2.4\n"
-                "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES=606746364\n"
+                "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES=21591140\n"
                 f"PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256={'a' * 64}\n"
                 "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL="
                 f"https://github.com/itsmygithubacct/plebian-os/releases/download/v0.2.4-rc1/{generation}.tar.xz\n"

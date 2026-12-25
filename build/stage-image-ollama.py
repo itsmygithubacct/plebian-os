@@ -14,20 +14,16 @@ def main() -> None:
     parser.add_argument("archive", type=Path)
     parser.add_argument("version")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--development-carrier", action="store_true",
-                        help="allow the unapproved CUDA carrier on development media")
     args = parser.parse_args()
 
     helper = Path(__file__).resolve().parents[1] / "provision/plebian-os-install-kilix-ollama-runtime"
     runtime = runpy.run_path(str(helper))
     pin = runtime["read_carrier_pin"](args.manifest, args.version)
-    cuda = pin == runtime["CUDA_CARRIER_PIN"]
-    if cuda and not args.development_carrier:
-        parser.error("the CUDA carrier is awaiting release approval")
-    if cuda:
-        name = runtime["CUDA_GENERATION_NAME"]
-        wrapper = runtime["CUDA_WRAPPER_SOURCE"]
-        layout = runtime["cuda_layout"]()
+    packaged = pin == runtime["PACKAGED_CARRIER_PIN"]
+    if packaged:
+        name = runtime["PACKAGED_GENERATION_NAME"]
+        wrapper = runtime["PACKAGED_WRAPPER_SOURCE"]
+        layout = runtime["packaged_layout"]()
         generated = {}
     else:
         name = runtime["GENERATION_NAME"]
@@ -51,9 +47,7 @@ def main() -> None:
         doc_tree = args.output / "doc"
         shutil.copytree(generation / runtime["NOTICE_ROOT"], doc_tree / "notices")
         shutil.copyfile(generation / runtime["BUILD_CLOSURE"], doc_tree / "BUILD-CLOSURE")
-        if cuda:
-            (args.output / "cuda-default.conf").write_bytes(runtime["CUDA_PROFILE_SOURCE"])
-        else:
+        if not packaged:
             (doc_tree / "RELEASE-DISPOSITION").write_text(
                 runtime["RELEASE_DISPOSITION_SOURCE"], encoding="ascii"
             )

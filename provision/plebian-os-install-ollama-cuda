@@ -1,0 +1,128 @@
+#!/usr/bin/python3 -IB
+"""Download and install the CUDA build of Plebian-OS's Ollama.
+
+The disc carries Ollama for the CPU and for Vulkan. This optional command adds
+the CUDA build for machines that use NVIDIA's own driver. It downloads one
+pinned archive, once, and carries no models. The archive contains three NVIDIA
+libraries, unmodified, under the NVIDIA CUDA Toolkit licence, whose text is
+installed beside them.
+"""
+
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+
+HELPER = "plebian-os-install-kilix-ollama-runtime"
+RUNTIME = runpy.run_path(str(Path(__file__).resolve().with_name(HELPER)))
+SIZE, SHA256 = RUNTIME["CUDA_CARRIER_PIN"]
+NAME = RUNTIME["CUDA_GENERATION_NAME"]
+ROOT = RUNTIME["CUDA_INSTALL_ROOT"]
+DRIVER = RUNTIME["CUDA_DRIVER_LIBRARY"]
+URL = f"https://github.com/itsmygithubacct/plebian-os/releases/download/v0.2.4/{NAME}.tar.xz"
+# The archive, the verifier's private copy of it, and the unpacked runtime.
+FREE_BYTES = 2_500_000_000
+fail = RUNTIME["fail"]
+
+
+def verify(generation: Path) -> None:
+    RUNTIME["verify_generation"](generation, layout=RUNTIME["cuda_layout"](), generated_files={})
+
+
+def download(archive: Path) -> None:
+    print(f"Downloading {SIZE:,} bytes from {URL}", flush=True)
+    progress = ["--progress-bar"] if os.isatty(2) else ["--silent", "--show-error"]
+    subprocess.run([
+        "/usr/bin/prlimit", f"--fsize={SIZE}:{SIZE}", "--",
+        "/usr/bin/curl", "--disable", "--fail", "--location", *progress,
+        "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5",
+        "--connect-timeout", "20", "--speed-limit", "10000", "--speed-time", "60",
+        "--max-filesize", str(SIZE), "--output", str(archive), "--url", URL,
+    ], check=True)
+
+
+def restart_service() -> None:
+    subprocess.run(["/usr/bin/systemctl", "try-restart", RUNTIME["SERVICE_NAME"]], check=True)
+
+
+def install(archive: Path | None) -> None:
+    generation = ROOT / NAME
+    # The caller holds the lock, so these are left from an interrupted run.
+    for stale in (*ROOT.glob(".install-*"), *ROOT.glob(".remove-*")):
+        shutil.rmtree(stale)
+    if os.path.lexists(generation):
+        try:
+            verify(generation)
+        except (RUNTIME["InstallFailure"], OSError) as error:
+            print(f"The installed CUDA runtime is damaged ({error}). Replacing it.", flush=True)
+        else:
+            print("The CUDA runtime is already installed and verified.")
+            return
+    if shutil.disk_usage(ROOT).free < FREE_BYTES:
+        fail(f"at least {FREE_BYTES / 1e9:.1f} GB of free space is needed while installing")
+    with tempfile.TemporaryDirectory(prefix=".install-", dir=ROOT) as temporary:
+        work = Path(temporary)
+        if archive is None:
+            archive = work / "carrier.tar.xz"
+            download(archive)
+        print("Checking and unpacking the archive", flush=True)
+        staged = work / "runtime"
+        RUNTIME["extract_pinned_carrier"](archive, SIZE, SHA256, staged)
+        staged.chmod(0o755)
+        verify(staged)
+        if os.path.lexists(generation):
+            generation.rename(work / "damaged")
+        staged.rename(generation)
+    restart_service()
+    print("Installed. Ollama now uses CUDA while NVIDIA's driver is installed.")
+    print(f"Licence texts: {generation / RUNTIME['NOTICE_ROOT']}")
+
+
+def remove() -> None:
+    generation = ROOT / NAME
+    if not os.path.lexists(generation):
+        print("The CUDA runtime is not installed.")
+        return
+    with tempfile.TemporaryDirectory(prefix=".remove-", dir=ROOT) as temporary:
+        generation.rename(Path(temporary) / "runtime")
+        restart_service()
+    print("Removed. Ollama uses the CPU and Vulkan runtime.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--archive", type=Path, help="use a local copy of the exact pinned archive")
+    action.add_argument("--remove", action="store_true", help="remove the CUDA build again")
+    action.add_argument("--dry-run", action="store_true", help="show what would be downloaded")
+    args = parser.parse_args()
+    if args.dry_run:
+        print(f"{URL}\nbytes={SIZE} sha256={SHA256}\nInstall at {ROOT / NAME}\nNo model weights.")
+        return
+    if os.geteuid() != 0:
+        fail("run this command with sudo")
+    RUNTIME["verify_platform"]()
+    if not args.remove:
+        if not DRIVER.exists():
+            fail("NVIDIA's driver is not installed. First run: sudo plebian-os-nvidia-driver --install")
+        try:
+            RUNTIME["_verify_fixed_file"](
+                RUNTIME["LAUNCHER"], RUNTIME["PACKAGED_WRAPPER_SOURCE"].encode(), 0o755)
+        except (RUNTIME["InstallFailure"], OSError):
+            fail("this machine does not use the Ollama runtime from the Plebian-OS 0.2.4 image")
+    RUNTIME["ensure_root_path"](ROOT, final_mode=0o755)
+    lock = os.open(ROOT / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    remove() if args.remove else install(args.archive)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RUNTIME["InstallFailure"], OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"plebian-os-install-ollama-cuda: {error}")
