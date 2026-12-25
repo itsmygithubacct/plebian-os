@@ -830,9 +830,20 @@ ollama_verify_carrier_pins() {
         || die "$label SHA-256 does not match the $PLEBIAN_OS_VERSION release manifest: $carrier"
 }
 
-# Return success only when a carrier-free retry can take the install step's
-# installed-runtime fast path. A missing Python interpreter or any mismatch
-# leaves the caller to report the ordinary missing-carrier error.
+# Succeed when the manifest selects the runtime that the image package supplies
+# and that package's files verify. The service, its account and the receipt may
+# not exist yet: the install step creates them, and needs no archive.
+ollama_packaged_runtime_ready() {
+    local installer="$1" manifest="$2" generation
+    generation="$(ollama_carrier_generation_from_manifest "$manifest")"
+    [ "$generation" = ollama-0.40.16-kilix-unix-vulkan-amd64-r1 ] || return 1
+    [ "$(python3 "$installer" --verify-package 2>/dev/null)" = "$generation" ]
+}
+
+# Return success only when provisioning needs no archive: the image package
+# supplies the runtime, or the install step can take its installed-runtime
+# fast path. A missing Python interpreter or any mismatch leaves the caller to
+# report the ordinary missing-carrier error.
 ollama_installed_runtime_matches_manifest() {
     local manifest="$1"
     local installed_helper=$PLEBIAN_OS_SBINDIR/plebian-os-install-kilix-ollama-runtime
@@ -856,6 +867,10 @@ ollama_installed_runtime_matches_manifest() {
     if ! command -v python3 >/dev/null 2>&1; then
         OLLAMA_PREFLIGHT_RETRY_REASON="python3 is unavailable to verify the installed runtime"
         return 1
+    fi
+    if ollama_packaged_runtime_ready "$installed_helper" "$manifest"; then
+        OLLAMA_PREFLIGHT_RETRY_REASON=""
+        return 0
     fi
     if ! python3 "$installed_helper" --verify >/dev/null 2>&1; then
         OLLAMA_PREFLIGHT_RETRY_REASON="installed Ollama runtime verification failed"
@@ -998,13 +1013,13 @@ preflight_ollama_carrier() {
         if [ -n "$carrier_source" ]; then
             log "offline Ollama carrier preflight passed for release $PLEBIAN_OS_VERSION"
         else
-            log "verified installed Ollama runtime and receipt permit a carrier-free retry for release $PLEBIAN_OS_VERSION"
+            log "the verified installed Ollama runtime for release $PLEBIAN_OS_VERSION needs no separate archive"
         fi
         echo "    + verify release manifest: $manifest_source"
         if [ -n "$carrier_source" ]; then
             echo "    + verify carrier: $carrier_source"
         else
-            echo "    + verify the installed runtime and carrier receipt; no archive is required"
+            echo "    + verify the installed runtime; no archive is required"
         fi
         [ "$manifest_needs_stage" = 1 ] \
             && echo "    + stage release manifest as root:root mode 0644 at $manifest_target"
@@ -1051,7 +1066,7 @@ preflight_ollama_carrier() {
         ollama_verify_carrier_pins "$manifest_target" "$carrier_target" "staged Ollama carrier"
         log "offline Ollama carrier and release manifest are ready before provisioning changes"
     else
-        log "verified installed Ollama runtime and receipt permit a carrier-free retry before provisioning changes"
+        log "the verified installed Ollama runtime needs no separate archive"
     fi
 }
 
@@ -8355,8 +8370,10 @@ ollama_download_carrier() {
 # shipped) or whose runtime no longer verifies.
 #   1. installed runtime verifies and its receipt matches the manifest: the
 #      service is enabled and started, nothing is read or downloaded;
-#   2. otherwise a retained carrier that verifies is installed;
-#   3. otherwise the manifest's pinned URL is downloaded into private root
+#   2. otherwise a runtime that the image package supplies is prepared, and
+#      nothing is downloaded;
+#   3. otherwise a retained carrier that verifies is installed;
+#   4. otherwise the manifest's pinned URL is downloaded into private root
 #      storage, held to the pinned size, checked for size and SHA-256, retained
 #      and installed.
 # A carrier that cannot be downloaded (or a manifest that names no URL) changes
@@ -8388,6 +8405,11 @@ install_ollama_runtime_for_update() {
 
     if python3 "$installer" --verify >/dev/null 2>&1 \
         && ollama_carrier_receipt_matches_manifest "$receipt" "$manifest"; then
+        install_ollama_runtime_from_carrier
+        return 0
+    fi
+
+    if ollama_packaged_runtime_ready "$installer" "$manifest"; then
         install_ollama_runtime_from_carrier
         return 0
     fi

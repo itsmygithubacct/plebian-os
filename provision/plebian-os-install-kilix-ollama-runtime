@@ -1523,7 +1523,8 @@ def installed_packaged_selected() -> bool:
             and read_carrier_pin(INSTALLED_MANIFEST) == PACKAGED_CARRIER_PIN)
 
 
-def verify_packaged_runtime(*, prepare: bool) -> None:
+def verify_packaged_files() -> None:
+    """Check the image package's runtime, launcher and notices, but no account or service."""
     if not packaged_launcher_expected():
         fail("this runtime requires the packaged Ollama launcher")
     generation = INSTALL_ROOT / PACKAGED_GENERATION_NAME
@@ -1541,6 +1542,10 @@ def verify_packaged_runtime(*, prepare: bool) -> None:
     verify_generation(generation, layout=layout, generated_files={})
     _verify_fixed_file(LAUNCHER, PACKAGED_WRAPPER_SOURCE.encode(), 0o755)
     sync_public_notices(repair=False, generation=generation, layout=layout)
+
+
+def verify_packaged_runtime(*, prepare: bool) -> None:
+    verify_packaged_files()
     if prepare:
         ensure_service_assets()
         ensure_ollama_account()
@@ -1631,6 +1636,8 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--prepare-packaged", action="store_true",
                         help="verify the selected image package runtime and prepare its service account")
+    parser.add_argument("--verify-package", action="store_true",
+                        help="verify the runtime files supplied by the selected image package")
     parser.add_argument("--manifest", type=Path, help="selected release manifest for carrier operations")
     parser.add_argument("--expected-version", help="require the manifest's exact numeric OS version")
     parser.add_argument("--check-manifest", action="store_true",
@@ -1648,13 +1655,14 @@ def main(argv: list[str] | None = None) -> int:
         args.dry_run,
         args.verify,
         args.prepare_packaged,
+        args.verify_package,
         args.check_manifest,
         args.verify_carrier is not None,
         args.extract_carrier is not None,
     )) != 1:
         print(
             "plebian-os-install-kilix-ollama-runtime: choose exactly one of "
-            "--closure PATH, --dry-run, --verify, --prepare-packaged, --verify-carrier PATH, "
+            "--closure PATH, --dry-run, --verify, --prepare-packaged, --verify-package, --verify-carrier PATH, "
             "--extract-carrier PATH, or --check-manifest",
             file=sys.stderr,
         )
@@ -1692,6 +1700,13 @@ def main(argv: list[str] | None = None) -> int:
                 fail("carrier extraction must run as root")
             extract_carrier_archive(args.extract_carrier, args.manifest, args.destination, args.expected_version)
             print(f"extracted verified Ollama runtime closure to {args.destination}")
+            return 0
+        if args.verify_package:
+            verify_platform()
+            if not installed_packaged_selected():
+                fail("the installed manifest does not select the packaged runtime")
+            verify_packaged_files()
+            print(PACKAGED_GENERATION_NAME)
             return 0
         if args.verify or args.prepare_packaged:
             verify_platform()

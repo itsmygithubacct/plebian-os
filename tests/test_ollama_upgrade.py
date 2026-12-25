@@ -56,6 +56,9 @@ def load_image_models():
     return module
 
 
+PACKAGED = "ollama-0.40.16-kilix-unix-vulkan-amd64-r1"
+
+
 class Fixture:
     """A scratch root with the deployed OS layer an upgrade leaves behind."""
 
@@ -77,6 +80,7 @@ class Fixture:
         self.installer = self.root / "usr/sbin/plebian-os-install-kilix-ollama-runtime"
         self.calls = self.tmp / "calls"
         self.verify_ok = self.tmp / "verify-ok"
+        self.package_ok = self.tmp / "package-ok"
         self.served = self.tmp / "served"
         self.curl_fail = self.tmp / "curl-fail"
         self.closure_fail = self.tmp / "closure-fail"
@@ -118,6 +122,8 @@ class Fixture:
             'for a; do case "$prev" in --verify-carrier|--extract-carrier) target="$a" ;; esac; prev="$a"; done\n'
             'case " $* " in\n'
             '  *" --verify "*) echo verify >>"$FIXTURE_CALLS"; [ -f "$FIXTURE_VERIFY_OK" ] ;;\n'
+            '  *" --verify-package "*) echo verify-package >>"$FIXTURE_CALLS"; [ -f "$FIXTURE_PACKAGE_OK" ] && echo "$PACKAGED" ;;\n'
+            '  *" --prepare-packaged "*) echo prepare >>"$FIXTURE_CALLS"; echo "$PACKAGED" ;;\n'
             '  *" --verify-carrier "*) echo "verify-carrier $target" >>"$FIXTURE_CALLS"; verify_file "$target" ;;\n'
             '  *" --extract-carrier "*) echo extract >>"$FIXTURE_CALLS"; verify_file "$target" ;;\n'
             '  *" --closure "*) echo closure >>"$FIXTURE_CALLS"; [ ! -e "$FIXTURE_CLOSURE_FAIL" ] || exit 1;\n'
@@ -161,6 +167,8 @@ class Fixture:
             "FIXTURE_ROOT": str(self.root),
             "FIXTURE_CALLS": str(self.calls),
             "FIXTURE_VERIFY_OK": str(self.verify_ok),
+            "FIXTURE_PACKAGE_OK": str(self.package_ok),
+            "PACKAGED": PACKAGED,
             "FIXTURE_SERVED": str(self.served),
             "FIXTURE_CURL_FAIL": str(self.curl_fail),
             "FIXTURE_CLOSURE_FAIL": str(self.closure_fail),
@@ -250,6 +258,17 @@ class ProvisionerUpdateStepTests(unittest.TestCase):
         fx.served.write_bytes(fx.payload)
         self.assert_installed_from(fx, fx.run_root_step())
         self.assertIn(f"curl {URL}", fx.call_lines())
+
+    def test_image_package_runtime_is_repaired_without_a_download(self):
+        fx = Fixture(self, version="0.2.4", url=URL.rsplit("/", 1)[0] + f"/{PACKAGED}.tar.xz")
+        fx.package_ok.touch()
+        result = fx.run_root_step(version="0.2.4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"runtime={PACKAGED}\n", fx.receipt.read_text())
+        calls = fx.call_lines()
+        self.assertIn("prepare", calls)
+        self.assertFalse([c for c in calls if c.startswith(("curl", "verify-carrier", "extract", "closure"))], calls)
+        self.assertFalse(fx.archive.exists())
 
     def test_retained_carrier_is_installed_without_a_download(self):
         fx = Fixture(self)

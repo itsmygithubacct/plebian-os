@@ -26,6 +26,7 @@ def carrier_identity_functions(source: str) -> str:
         extract_shell_function(source, "ollama_carrier_url_from_manifest"),
         extract_shell_function(source, "ollama_carrier_generation_from_manifest"),
         extract_shell_function(source, "ollama_carrier_receipt_matches_manifest"),
+        extract_shell_function(source, "ollama_packaged_runtime_ready"),
     ))
 
 
@@ -369,6 +370,10 @@ class OllamaCarrierPreflightTests(unittest.TestCase):
             "#!/bin/sh\n"
             "case \" $* \" in\n"
             "  *\" --verify \"*) printf 'verify\\n' >>\"$FIXTURE_CALLS\"; [ -f \"$FIXTURE_VERIFY_OK\" ] ;;\n"
+            "  *\" --verify-package \"*) printf 'verify-package\\n' >>\"$FIXTURE_CALLS\"; "
+            "    [ -f \"$FIXTURE_PACKAGE_OK\" ] && echo ollama-0.40.16-kilix-unix-vulkan-amd64-r1 ;;\n"
+            "  *\" --prepare-packaged \"*) printf 'prepare\\n' >>\"$FIXTURE_CALLS\"; "
+            "    echo ollama-0.40.16-kilix-unix-vulkan-amd64-r1 ;;\n"
             "  *) echo \"unexpected python3 fixture command: $*\" >&2; exit 99 ;;\n"
             "esac\n",
             encoding="utf-8",
@@ -401,6 +406,7 @@ class OllamaCarrierPreflightTests(unittest.TestCase):
             "FIXTURE_MUTATION_MARKER": str(marker),
             "FIXTURE_CALLS": str(root / "calls"),
             "FIXTURE_VERIFY_OK": str(root / "verify-ok"),
+            "FIXTURE_PACKAGE_OK": str(root / "package-ok"),
         })
         return {
             "root": root,
@@ -609,6 +615,51 @@ class OllamaCarrierPreflightTests(unittest.TestCase):
             self.assertFalse(fixture["stage_root"].exists())
             calls = Path(fixture["env"]["FIXTURE_CALLS"]).read_text().splitlines()
             self.assertEqual(calls, ["verify"])
+
+    def make_first_boot_from_the_image_package(self, directory):
+        """A new installation: package files only, with no archive, service or receipt."""
+        fixture = self.make_fixture(Path(directory), carrier_payload=b"unused\n", version="0.2.4")
+        fixture["carrier"].unlink()
+        with fixture["manifest"].open("a") as stream:
+            stream.write(
+                "PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL=https://github.com/itsmygithubacct/plebian-os/"
+                "releases/download/v0.2.4/ollama-0.40.16-kilix-unix-vulkan-amd64-r1.tar.xz\n"
+            )
+        fixture["installed_helper"].write_bytes(fixture["source_installer"].read_bytes())
+        fixture["installed_helper"].chmod(0o755)
+        return fixture
+
+    def test_first_boot_uses_the_image_package_without_an_archive_or_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.make_first_boot_from_the_image_package(directory)
+            Path(fixture["env"]["FIXTURE_PACKAGE_OK"]).touch()
+            receipt = fixture["state_root"] / "ollama-runtime-carrier.receipt"
+            self.assertFalse(receipt.exists())
+            shim = Path(fixture["env"]["PATH"].split(":")[0]) / "chown"
+            shim.write_text("#!/bin/sh\nexit 0\n")
+            shim.chmod(0o755)
+            stat = shim.with_name("stat")
+            stat.write_text(stat.read_text().replace(
+                "      %u:%a) ", "      %u) echo 0 ;;\n      %u:%a) ", 1))
+            result = self.run_real_entry_prefix(fixture, follow_install=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("needs no separate archive", result.stdout)
+            self.assertIn(
+                "runtime=ollama-0.40.16-kilix-unix-vulkan-amd64-r1\n", receipt.read_text())
+            calls = Path(fixture["env"]["FIXTURE_CALLS"]).read_text().splitlines()
+            self.assertEqual(calls[0], "verify-package")
+            self.assertIn("prepare", calls)
+            self.assertIn("systemctl restart plebian-os-ollama.service", calls)
+
+    def test_first_boot_refuses_an_image_package_that_does_not_verify(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.make_first_boot_from_the_image_package(directory)
+            result = self.run_real_entry_prefix(fixture, follow_install=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("0.2.4 Ollama carrier is missing", result.stderr)
+            self.assertNotIn("entry-prefix-complete", result.stdout)
+            calls = Path(fixture["env"]["FIXTURE_CALLS"]).read_text().splitlines()
+            self.assertEqual(calls, ["verify-package", "verify"])
 
     def test_carrier_free_retry_without_python_is_reported_as_unverified(self):
         with tempfile.TemporaryDirectory() as directory:
