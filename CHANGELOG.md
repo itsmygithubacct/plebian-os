@@ -10,8 +10,9 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   the session logs current Codex versions write.
 - A packaged install now installs the models the disc carries. First boot
   takes the default bundle, Basic Pitch, Demucs, Paradee, its English language
-  data and the page OCR models from the disc, without a network, and verifies
-  them. Before, the files stayed unopened in `/var/lib/plebian-os/payloads`.
+  data and the page OCR models from the disc, downloads none of them, and
+  verifies them. On an offline machine this waits for the first connected
+  boot. Before, the files stayed unopened in `/var/lib/plebian-os/payloads`.
 - Kilix shows a camera widget when it detects a camera. Right-click for
   details, device selection, a local preview or the administrator switch
   for camera access across apps. The setting survives reboot and hotplug.

@@ -9353,7 +9353,7 @@ else
 fi
 
 if [ "$KILIX_CHECKOUT_STEPS" = 0 ]; then
-    log "packaged install has no kilix checkout. Skipping Claudex and kilix-llm, which install on first use."
+    log "packaged install has no kilix checkout. Skipping kilix-llm, which installs on first use, and Claudex, which kilix install kilix-claudex adds."
     # The kilix package carries the same model installer as a checkout, and the
     # disc carries the models, so a packaged install takes them offline too.
     MODEL_KILIX="$PACKAGED_KILIX_HOME"

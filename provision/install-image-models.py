@@ -1203,7 +1203,7 @@ def install_demucs(kilix, archive, pin, *, offline):
         print('Demucs already verified; no download needed.')
     elif offline:
         print('Demucs: the installation media did not supply its archive; '
-              'the first online upgrade downloads it.')
+              'on source installations, the first online upgrade downloads it.')
     else:
         fetch_default(kilix, pin['asset_id'], 'Demucs', pin['manifest_digest'])
 
@@ -1261,7 +1261,8 @@ def install_whisper_medium(kilix, manifest_digest, *, offline):
     if _playalong_installed(cm, WHISPER_MEDIUM):
         print('Whisper medium.en already verified; no download needed.')
     elif offline:
-        print('Whisper medium.en is not in the image; the first online upgrade downloads it.')
+        print('Whisper medium.en is not in the image. '
+              'On source installations, the first online upgrade downloads it.')
     else:
         fetch_default(kilix, WHISPER_MEDIUM, 'Whisper medium.en', manifest_digest)
 
@@ -1280,7 +1281,7 @@ def install_pp_ocr(kilix, archive, pin, *, offline):
         print(asset_id + ' already verified; no download needed.')
     elif offline:
         print(asset_id + ': the installation media did not supply its archive; '
-              'the first online upgrade downloads it.')
+              'on source installations, the first online upgrade downloads it.')
     else:
         fetch_default(kilix, asset_id, asset_id, pin['manifest_digest'], pinned_by='its image pin')
 

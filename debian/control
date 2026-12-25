@@ -87,9 +87,9 @@ Description: Pleb desktop
  .
  It installs ffmpeg so dictation can decode and chunk audio when the machine
  has no network package source. The installer disc carries that program and
- the libraries it still needs. Speech models stay a separate, consented
- install. The same ffmpeg package provides ffplay for on-demand camera
- previews in Kilix.
+ the libraries it still needs. The speech library and model dictation uses
+ stay a separate, consented install. The same ffmpeg package provides ffplay
+ for on-demand camera previews in Kilix.
  .
  Kilix Secrets and its client library are installed from Debian packages.
  The user socket starts the daemon on demand.
@@ -98,8 +98,8 @@ Description: Pleb desktop
  first use.
  .
  It installs unzip so the voice installer can extract a pinned speech
- library and model archive. The installer disc carries that program. The
- archives stay a separate, consented download.
+ library and model archive. The installer disc carries that program.
+ Dictation downloads those archives separately, after consent.
  .
  It installs Tmux Manager so the Start menu can open it at first login
  without a network. tmux-tui depends on tmux-cli and Debian tmux, and

@@ -105,14 +105,16 @@ Release assets fetched by checksum on first boot:
 Both `pleb install` steps are best effort: if one fails, the program builds the first
 time its command runs.
 
-The image carries these model payloads, all installed without a network:
+The image carries these model payloads. First-boot setup installs them without
+downloading them; on an offline machine it waits for the first connected boot:
 
 - `default-models-0221.tar.xz`, a nine-asset bundle that
   `provision/install-default-models.py` installs at first boot under the standard
   distribution policy (receipts are recorded, no licence screen is shown): the two
   object-detector sizes used by kilix-yolox, the sound-event model used by
   kilix-sound-detect, the small English dictation models used by kilix-voice, the
-  Female-02 voice used by kilix-piper-tts, and three kilix-needle command models.
+  Female-02 voice used by kilix-piper-tts, a kilix-needle command model, and the general
+  Needle 2 model with its runtime library.
 - the Paradee voice, its English language data and the PP-OCRv6 page OCR models.
 - the stem-separation weights archive that Kilix Playalong uses.
 

@@ -10,9 +10,9 @@ screen-filling [Kilix](https://github.com/itsmygithubacct/kilix#readme), with th
 [Kilix 95](https://github.com/itsmygithubacct/kilix-95#readme) desktop as its
 first page, in place of a conventional desktop environment.
 
-**Status:** 0.2.3 is the latest published release (November 18, 2026), an AMD64
-installer ISO on the [Releases page](https://github.com/itsmygithubacct/plebian-os/releases).
-The [0.2.3 notes](releases/0.2.3-notes.md) list its changes and known issues.
+**Status:** 0.2.4 is the current release, an AMD64 installer ISO on the
+[Releases page](https://github.com/itsmygithubacct/plebian-os/releases).
+The [0.2.4 notes](releases/0.2.4-notes.md) list its changes and known issues.
 This repository is the
 release root: its installer recipe, first-boot provisioner, updater and
 `releases/<version>.env` manifests decide which commit of every other
@@ -29,20 +29,21 @@ repository a Plebian-OS user receives.
   visible, Kilix 95 running as page 1. Graphical programs open inside Kilix
   tabs through `kilix run`; a bare Openbox underneath handles unavoidable
   native windows.
-- Updates the whole stack as one validated transaction that rolls back to the
-  previous coherent stack on failure, one published release at a time.
+- Updates through apt: from 0.2.4 the whole stack is installed as signed Debian
+  packages.
 - Otherwise stays Debian: apt, daily Debian security updates through
   `unattended-upgrades`, a text console on `Ctrl+Alt+F2`, and the open nouveau
   driver with an optional NVIDIA helper.
 
 ![A Plebian-OS session: one screen-filling Kilix, with Kilix 95 on page 1 and the page strip and status bar across the top](docs/images/plebian-os-desktop.jpg)
 
-## 0.2.4 development images
+## First boot, camera and audio setup
 
 On a fresh offline install, the signed package repository on the disc provides
 the Pleb session, graphical login and audio. The installer also sets up the
 bundled Paradee runtime. When the Debian archive is unreachable, the desktop
-starts and network provisioning stays pending until a connected boot.
+starts, and the rest of first-boot setup, including installing the models from
+the disc, stays pending until a connected boot.
 
 When a camera is connected, Kilix shows a camera icon beside the microphone
 on the page strip. Click it for device details. Right-click it or run
@@ -77,12 +78,11 @@ play offline. To start setup in a terminal, run
 
 | | |
 |---|---|
-| Latest release | Plebian-OS 0.2.3 for Debian 13, AMD64: [installer ISO (1.5 GiB)](https://github.com/itsmygithubacct/plebian-os/releases/download/v0.2.3/plebian-os-0.2.3-amd64.iso), [SHA256SUMS](https://github.com/itsmygithubacct/plebian-os/releases/download/v0.2.3/SHA256SUMS), [release notes and known issues](releases/0.2.3-notes.md) |
-| Previous release | Plebian-OS 0.2.2: [release page](https://github.com/itsmygithubacct/plebian-os/releases/tag/v0.2.2) |
+| Latest release | Plebian-OS 0.2.4 for Debian 13, AMD64: [release page](https://github.com/itsmygithubacct/plebian-os/releases/tag/v0.2.4) with the installer ISO (about 4.4 GiB) and `SHA256SUMS`, [release notes and known issues](releases/0.2.4-notes.md) |
+| Previous release | Plebian-OS 0.2.3: [release page](https://github.com/itsmygithubacct/plebian-os/releases/tag/v0.2.3) |
 | Reproducing a release | the immutable `vX.Y.Z` tag and its `releases/X.Y.Z.env` manifest ([RELEASING.md](RELEASING.md)) |
 
-The 0.2.3 qualification covers QEMU/KVM BIOS and EFI virtual machines, plus
-one USB installation on a physical laptop.
+The release page lists what each release was tested on.
 ARM64 is not a supported OS release target, and Windows is a separate preview
 (`windows-v0.2.2-preview.4`).
 
@@ -101,24 +101,26 @@ Boot it in a virtual machine, or write it to a USB stick with
 system disks and asks you to retype the device path:
 
 ```sh
-build/build_usb_image.py --iso plebian-os-0.2.3-amd64.iso --device /dev/sdX
+build/build_usb_image.py --iso plebian-os-0.2.4-amd64.iso --device /dev/sdX
 ```
 
 Install it like normal Debian. The installer asks for the hostname,
 your full name, a username and a password; root login stays disabled and no SSH
-server is installed. The machine needs a network connection on first boot:
-`plebian-os-firstboot.service` provisions the stack before the greeter starts,
-then LightDM offers the **Pleb** session. To check whether SSH is enabled
+server is installed. With a network connection, `plebian-os-firstboot.service`
+finishes setup before the greeter starts. Without one, the desktop starts from
+the packages on the disc and setup finishes on the first connected boot.
+LightDM offers the **Pleb** session. To check whether SSH is enabled
 after installation, run `sudo plebian-os-ssh-server status`.
 
-| Installer menu (UEFI, 0.2.3) | Greeter |
+| Installer menu (UEFI) | Greeter |
 |---|---|
 | ![The Plebian-OS UEFI installer menu: graphical install, install, advanced options, accessible dark contrast menu, install with speech synthesis](docs/images/plebian-os-installer-menu.jpg) | ![The LightDM greeter on the Plebian-OS wallpaper](docs/images/plebian-os-greeter.jpg) |
 
 ### Convert an existing Debian 13
 
 [`bootstrap.sh`](bootstrap.sh) runs the same provisioner on an installed Debian.
-For 0.2.3, first download the release asset
+A fresh installation is the supported way to 0.2.4; the steps below are for
+0.2.3. First download the release asset
 [`ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz`](https://github.com/itsmygithubacct/plebian-os/releases/download/v0.2.3/ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz)
 and check it against the same `SHA256SUMS`; the bootstrap never downloads it.
 
@@ -137,14 +139,14 @@ Add `--kiosk` to boot straight into Pleb with autologin. Log out and choose
 
 `build/remaster-iso.sh` downloads and verifies the Debian netinst itself. The
 large release inputs are always supplied as local files and checked against
-their pins. The example shows two of them: the Ollama carrier (above) and the
+their pins. The example shows two of them: the Ollama carrier and the
 default model archive pinned in
 [`provision/default-models.json`](provision/default-models.json).
 [RELEASING.md](RELEASING.md) lists the rest. The Ask command model is a
 first-use download, and a build that names an archive for it is refused.
 
 ```sh
-export PLEBIAN_OS_OLLAMA_CARRIER=/path/to/ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz
+export PLEBIAN_OS_OLLAMA_CARRIER=/path/to/ollama-0.40.16-kilix-unix-cuda-vulkan-amd64-r1.tar.xz
 export PLEBIAN_OS_DEFAULT_MODELS_BUNDLE=/path/to/default-models-0221.tar.xz
 build/remaster-iso.sh                       # writes the installer ISO
 build/make-usb.sh --list                    # find the USB stick
@@ -163,11 +165,12 @@ and must never be written to USB or booted on real hardware. See
 
 | Command | What it does |
 |---|---|
-| `pleb update --to X.Y.Z --dry-run` | Validate the next published release and report every component move; changes nothing. |
-| `pleb update --to X.Y.Z` | Apply that one release hop as a single transaction. |
-| `pleb update --latest` | Move to the newest release, refusing when that would skip a published one. |
-| `pleb update --show` / `--rollback` | Show each selected release value and its source file / restore the previous closure and stack. |
-| `plebian-os-update [--restart]` | Select the highest published stable release and refresh the whole stack; the hops above run it to apply their selection. |
+| `pleb update`, `kilix update` | From 0.2.4: upgrade the installed packages with apt. |
+| `pleb update --to X.Y.Z --dry-run` | Up to 0.2.3: validate the next published release and report every component move; changes nothing. |
+| `pleb update --to X.Y.Z` | Up to 0.2.3: apply that one release hop as a single transaction. |
+| `pleb update --latest` | Up to 0.2.3: move to the newest release, refusing when that would skip a published one. |
+| `pleb update --show` / `--rollback` | Up to 0.2.3: show each selected release value and its source file / restore the previous closure and stack. |
+| `plebian-os-update [--restart]` | From 0.2.4: upgrade the desktop packages with apt. Up to 0.2.3: select the highest published stable release and refresh the whole stack. |
 | `kilix-settings` (or `pleb settings`) | Top-bar items, pane-title buttons, thermal status and session logging. |
 | `kilix transcript` | List and print the per-pane session logs (on by default). |
 | `kilix pty` | PTY Sessions: attach to, refresh or end persistent panes. |
@@ -175,8 +178,8 @@ and must never be written to USB or booted on real hardware. See
 | [`tb-agent`](tools/agents/tb-agent.md) | Start a subagent in tmux, send a brief or reconnect to an existing session. |
 | [`agent-session`](tools/agents/agent-session.md) | Start a fresh run in Kilix, tmux or the terminal and keep a private record. |
 | [`agent-update`](tools/agents/agent-update.md) | Check or explicitly install and update optional provider CLIs. |
-| `ask "..."` | 0.2.3: alias for `kilix ask`, which turns a plain request into a checked Kilix action. |
-| `kilix help-setup`, `kilix help-answer "..."` | 0.2.3: download the local Help model once, then ask how to use Kilix and Plebian-OS. |
+| `ask "..."` | Alias for `kilix ask`, which turns a plain request into a checked Kilix action. |
+| `kilix help-setup`, `kilix help-answer "..."` | Download the local Help model once, then ask how to use Kilix and Plebian-OS. |
 | `plebian-os-nvidia-driver --check` | Read-only preflight for the optional NVIDIA driver ([docs/nvidia-driver.md](docs/nvidia-driver.md)). |
 | `Ctrl+Alt+F2` | A plain text console. |
 
@@ -191,11 +194,10 @@ authenticate the provider separately.
         │
         ▼
  Debian Installer        no desktop task; identity asked interactively;
-        │                late_command installs the provisioner and first-boot unit
+        │                installs Pleb, Kilix and Kilix 95 from the packages on the disc
         ▼
- first boot              plebian-os-provision.sh: apt dependencies, clone
-        │                plebian-os and pleb, `pleb install` (Kilix, Kilix 95,
-        │                fork engine, pinned runtimes), register the Pleb session
+ first boot              plebian-os-provision.sh: remaining dependencies, the
+        │                models from the disc, settings of the Pleb session
         ▼
  every boot              LightDM ─▶ pleb-session ─▶ Kilix (page 1: Kilix 95)
 ```
@@ -212,16 +214,16 @@ and also generates the ISO's own `README.txt` and `README.html`.
 **First boot.** `plebian-os-firstboot.service` runs
 [`provision/plebian-os-provision.sh`](provision/plebian-os-provision.sh) once
 after the network is up, with a bounded number of attempts (three by default).
-It installs the Debian dependencies, clones `plebian-os` and `pleb` into
-`~/.local/gpu_terminal/sources/`, and runs a managed `pleb install`, which
-clones Kilix and Kilix 95, builds the Kilix fork engine with a pinned Go
-toolchain, and registers **Pleb** as a LightDM session. Every ref comes from
-the release manifest, so the installed stack is the one that release was
-accepted with. The full step list is in
-[docs/installation.md](docs/installation.md), and
+On an installation from the 0.2.4 disc, Pleb, Kilix and Kilix 95 are already
+installed as packages, and this step adds the remaining Debian dependencies,
+the models and the session settings. An installation without those packages
+clones and builds the release's pinned sources instead. The full step list is
+in [docs/installation.md](docs/installation.md), and
 `journalctl -u plebian-os-firstboot.service` shows a run.
 
-**Updates.** Release-controlled pins live in `/etc/pleb/closure.env` and
+**Updates.** Installations made from the 0.2.4 disc are updated by apt; there is
+no rollback, and a damaged package is reinstalled. The rest of this paragraph
+describes earlier, source-based installations. Release-controlled pins live in `/etc/pleb/closure.env` and
 operator choices in `/etc/pleb/session.env`. A release hop runs the closure
 selector extracted from the target's own published tag, checks that every
 component commit is published, moves all pins together, and then lets
@@ -236,7 +238,7 @@ Kilix or Pleb.
 
 ## What ships
 
-Plebian-OS 0.2.3 selects, through [`releases/0.2.3.env`](releases/0.2.3.env):
+Plebian-OS 0.2.4 selects, through [`releases/0.2.4.env`](releases/0.2.4.env):
 
 - **Session and desktop:** Pleb, Kilix (with its kitty fork engine and a
   pinned prebuilt kitty 0.48.2 fallback), and the external Kilix 95 provider in
@@ -248,17 +250,17 @@ Plebian-OS 0.2.3 selects, through [`releases/0.2.3.env`](releases/0.2.3.env):
   kilix-secrets, kilix-voice (read-aloud and offline dictation), kilix-license,
   the kilix-mpv terminal player package, the libkilix-encodec native package
   and a Qt runtime bundle.
-- **Installed by `pleb install`:** the Kilix persistent PTY broker,
-  kilix-tui-utils (Kilix TUI desktop, Temps, Memory, Music), tmux-tui and
-  tmux-cli, Kilix Voice, and the pinned Media Player (kilix-amp) and PDF Viewer
-  (kilix-pdf). Provisioning also installs the catalog-pinned kilix-needle
-  application with `kilix app install kilix-needle`.
-- **Local inference:** the Ollama 0.32.14 CPU and Vulkan runtime, embedded in
+- **Installed as Debian packages from the disc:** Pleb, Kilix and its engine,
+  Kilix 95, kilix-tui-utils (Kilix TUI desktop, Temps, Memory, Music), tmux-tui
+  and tmux-cli, Kilix Secrets, and the kilix-needle application behind
+  `kilix ask`.
+- **Local inference:** the Ollama 0.40.16 CPU, CUDA and Vulkan runtime, embedded in
   the ISO and run as `plebian-os-ollama.service` on `127.0.0.1:11434`, with no
   model weights.
 - **Models in the 0.2.4 image:** the nine-model default bundle, Basic Pitch,
   Demucs, the Paradee voice with its English language data, and the PP-OCRv6
-  page OCR models. First boot installs them without a network. Other models,
+  page OCR models. First-boot setup installs them from the disc and downloads
+  none of them. Other models,
   including the LFM2 Kilix Ask command model, the Help adapter and the Whisper
   dictation models, are first-use downloads. The licence records and notices
   that ship with the release are under
@@ -268,8 +270,8 @@ Plebian-OS 0.2.3 selects, through [`releases/0.2.3.env`](releases/0.2.3.env):
 
 Further apps and games install on demand from the
 [Kilix content catalog](https://github.com/itsmygithubacct/kilix-content#readme).
-The 0.2.2 selection is [`releases/0.2.2.env`](https://github.com/itsmygithubacct/plebian-os/blob/v0.2.2/releases/0.2.2.env)
-at the `v0.2.2` tag. The [components page](docs/components.md) maps every
+The 0.2.3 selection is [`releases/0.2.3.env`](https://github.com/itsmygithubacct/plebian-os/blob/v0.2.3/releases/0.2.3.env)
+at the `v0.2.3` tag. The [components page](docs/components.md) maps every
 repository to how it ships.
 
 ## Requirements
@@ -277,7 +279,7 @@ repository to how it ships.
 - An AMD64 machine; 4 GiB RAM is the release-tested installation baseline,
   because first boot compiles the Kilix fork.
 - A GPU with a KMS/DRM driver, or llvmpipe software GL as a fallback.
-- A network connection on first boot.
+- A network connection to finish first-boot setup.
 - For building media: `xorriso`, GNU `cpio`, `gzip`, `gpgv` and
   `debian-archive-keyring`.
 
