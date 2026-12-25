@@ -2681,6 +2681,22 @@ native_download_archive() {
         --output "$output" --url "$PLEBIAN_OS_NATIVE_DEB_URL"
 }
 
+# On a packaged machine the installer or apt supplies the native library. Its
+# version names the source and content commits it was built from. When that is
+# the selected build and its files are intact, apt keeps it: the transaction
+# helper manages only a package that it installed itself.
+packaged_native_runtime_selected() {
+    local record version
+    package_is_installed pleb && package_is_installed kilix || return 1
+    record="$(dpkg-query -W -f '${db:Status-Status} ${Architecture} ${Version}' libkilix-encodec 2>/dev/null)" \
+        || return 1
+    version="${record#installed amd64 }"
+    [ "$version" != "$record" ] || return 1
+    [[ "$version" == *"+git${PLEBIAN_OS_NATIVE_SOURCE_REF:0:12}.${PLEBIAN_OS_NATIVE_CONTENT_REF:0:12}" ]] || return 1
+    [ "${PLEBIAN_OS_NATIVE_DEB_URL##*/}" = "libkilix-encodec_${version}_amd64.deb" ] || return 1
+    record="$(dpkg --verify libkilix-encodec 2>&1)" && [ -z "$record" ]
+}
+
 apply_selected_native_runtime() {
     local outer="$1" dry_run="$2" version="$PLEBIAN_OS_RELEASE" stage actual rc=0
     [ -n "$version" ] || version="$PLEBIAN_OS_VERSION"
@@ -2688,6 +2704,10 @@ apply_selected_native_runtime() {
     [ -n "$PLEBIAN_OS_NATIVE_DEB_URL" ] || return 0
     if [ "$dry_run" = 1 ]; then
         log "would prepare and apply the exact selected native package inside the OS transaction"
+        return 0
+    fi
+    if packaged_native_runtime_selected; then
+        log "the selected native library is already installed as a system package"
         return 0
     fi
     [ "$NATIVE_TRANSACTION_STARTED" = 0 ] || return 1

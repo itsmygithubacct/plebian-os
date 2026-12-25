@@ -18,7 +18,7 @@ import test_provision_transaction as provision_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ('provision/plebian-os-provision.sh', 'provision/plebian-os-update.sh')
-FUNCTIONS = ('native_download_archive', 'apply_selected_native_runtime',
+FUNCTIONS = ('native_download_archive', 'packaged_native_runtime_selected', 'apply_selected_native_runtime',
              'rollback_native_runtime_transaction', 'commit_native_runtime_transaction',
              'finish_native_runtime_transaction')
 PAYLOAD = b'data'
@@ -108,6 +108,37 @@ native_runtime_command() {
                 self.assertEqual(args['--content-commit'], VALUES['PLEBIAN_OS_NATIVE_CONTENT_REF'])
                 self.assertEqual(Path(args['--artifact']).read_bytes(), PAYLOAD)
                 self.assertEqual(Path(args['--artifact']).stat().st_mode & 0o777, 0o600)
+
+    def test_a_packaged_machine_keeps_only_the_intact_selected_system_package(self):
+        source_ref, content_ref = '1' * 40, '2' * 40
+        version = '0.1.5+git' + source_ref[:12] + '.' + content_ref[:12]
+        values = {**VALUES, 'PLEBIAN_OS_NATIVE_SOURCE_REF': source_ref,
+                  'PLEBIAN_OS_NATIVE_CONTENT_REF': content_ref,
+                  'PLEBIAN_OS_NATIVE_DEB_URL': f'https://example.org/libkilix-encodec_{version}_amd64.deb'}
+        cases = {
+            'selected': ('installed', 'installed amd64 ' + version, '', True),
+            'other build': ('installed', 'installed amd64 0.1.5+git' + '3' * 12 + '.' + content_ref[:12], '', False),
+            'half configured': ('installed', 'half-configured amd64 ' + version, '', False),
+            'other architecture': ('installed', 'installed arm64 ' + version, '', False),
+            'changed file': ('installed', 'installed amd64 ' + version, '??5?????? /usr/lib/libkilix-encodec.so.0', False),
+            'checkout machine': ('', 'installed amd64 ' + version, '', False),
+        }
+        for index, (source, name) in enumerate((s, n) for s in SCRIPTS for n in cases):
+            packaged, record, changed, kept = cases[name]
+            with self.subTest(source=source, name=name):
+                self.outer = self.base / f'packaged-{index}'
+                self.outer.mkdir(mode=0o700)
+                self.events.unlink(missing_ok=True)
+                fakes = (
+                    'dpkg-query() { case "${@: -1}" in pleb|kilix) printf %s ' + shlex.quote(packaged)
+                    + ' ;; libkilix-encodec) printf %s ' + shlex.quote(record) + ' ;; *) return 1 ;; esac; }\n'
+                    'dpkg() { [ "$*" = "--verify libkilix-encodec" ] || return 99; '
+                    '[ -z ' + shlex.quote(changed) + ' ] || { echo ' + shlex.quote(changed) + '; return 1; }; }\n')
+                result = self.run_shell(source, fakes + 'apply_selected_native_runtime "$OUTER" 0\n', values=values)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([row[0] for row in self.calls()],
+                                 [] if kept else ['install-dependencies', 'prepare', 'apply'])
+                self.assertEqual((self.outer / 'native-transaction').exists(), not kept)
 
     def test_failed_prepare_and_apply_recover_only_the_recorded_token(self):
         for index, (source, failure) in enumerate((s, f) for s in SCRIPTS for f in ('prepare', 'apply')):

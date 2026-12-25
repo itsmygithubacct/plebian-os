@@ -1459,6 +1459,22 @@ native_download_archive() {
         --output "$output" --url "$PLEBIAN_OS_NATIVE_DEB_URL"
 }
 
+# On a packaged machine the installer or apt supplies the native library. Its
+# version names the source and content commits it was built from. When that is
+# the selected build and its files are intact, apt keeps it: the transaction
+# helper manages only a package that it installed itself.
+packaged_native_runtime_selected() {
+    local record version
+    package_is_installed pleb && package_is_installed kilix || return 1
+    record="$(dpkg-query -W -f '${db:Status-Status} ${Architecture} ${Version}' libkilix-encodec 2>/dev/null)" \
+        || return 1
+    version="${record#installed amd64 }"
+    [ "$version" != "$record" ] || return 1
+    [[ "$version" == *"+git${PLEBIAN_OS_NATIVE_SOURCE_REF:0:12}.${PLEBIAN_OS_NATIVE_CONTENT_REF:0:12}" ]] || return 1
+    [ "${PLEBIAN_OS_NATIVE_DEB_URL##*/}" = "libkilix-encodec_${version}_amd64.deb" ] || return 1
+    record="$(dpkg --verify libkilix-encodec 2>&1)" && [ -z "$record" ]
+}
+
 apply_selected_native_runtime() {
     local outer="$1" dry_run="$2" version="$PLEBIAN_OS_RELEASE" stage actual rc=0
     [ -n "$version" ] || version="$PLEBIAN_OS_VERSION"
@@ -1466,6 +1482,10 @@ apply_selected_native_runtime() {
     [ -n "$PLEBIAN_OS_NATIVE_DEB_URL" ] || return 0
     if [ "$dry_run" = 1 ]; then
         log "would prepare and apply the exact selected native package inside the OS transaction"
+        return 0
+    fi
+    if packaged_native_runtime_selected; then
+        log "the selected native library is already installed as a system package"
         return 0
     fi
     [ "$NATIVE_TRANSACTION_STARTED" = 0 ] || return 1
@@ -6305,16 +6325,16 @@ write_source_tool_manifest() {
         return 0
     fi
     local state=/var/lib/plebian-os versions_tmp sources_tmp
-    local plebian_os_commit pleb_commit="" kilix_commit="" kilix_source_commit="" kilix95_commit neuronte_commit
+    local plebian_os_commit="" pleb_commit="" kilix_commit="" kilix_source_commit="" kilix95_commit neuronte_commit
     local pleb_version kilix_version kilix95_version go_version engine engine_version uv_version
     mkdir -p "$state"
     versions_tmp="$(mktemp "$state/.versions.env.XXXXXX")"
     sources_tmp="$(mktemp "$state/.apt-sources.list.XXXXXX")"
 
-    plebian_os_commit="$(as_user git -C "$PLEBIAN_OS_DIR" rev-parse HEAD 2>/dev/null || true)"
     # packages.list records installed Debian revisions. Only claim Git commits
-    # for Pleb and Kilix when this run actually selects the checkouts.
+    # for Plebian-OS, Pleb and Kilix when this run actually selects the checkouts.
     if [ "$PACKAGED_PLEB" = 0 ]; then
+        plebian_os_commit="$(as_user git -C "$PLEBIAN_OS_DIR" rev-parse HEAD 2>/dev/null || true)"
         pleb_commit="$(as_user git -C "$PLEB_DIR" rev-parse HEAD 2>/dev/null || true)"
         kilix_commit="$(as_user git -C "$KILIX_DIR" rev-parse HEAD 2>/dev/null || true)"
         kilix_source_commit="$(as_user git -C "$KILIX_DIR/src" rev-parse HEAD 2>/dev/null || true)"
@@ -6509,11 +6529,11 @@ write_source_tool_manifest() {
     fi
     if [ "$PLEBIAN_OS_RELEASE_MODE" = 1 ]; then
         require_release_apt_provenance "$sources_tmp" "$versions_tmp"
-        [ "$plebian_os_commit" = "${PLEBIAN_OS_REF,,}" ] \
-            || die "resolved plebian-os commit $plebian_os_commit does not match PLEBIAN_OS_REF=$PLEBIAN_OS_REF"
         if [ "$PACKAGED_PLEB" = 1 ]; then
             validate_component_versions "$pleb_version" "$kilix_version"
         else
+            [ "$plebian_os_commit" = "${PLEBIAN_OS_REF,,}" ] \
+                || die "resolved plebian-os commit $plebian_os_commit does not match PLEBIAN_OS_REF=$PLEBIAN_OS_REF"
             [ "$pleb_commit" = "${PLEB_REF,,}" ] \
                 || die "resolved pleb commit $pleb_commit does not match PLEB_REF=$PLEB_REF"
             [ "$kilix_commit" = "${KILIX_REF,,}" ] \

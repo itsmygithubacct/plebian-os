@@ -259,9 +259,11 @@ verify_kilix_voice_install
         self.assertEqual(selector.read_bytes(), (PROVISION.parent / "plebian-os-select-closure.sh").read_bytes())
 
     def test_packaged_release_checks_installed_versions_without_checkout_commits(self):
-        commits = section('    if [ "$PACKAGED_PLEB" = 0 ]; then\n        pleb_commit=', '    kilix95_commit=')
+        commits = section('    if [ "$PACKAGED_PLEB" = 0 ]; then\n        plebian_os_commit=', '    kilix95_commit=')
         versions = section('    pleb_version="$(as_user env ', '    if [ -f "$KILIX95_DIR/main.py" ]; then')
-        gate = section('        if [ "$PACKAGED_PLEB" = 1 ]; then\n            validate_component_versions',
+        # From the release gate's first check, so a check added before the
+        # packaged branch runs here too.
+        gate = section('        require_release_apt_provenance "$sources_tmp" "$versions_tmp"\n',
                        '        if [ "$INSTALL_UV" = 1 ]; then')
         for release, success in (("0.2.3", True), ("0.2.4", False)):
             with self.subTest(release=release):
@@ -270,7 +272,9 @@ as_user() {
     if [ "$1" = git ]; then echo "unexpected Git probe" >&2; return 1; fi
     "$@"
 }
-''' + f'PLEBIAN_OS_VERSION={release}\n' + commits + versions + gate)
+''' + f'PLEBIAN_OS_VERSION={release}\n'
+                    + 'plebian_os_commit="" sources_tmp="" versions_tmp=""\nPLEBIAN_OS_REF=' + 'a' * 40 + '\n'
+                    + 'require_release_apt_provenance() { :; }\n' + commits + versions + gate)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
                 self.assertNotIn("unexpected Git probe", result.stderr)
                 if not success:
