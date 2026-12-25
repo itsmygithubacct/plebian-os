@@ -236,8 +236,8 @@ class QualifyTests(unittest.TestCase):
             self.assertLessEqual(len(os.fsencode(directory / longest)), 107)
             (directory / "left").mkdir()
         self.assertFalse(directory.exists())
-        with qualify_run._lane_temporary_directory("kilix") as temp:
-            self.assertEqual(Path(temp).parent, Path("/var/tmp"))
+        with patch.object(qualify_run, "_a2_temporary_directory") as ordinary:
+            self.assertIs(qualify_run._lane_temporary_directory("kilix"), ordinary.return_value)
 
     def test_short_temporary_directory_never_adopts_an_existing_name(self):
         with qualify_run._short_temporary_directory() as taken:
