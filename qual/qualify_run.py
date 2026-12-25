@@ -17,10 +17,12 @@ import errno
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from qual import gates, lanes, rootns
@@ -255,6 +257,34 @@ def _a2_temporary_directory() -> tempfile.TemporaryDirectory:
         return tempfile.TemporaryDirectory(prefix="pq-", dir="/tmp")
 
 
+# The kilix-tui-utils QEMU tests name their VMs after the case under test, and
+# the longest of their socket paths only fits sun_path when TMPDIR is at most
+# nine bytes long.
+SHORT_TMPDIR_LANES = frozenset({"kilix-tui-utils"})
+
+
+@contextmanager
+def _short_temporary_directory():
+    """A private directory named /tmp/ and four random hexadecimal digits."""
+    for _attempt in range(100):
+        path = f"/tmp/{secrets.token_hex(2)}"
+        try:
+            os.mkdir(path, 0o700)  # exclusive: never adopts an existing name
+        except FileExistsError:
+            continue
+        break
+    else:
+        raise FileExistsError(errno.EEXIST, "no free short name in /tmp")
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path)
+
+
+def _lane_temporary_directory(lane: str):
+    return _short_temporary_directory() if lane in SHORT_TMPDIR_LANES else _a2_temporary_directory()
+
+
 def _command_list(value) -> list[str]:
     if not isinstance(value, list) or not value or not all(isinstance(part, str) and part for part in value):
         raise SystemExit("refusing: fixture command is not a list of strings")
@@ -481,7 +511,7 @@ def qualify(
         for context in A2_CONTEXTS:
             home = scratch / "environment" / lane / context / "home"
             _private_dir(home)
-            with _a2_temporary_directory() as temp:
+            with _lane_temporary_directory(lane) as temp:
                 command_env = _job_env({
                     **fixture_env,
                     "HOME": str(home),

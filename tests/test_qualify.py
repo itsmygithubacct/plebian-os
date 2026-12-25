@@ -225,6 +225,29 @@ class QualifyTests(unittest.TestCase):
             self.assertFalse(directory.exists())
             self.assertEqual([call.kwargs["dir"] for call in allocate.call_args_list], ["/var/tmp", "/tmp"])
 
+    def test_toolkit_lane_socket_paths_fit(self):
+        longest = ("qemu-mgr-test-g_csqn2a/shared-tmp/kilix-qemu-1000/"
+                   "alpha-an-acl-with-a-mask-and-no-named-entry.qmp")
+        with qualify_run._lane_temporary_directory("kilix-tui-utils") as temp:
+            directory = Path(temp)
+            self.assertEqual(directory.parent, Path("/tmp"))
+            self.assertEqual(directory.resolve(), directory)
+            self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+            self.assertLessEqual(len(os.fsencode(directory / longest)), 107)
+            (directory / "left").mkdir()
+        self.assertFalse(directory.exists())
+        with qualify_run._lane_temporary_directory("kilix") as temp:
+            self.assertEqual(Path(temp).parent, Path("/var/tmp"))
+
+    def test_short_temporary_directory_never_adopts_an_existing_name(self):
+        with qualify_run._short_temporary_directory() as taken:
+            name = Path(taken).name
+            with patch.object(qualify_run.secrets, "token_hex", return_value=name):
+                with self.assertRaises(FileExistsError):
+                    with qualify_run._short_temporary_directory():
+                        self.fail("reused a taken name")
+            self.assertTrue(Path(taken).is_dir())
+
     def test_kilix_a2_fixture_workflow_stages_only_expected_sources(self):
         repo = self.root / "kilix"
         workflow = repo / ".github" / "workflows" / "test.yml"
