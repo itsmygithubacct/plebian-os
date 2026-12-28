@@ -14,6 +14,9 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   On a machine with NVIDIA's own driver, `sudo plebian-os-install-ollama-cuda`
   downloads the CUDA build of the same version (607 MB) and Ollama then uses
   it. `--remove` goes back to the build from the disc.
+- Browsers and other graphical apps open again from a pane that was already open
+  when Kilix restarted. Before, the launch failed with "Failed to connect to
+  unix:@kilix-..." until you opened a new tab.
 - A new Codex pane is reported ready before its first message, and Kilix reads
   the session logs current Codex versions write.
 - A packaged install now installs the models the disc carries. First boot
