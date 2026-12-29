@@ -551,6 +551,7 @@ DRY_RUN=0
 PACKAGED_PLEB=0
 # Where the kilix package keeps its program files. Fixed; not taken from the environment.
 PACKAGED_KILIX_HOME=/usr/share/kilix
+PACKAGED_KILIX95_HOME=/usr/share/kilix-95
 PLEB_BRANCH_EXPLICIT=0                         # 1 = --branch given on the command line
 
 # Stable, distribution-owned wallpaper path shared by the builtin Kilix desktop
@@ -6984,21 +6985,26 @@ install_neuronte() {
 # caches are those of the installed Neuronte. It is a cache: every failure is
 # a warning, and a desktop that finds a file missing builds it, as it always
 # has. Release images run this on first boot, where provisioning holds the
-# greeter until it is done, so no session can start before it.
+# greeter until it is done, so no session can start before it. A packaged
+# install has no checkouts, so there it prepares the packages' own trees, which
+# are the ones the desktop runs.
 KILIX95_PREPARE_CACHE_TIMEOUT=600s
 prepare_kilix95_caches() {
-    local main="$KILIX95_DIR/main.py" launcher
+    local main="$KILIX95_DIR/main.py" kilix="$KILIX_DIR/kilix" launcher
     [ "$PLEB_INSTALL_KILIX95" = 1 ] || return 0
     if [ "$DRY_RUN" = 1 ]; then
         log "would prepare Kilix 95 bytecode and font caches for $TARGET_USER"
         return 0
     fi
+    if packages_provide_pleb_and_kilix && [ ! -e "$main" ] && [ ! -L "$main" ]; then
+        main="$PACKAGED_KILIX95_HOME/main.py" kilix="$PACKAGED_KILIX_HOME/kilix"
+    fi
     if [ ! -f "$main" ] || [ -L "$main" ]; then
         warn "Kilix 95 caches not prepared: $main is missing; the desktop will build them at launch"
         return 0
     fi
-    launcher="$(readlink -f -- "$KILIX_DIR/kilix" 2>/dev/null)" && [ -f "$launcher" ] || {
-        warn "Kilix 95 caches not prepared: no kilix launcher in $KILIX_DIR"
+    launcher="$(readlink -f -- "$kilix" 2>/dev/null)" && [ -f "$launcher" ] || {
+        warn "Kilix 95 caches not prepared: no kilix launcher in ${kilix%/*}"
         return 0
     }
     log "preparing Kilix 95 bytecode and font caches for $TARGET_USER"

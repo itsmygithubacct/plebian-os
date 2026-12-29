@@ -117,6 +117,24 @@ class PrepareCacheStepTests(unittest.TestCase):
                 if which == 'provision':
                     self.assertIn('AS_USER', result.stderr)
 
+    def test_a_packaged_install_prepares_the_packaged_trees(self):
+        packages = self.base / 'packages'
+        for name, source in (('kilix', self.real_kilix), ('kilix-95', self.k95)):
+            shutil.copytree(source, packages / name)
+        body = (f'PACKAGED_KILIX_HOME={str(packages / "kilix")!r}\n'
+                f'PACKAGED_KILIX95_HOME={str(packages / "kilix-95")!r}\n'
+                'package_is_installed() { return 0; }\n')
+        # A checkout still comes first: the desktop would use it too.
+        self.assertEqual(self.run_step('provision', body).returncode, 0)
+        self.assertEqual(self.recorded()[-1]['env']['KILIX_HOME'], str(self.real_kilix))
+        shutil.rmtree(self.k95)
+        self.calls.unlink()
+        result = self.run_step('provision', body)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('not prepared', result.stderr)
+        call, = self.recorded()
+        self.assertEqual(call['env']['KILIX_HOME'], str(packages / 'kilix'))
+
     def test_a_failure_or_a_hang_only_warns(self):
         for which in ('provision', 'update'):
             with self.subTest(which=which, case='exit 1'):
