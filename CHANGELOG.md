@@ -26,7 +26,8 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 - Codex can list your panes. Plain `codex` runs its commands in a shared server,
   and `kilix panes list`, `kilix pane list`, `kilix ls` and
   `kilix agent-control list` all refused to run there. They now show the Kilix
-  that every open Codex pane is in. They still refuse when Codex is open in two
+  that every open Codex pane is in; `kilix panes list` includes the last messages
+  of coding agents. They still refuse when Codex is open in two
   running Kilix, in tmux, or anywhere outside Kilix. Reading a pane or using one
   still needs `codex --no-daemon`.
 - Open panes keep their pane commands when an update or a rebuild replaces the
@@ -55,8 +56,8 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   certificate no public authority signed, such as a camera's own certificate.
   That camera now needs `tls_pin`, `tls_ca` or `tls = insecure` in
   `cameras.conf`. The previous version of either program rejects the whole file
-  when it finds one of these settings, so stop the recorder, add the setting,
-  update both, and start the recorder again.
+  when it finds one of these settings. The [0.2.4 notes](releases/0.2.4-notes.md)
+  give the order for an update.
 - Camera Recorder builds on a machine installed from the ISO. The desktop now
   installs the SQLite, OpenSSL and libpng development files, and the disc
   carries them. Before, the build stopped because `sqlite3.h` was missing.
