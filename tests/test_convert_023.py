@@ -19,6 +19,7 @@ SCRIPT = REPO / "provision/plebian-os-convert-0.2.3"
 loader = SourceFileLoader("convert_023", str(SCRIPT))
 converter = module_from_spec(spec_from_loader(loader.name, loader))
 loader.exec_module(converter)
+FLUSH = converter.flush
 KEY = (REPO / "debian/keyring/plebian-archive-keyring.gpg").read_bytes()
 MARKER = "usr/local/share/plebian-os/VERSION"
 UPDATER = "usr/local/bin/plebian-os-update"
@@ -34,6 +35,10 @@ class Convert023Tests(unittest.TestCase):
         self.write(UPDATER, b"old updater")
         self.calls = []
         self.download = KEY
+        self.flushed = []  # a real flush would wait for whatever else the disk is doing
+        flush = patch.object(converter, "flush", self.flushed.append)
+        flush.start()
+        self.addCleanup(flush.stop)
         self.fail = None
 
     def write(self, relative, data):
@@ -287,7 +292,7 @@ class Convert023Tests(unittest.TestCase):
         self.assertEqual(os.readlink(aside / "local-bin/tb"), str(source / ".tmux-tui-sources/main.py"))
         self.assertEqual(sorted(path.name for path in (home / ".local/bin").iterdir()),
                          ["kilix-llm", "kilix-tts", "my-script"])
-        self.assertEqual([path for path in home.rglob("*") if path.name.endswith((".part", ".moved"))], [])
+        self.assertEqual([path for path in home.rglob("*") if "plebian-os-0.2.3-" in path.name], [])
         self.assertFalse((self.root / MARKER).exists())
 
     def test_a_workspace_linked_from_another_drive(self):
@@ -319,34 +324,156 @@ class Convert023Tests(unittest.TestCase):
 
     def test_a_link_to_another_users_folder_is_refused(self):
         self.checkout_install()
-        stat_of = os.stat
+        for name in ("stat", "lstat"):  # the folder's own owner, and the owner of a folder above it
+            other, last = getattr(os, name), "sources" if name == "stat" else ".local"
 
-        def other_owner(path, **kwargs):
-            info = stat_of(path, **kwargs)
-            if not str(path).endswith("gpu_terminal/sources"):
-                return info
-            return os.stat_result((*info[:4], info.st_uid + 1, *info[5:10]))
-        with patch.object(converter.os, "stat", other_owner), self.assertRaisesRegex(ValueError, "different users"):
-            converter.convert(self.root, self.run_command)
-        self.assertEqual(self.calls, [])
+            def other_owner(path, other=other, last=last, **kwargs):
+                info = other(path, **kwargs)
+                if Path(path).name != last:
+                    return info
+                return os.stat_result((*info[:4], info.st_uid + 1, *info[5:10]))
+            with self.subTest(name), patch.object(converter.os, name, other_owner), \
+                    self.assertRaisesRegex(ValueError, "different users"):
+                converter.convert(self.root, self.run_command)
+            self.assertEqual(self.calls, [])
 
-    def test_an_interrupted_copy_between_file_systems_can_be_repeated(self):
+    def stopping_at(self, step):
+        """Stop the program at one step of a move between file systems, before or after the step's work."""
+        class Stopped(BaseException):
+            pass
+        count = iter(range(1 << 20))
+
+        def stops(work):
+            def one(*args, **kwargs):
+                if next(count) == step:
+                    raise Stopped
+                result = work(*args, **kwargs)
+                if next(count) == step:
+                    raise Stopped
+                return result
+            return one
+        rename, remove, run = Path.rename, converter.remove_tree, subprocess.run
+
+        def across(old, new):
+            if old.parent != Path(new).parent:
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            return stops(rename)(old, new)
+
+        def half_removed(path):
+            if path.is_dir() and any(path.iterdir()):
+                stops(remove)(next(path.iterdir()))
+            stops(remove)(path)
+        return Stopped, (patch.object(Path, "rename", across), patch.object(converter, "remove_tree", half_removed),
+                         patch.object(converter.subprocess, "run", stops(run)), patch.object(converter, "flush", stops(lambda _path: None)))
+
+    def test_a_copy_between_file_systems_can_stop_at_every_step(self):
+        old, new = self.root / "sources/kilix", self.root / "sources-0.2.3/kilix"
+        for again in (False, True):  # whether the owner clones the checkout anew before the retry
+            for step in range(1000):
+                converter.remove_tree(self.root / "sources")
+                converter.remove_tree(new.parent)
+                files = {"main.py": b"edited", "src/deep/file": b"mine"}
+                for name, data in files.items():
+                    self.write(f"sources/kilix/{name}", data)
+                stopped, patches = self.stopping_at(step)
+                with redirect_stdout(io.StringIO()), patches[0], patches[1], patches[2], patches[3]:
+                    try:
+                        converter.move(old, new)
+                        break
+                    except stopped:
+                        pass
+                holders = [path.parent for path in self.root.rglob("main.py")]
+                self.assertTrue(any(all((path / name).is_file() and (path / name).read_bytes() == data
+                                        for name, data in files.items()) for path in holders), step)
+                cloned = again and not old.exists()
+                if cloned:
+                    self.write("sources/kilix/main.py", b"a new clone")
+                with redirect_stdout(io.StringIO()), self.two_file_systems():
+                    if cloned:
+                        with self.assertRaisesRegex(ValueError, "already exists"):
+                            converter.move(old, new)
+                    else:
+                        converter.move(old, new)
+                self.assertEqual({str(path.relative_to(new)): path.read_bytes() for path in new.rglob("*") if path.is_file()},
+                                 files, step)
+                self.assertEqual(old.exists(), cloned, step)
+                self.assertEqual([path.name for path in self.root.rglob("*0.2.3-*")], [], step)
+            self.assertGreater(step, 15)
+            self.assertLess(step, 100)
+
+    def test_an_interrupted_conversion_continues_with_the_commands_it_was_moving(self):
         home, source = self.checkout_install()
-        copytree = converter.shutil.copytree
+        rename, aside = Path.rename, source.with_name("sources-0.2.3")
 
-        def full_disk(old, new, **kwargs):
-            copytree(old, new, **kwargs)
-            raise OSError(errno.ENOSPC, "No space left on device")
-        with self.two_file_systems():
-            with patch.object(converter.shutil, "copytree", full_disk), self.assertRaisesRegex(OSError, "No space"):
-                self.convert_as_user(home)
-            self.assertEqual((source / "kilix/main.py").read_bytes(), b"kilix")
-            self.assertFalse((source.with_name("sources-0.2.3") / "kilix").exists())
-            self.assertTrue((self.root / MARKER).is_file())
-            self.write(UPDATER, b"old updater")  # the fixture's apt looks for it; the first run removed it
+        def stop_after_moved(old, new):
+            if old.parent != Path(new).parent:
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            rename(old, new)
+            if old.name == "kilix-temps":
+                raise OSError(errno.EIO, "stopped")
+        with patch.object(Path, "rename", stop_after_moved), self.assertRaisesRegex(OSError, "stopped"):
             self.convert_as_user(home)
-        self.assertEqual((source.with_name("sources-0.2.3") / "kilix/main.py").read_bytes(), b"kilix")
+        self.assertFalse((home / ".local/bin/kilix-temps").exists())
+        self.assertTrue((self.root / MARKER).is_file())
+        self.write(UPDATER, b"old updater")  # the fixture's apt looks for it; the first run removed it
+        with self.two_file_systems():
+            self.convert_as_user(home)
+        self.assertEqual(sorted(path.name for path in (aside / "local-bin").iterdir()), ["kilix-temps", "tb"])
+        self.assertEqual(sorted(path.name for path in (home / ".local/bin").iterdir()),
+                         ["kilix-llm", "kilix-tts", "my-script"])
         self.assertFalse((self.root / MARKER).exists())
+
+    def test_a_copy_keeps_everything_a_checkout_can_hold(self):
+        old, new = self.root / "sources/kilix", self.root / "aside/kilix"
+        self.write("sources/kilix/a", b"linked")
+        os.link(old / "a", old / "b")
+        os.mkfifo(old / "pipe")
+        (old / "gone").symlink_to("nowhere")
+        os.utime(old / "a", (1000, 1000))
+        seen, remove = [], converter.remove_tree
+
+        def note_flush(path):
+            seen.append((path, old.exists(), new.exists()))
+
+        def note_removal(path):
+            if path.name.endswith(converter.MOVED):
+                seen.append("the original is deleted")
+            remove(path)
+        with redirect_stdout(io.StringIO()), self.two_file_systems(), \
+                patch.object(converter, "flush", note_flush), patch.object(converter, "remove_tree", note_removal):
+            converter.move(old, new)
+        self.assertEqual(seen, [(new.parent, True, False), (new.parent, False, True), "the original is deleted"])
+        self.assertEqual((new / "a").stat().st_ino, (new / "b").stat().st_ino)
+        self.assertEqual((new / "a").stat().st_mtime, 1000)
+        self.assertTrue((new / "pipe").is_fifo())
+        self.assertEqual(os.readlink(new / "gone"), "nowhere")
+
+    def test_flush_names_one_file_system(self):
+        with patch.object(converter.subprocess, "run") as run:
+            self.enterContext(patch.object(converter, "flush", FLUSH))
+            converter.flush(self.root)
+        run.assert_called_once_with(["/usr/bin/sync", "--file-system", "--", self.root], check=True)
+
+    def test_a_copy_that_cannot_be_made_or_an_original_that_cannot_be_deleted_loses_nothing(self):
+        old, new = self.root / "sources/kilix", self.root / "aside/kilix"
+        self.write("sources/kilix/main.py", b"mine")
+        with self.two_file_systems(), patch.object(converter.subprocess, "run",
+                                                   side_effect=subprocess.CalledProcessError(1, "cp")), \
+                self.assertRaises(subprocess.CalledProcessError):
+            converter.move(old, new)
+        self.assertEqual((old / "main.py").read_bytes(), b"mine")
+        self.assertFalse(new.exists())
+        remove = converter.remove_tree
+
+        def refused(path):
+            if path.name.endswith(converter.MOVED):
+                raise PermissionError(errno.EACCES, "Permission denied")
+            remove(path)
+        with self.two_file_systems(), patch.object(converter, "remove_tree", refused), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as said:
+            converter.move(old, new)
+        self.assertIn("Could not delete all of", said.getvalue())
+        self.assertEqual((new / "main.py").read_bytes(), b"mine")
 
     def test_replaced_local_copies_are_kept_for_the_owner(self):
         home, _source = self.checkout_install()
@@ -357,6 +484,7 @@ class Convert023Tests(unittest.TestCase):
         kept = self.root / converter.KEPT_COPIES
         self.assertFalse((self.root / edited).exists())
         self.assertEqual((kept / edited).read_bytes(), b"my own key bindings")
+        self.assertEqual((kept / UPDATER).read_bytes(), b"old updater")
         self.assertEqual(stat.S_IMODE((kept / "usr/local/bin/pleb-session").stat().st_mode), 0o755)
 
     def test_session_settings_it_cannot_change_are_refused_before_apt(self):
@@ -374,6 +502,30 @@ class Convert023Tests(unittest.TestCase):
         self.write(converter.SESSION_ENV, (self.settings + "# KILIX=/my/note\n").encode())
         self.convert_as_user(home)
         self.assertFalse((self.root / MARKER).exists())
+
+    def test_every_way_to_name_a_checkouts_kilix_is_changed_or_refused(self):
+        home, source = self.checkout_install()
+        managed = f"KILIX={source}/kilix/kilix;"
+        self.write(converter.SESSION_ENV, self.settings.replace(managed, 'KILIX="$HOME/kilix";').encode())
+        with self.assertRaisesRegex(ValueError, "Write the whole path"):
+            self.convert_as_user(home)
+        self.write(converter.SESSION_ENV, self.settings.encode())
+        own = self.write("home/pleb/.local/gpu_terminal/pleb/config/session.env", b"# KILIX=/sources/kilix\n"
+                         b"KILIX=$HOME/.local/gpu_terminal/sources/kilix/kilix\n")
+        with self.assertRaisesRegex(ValueError, "Remove that line"):
+            self.convert_as_user(home)
+        self.assertEqual(self.calls, [])
+        own.write_bytes(b"# KILIX=/sources/kilix\nKILIX=/usr/bin/kilix\nKILIX_DIR=/x/sources/kilix\n")
+        for value in ("/usr/local/bin/kilix", '"$GPU_TERMINAL_SOURCE_HOME/kilix/kilix"',
+                      "${GPU_TERMINAL_SOURCE_HOME}/kilix/kilix", f"{source}/pleb/../kilix/kilix"):
+            text = self.settings.replace(managed, f"KILIX={value};")
+            with self.subTest(value):
+                self.assertTrue(converter.starts_checkout(self.root, text, str(source)))
+        self.write(converter.SESSION_ENV, text.encode())
+        self.convert_as_user(home)
+        self.assertIn("KILIX=/usr/bin/kilix;", (self.root / converter.SESSION_ENV).read_text())
+        self.assertFalse(converter.starts_checkout(self.root, self.settings.replace(managed, "KILIX=/usr/local/bin/kilix;"),
+                                                   str(source)))
 
     def test_conversion_keeps_the_helper_installed_by_apt(self):
         legacy = self.write(converter.ZELL_HELPER, b"stock 0.2.3 Zell helper")

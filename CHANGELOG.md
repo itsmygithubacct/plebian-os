@@ -23,7 +23,8 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   drive than your home. Settings you edited in `/etc` stay as they are, and the
   files it removes from `/usr/local` are kept in
   `/var/backups/plebian-os-0.2.3`. It stops before changing anything if
-  `/etc/pleb/session.env` names the checkouts in a form it cannot change.
+  `/etc/pleb/session.env` or your own `session.env` names the checkouts in a
+  form it cannot change. A stopped conversion can be run again.
 - Each login starts one desktop. Before, a login after `kilix power logout` or
   after closing the whole Kilix window also reopened the desktop of the earlier
   login, so every such logout added a Kilix 95 tab. Your other panes still come

@@ -84,7 +84,7 @@ CHECKOUT_COPIES = tuple(Path("usr/local") / name for name in (
     "lib/libkilix-secrets.so.0", "lib/pkgconfig/kilix-secrets.pc", "include/kilix_secrets.h",
     "lib/systemd/user/kilix-secrets.service", "lib/systemd/user/kilix-secrets.socket",
 ))
-# They are copied here first: some are settings that the owner can have edited.
+# Files removed from /usr/local are kept here: the owner can have edited them.
 KEPT_COPIES = Path("var/backups/plebian-os-0.2.3")
 # Links into the desktop user's checkouts. kilix-tts and kilix-stt stay: they
 # open the voice runtime in the user's data, which no package replaces.
@@ -265,6 +265,31 @@ def names_of(source):
     return dict.fromkeys((str(source), os.path.realpath(source)))
 
 
+def checkout_owner(source):
+    """The user whose rights the step in the home takes; a link must not choose another one."""
+    if not source or not os.path.isdir(source):
+        return None
+    owner = os.stat(source).st_uid
+    if {os.lstat(path).st_uid for path in (source, *Path(source).parents)} - {0, owner}:
+        raise ValueError(f"{source} and the folders it is in belong to different users")
+    return pwd.getpwuid(owner)
+
+
+def starts_checkout(root, text, source):
+    """Whether the KILIX setting runs a file that this program moves or removes."""
+    value = session_value(text, "KILIX") or ""
+    value = re.sub(r"\$(GPU_TERMINAL_SOURCE_HOME\b|\{GPU_TERMINAL_SOURCE_HOME\})", lambda _: source or "", value)
+    if "$" in value:
+        raise ValueError(f"/{SESSION_ENV} sets KILIX with another setting, which this program cannot follow."
+                         " Write the whole path and run it again")
+    value = os.path.normpath(value)
+    link = root / value.lstrip("/")
+    if value.startswith("/usr/local/bin/") and link.is_symlink():
+        value = os.path.normpath(os.readlink(link))
+    return bool(source) and value.startswith(
+        tuple(f"{folder}/{name}/" for folder in names_of(source) for name in CHECKOUTS))
+
+
 def check_session_settings(root):
     """Refuse, before anything changes, settings that would still name a checkout afterwards."""
     text = (read_regular(root, SESSION_ENV) or b"").decode()
@@ -274,16 +299,21 @@ def check_session_settings(root):
             raise ValueError(f"/{SESSION_ENV} sets {name} in a way this program cannot change. Leave one line,"
                              f' if [ -z "${{{name}+x}}" ]; then {name}=VALUE; fi, and run it again')
     source = session_value(text, "GPU_TERMINAL_SOURCE_HOME")
-    # The step in the home runs as the owner of this folder; a link must not choose another user.
-    if source and os.path.isdir(source) and os.stat(source).st_uid != os.stat(os.path.dirname(source)).st_uid:
-        raise ValueError(f"{source} and the folder it is in belong to different users")
+    starts_checkout(root, text, source)
+    if checkout_owner(source):
+        # The user's own settings come after these, and this program does not edit them.
+        own = Path(source).with_name("pleb") / "config/session.env"
+        if own.is_file() and re.search(rf"^[^#\n]*\bKILIX=.*({re.escape(Path(source).name)}/|/usr/local/bin/)kilix\b",
+                                       own.read_text(errors="replace"), re.M):
+            raise ValueError(f"{own} sets KILIX to a 0.2.3 checkout. Remove that line and run this program again")
 
 
 def retire_checkout_install(root, run):
     """Leave the packages as the only Pleb and Kilix that a login can find."""
     settings = (read_regular(root, SESSION_ENV) or b"").decode()
     source = session_value(settings, "GPU_TERMINAL_SOURCE_HOME")
-    owner = pwd.getpwuid(os.stat(source).st_uid) if source and os.path.isdir(source) else None
+    owner = checkout_owner(source)
+    change_kilix = starts_checkout(root, settings, source)
 
     for copy in CHECKOUT_COPIES:
         set_copy_aside(root, copy)
@@ -293,12 +323,12 @@ def retire_checkout_install(root, run):
             remove_copy(root, link)
     if (root / OLLAMA).is_file() and (root / OLLAMA).stat().st_size < 1024 \
             and OLLAMA_WRAPPER in (root / OLLAMA).read_bytes():
-        remove_copy(root, OLLAMA)
+        set_copy_aside(root, OLLAMA)
     # The package enables its own socket unit; this link names the removed one.
     if (root / SECRETS_WANTS).is_symlink() and os.readlink(root / SECRETS_WANTS).startswith("/usr/local/"):
         remove_copy(root, SECRETS_WANTS)
 
-    if source and session_value(settings, "KILIX") in [f"{name}/kilix/kilix" for name in names_of(source)]:
+    if change_kilix:
         settings = re.sub(MANAGED_LINE % ("KILIX", "KILIX"),
                           'if [ -z "${KILIX+x}" ]; then KILIX=/usr/bin/kilix; fi', settings, flags=re.M)
         with parent_dir(root, SESSION_ENV) as parent, \
@@ -320,6 +350,10 @@ def retire_checkout_install(root, run):
              os.path.abspath(__file__), "--set-checkouts-aside", source], check=True)
 
 
+# Names for the two halves of a move between file systems.
+COPY, MOVED = ".plebian-os-0.2.3-copy", ".plebian-os-0.2.3-moved"
+
+
 def remove_tree(path):
     def writable(function, name, _error):  # build trees can hold read-only folders
         os.chmod(os.path.dirname(name), 0o700)
@@ -331,25 +365,48 @@ def remove_tree(path):
         path.unlink(missing_ok=True)
 
 
+def flush(path):
+    """Write PATH's file system to its disk; os.sync() would also wait for every other disk."""
+    subprocess.run(["/usr/bin/sync", "--file-system", "--", path], check=True)
+
+
 def move(old, new):
-    """Rename OLD to NEW, or copy it when the two are on different file systems."""
+    """Rename OLD to NEW, or copy it when the two are on different file systems.
+
+    A copy can stop at any point and the next run goes on from there. The copy is
+    complete and on the disk before OLD gets its MOVED name, and is in its place
+    before MOVED is deleted. So a COPY without MOVED may be half, and is made again.
+    """
+    copy, moved = new.with_name(f".{new.name}{COPY}"), old.with_name(f".{old.name}{MOVED}")
+    if not os.path.lexists(moved):
+        if not os.path.lexists(old):
+            return
+        if os.path.lexists(new):
+            raise ValueError(f"{new} already exists, preserving {old}")
+        new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            old.rename(new)
+            print(f"{old} -> {new}")
+            return
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+        remove_tree(copy)
+        subprocess.run(["/usr/bin/cp", "-a", "-T", "--", old, copy], check=True)
+        flush(copy.parent)
+        old.rename(moved)
+    if os.path.lexists(new) and os.path.lexists(copy):
+        raise ValueError(f"{new} was made after an interrupted move, preserving {copy} and {moved}")
+    if not os.path.lexists(new):
+        copy.rename(new)
+    flush(new.parent)
+    print(f"{old} -> {new}")
     try:
-        old.rename(new)
-        return
+        remove_tree(moved)
     except OSError as error:
-        if error.errno != errno.EXDEV:
-            raise
-    # Neither name ever holds half a tree, so an interrupted run can be repeated.
-    part, done = new.with_name(new.name + ".part"), old.with_name(f".{old.name}.moved")
-    for leftover in (part, done):
-        remove_tree(leftover)
-    if old.is_dir() and not old.is_symlink():
-        shutil.copytree(old, part, symlinks=True)
-    else:
-        shutil.copy2(old, part, follow_symlinks=False)
-    old.rename(done)
-    part.rename(new)
-    remove_tree(done)
+        print(f"Could not delete all of {moved} ({error}). Its complete copy is {new}.", file=sys.stderr)
+    if os.path.lexists(old):
+        raise ValueError(f"{new} already exists, preserving {old}")
 
 
 def set_checkouts_aside(source):
@@ -364,6 +421,10 @@ def set_checkouts_aside(source):
         moves.append((kilix / "build", aside / "kilix-build"))
     commands = Path.home() / ".local/bin"
     for command in sorted(commands.iterdir()) if commands.is_dir() else ():
+        if command.name.startswith(".") and command.name.endswith(MOVED):  # an interrupted move
+            name = command.name[1:].removesuffix(MOVED)
+            moves.append((commands / name, aside / "local-bin" / name))
+            continue
         if command.is_symlink():
             text = os.path.normpath(commands / os.readlink(command)) + "/"
         elif command.is_file() and command.stat().st_size < 1024 and os.access(command, os.R_OK):
@@ -374,13 +435,8 @@ def set_checkouts_aside(source):
             continue
         if any(f"{folder}/{name}/" in text for folder in names_of(source) for name in CHECKOUTS):
             moves.append((command, aside / "local-bin" / command.name))
-    for old, new in moves:
-        if os.path.lexists(old):
-            if os.path.lexists(new):
-                raise ValueError(f"{new} already exists, preserving {old}")
-            new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            move(old, new)
-            print(f"{old} -> {new}")
+    for old, new in dict.fromkeys(moves):
+        move(old, new)
     # No package puts this command on PATH; Kilix writes it into the user's home.
     if os.path.lexists(aside / "local-bin/kilix-session") and SESSION_COMMAND.is_file():
         subprocess.run(["/usr/bin/python3", "-B", str(SESSION_COMMAND)], check=True)
@@ -423,7 +479,7 @@ def convert(root, run):
     migrate_stock_firstboot(root, run)
     adopt_packaged_settings(root)
     for copy in PACKAGED_COPIES:
-        remove_copy(root, Path(copy))
+        set_copy_aside(root, Path(copy))
     retire_checkout_install(root, run)
     # Leave the version marker through any partial failure so conversion can resume.
     remove_copy(root, VERSION)
