@@ -1,7 +1,8 @@
 # Plebian-OS components
 
 This page maps the public repositories behind Plebian-OS to how each one reaches a
-user. Pins are those of the 0.2.3 release candidate, tag `v0.2.3-rc6`
+user. It describes 0.2.3 and is not updated for 0.2.4, whose commits are in
+[`releases/0.2.4.env`](../releases/0.2.4.env). Pins are those of the 0.2.3 release candidate, tag `v0.2.3-rc6`
 ([`releases/0.2.3.env`](../releases/0.2.3.env)); the published 0.2.2 release is
 [`releases/0.2.2.env`](https://github.com/itsmygithubacct/plebian-os/blob/v0.2.2/releases/0.2.2.env)
 at the `v0.2.2` tag. Every repository listed is under

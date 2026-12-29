@@ -53,9 +53,10 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   `record=off` keeps no footage.
 - Camera Recorder and Camera Viewer refuse an `rtsps://` camera whose
   certificate no public authority signed, such as a camera's own certificate.
-  Before you update, add `tls_pin`, `tls_ca` or `tls = insecure` to that camera
-  in `cameras.conf`. Camera Viewer is updated too, because the previous one
-  rejects the whole file when it finds one of these settings.
+  That camera now needs `tls_pin`, `tls_ca` or `tls = insecure` in
+  `cameras.conf`. The previous version of either program rejects the whole file
+  when it finds one of these settings, so stop the recorder, add the setting,
+  update both, and start the recorder again.
 - Camera Recorder builds on a machine installed from the ISO. The desktop now
   installs the SQLite, OpenSSL and libpng development files, and the disc
   carries them. Before, the build stopped because `sqlite3.h` was missing.
