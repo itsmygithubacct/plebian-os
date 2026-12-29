@@ -21,8 +21,18 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   `kilix-switch`, and `kilix browse`, `mux`, `speak`, `screensaver`,
   `screen-size` and `desktop`. "This pane" is now the pane's number in the new
   terminal. A Codex shared server still cannot tell which pane a request came
-  from. If the server itself outlived the restart, the connector says so and
-  names `codex --no-daemon`.
+  from. If the server itself outlived the restart, the connector can only list
+  panes and tabs, and names `codex --no-daemon` for the rest.
+- Codex can list your panes. Plain `codex` runs its commands in a shared server,
+  and `kilix panes list`, `kilix pane list`, `kilix ls` and
+  `kilix agent-control list` all refused to run there. They now show the Kilix
+  that every open Codex pane is in. They still refuse when Codex is open in two
+  running Kilix, in tmux, or anywhere outside Kilix. Reading a pane or using one
+  still needs `codex --no-daemon`.
+- Open panes keep their pane commands when an update or a rebuild replaces the
+  pane broker with an identical one. Before, `kilix pane`, `kilix panes` and
+  messages between agents refused in every pane that was already open. A changed
+  broker still needs a new tab.
 - Pane numbers start again when Kilix restarts, so an old number can belong to
   another pane. In a pane that outlived a restart, `kilix-needle`, its connector,
   `kilix-panes` and `kilix-switch` refuse a pane number until you run
@@ -36,6 +46,16 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   camera certificates, exports any stretch of kept footage, cuts clips across
   recording segments and can publish events to Home Assistant. It is still
   downloaded and built only when you first ask for it.
+- A camera you add to Camera Recorder now records video and sound all the time
+  while the recorder runs, and the recordings are kept for 14 days. Before, a
+  new camera did nothing until you set it. Cameras you added earlier keep their
+  settings. `kilix nvr set NAME audio=off` leaves out the sound, and
+  `record=off` keeps no footage.
+- Camera Recorder and Camera Viewer refuse an `rtsps://` camera whose
+  certificate no public authority signed, such as a camera's own certificate.
+  Before you update, add `tls_pin`, `tls_ca` or `tls = insecure` to that camera
+  in `cameras.conf`. Camera Viewer is updated too, because the previous one
+  rejects the whole file when it finds one of these settings.
 - Camera Recorder builds on a machine installed from the ISO. The desktop now
   installs the SQLite, OpenSSL and libpng development files, and the disc
   carries them. Before, the build stopped because `sqlite3.h` was missing.
