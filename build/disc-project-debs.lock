@@ -5,20 +5,20 @@
 # Before the packages are published, fill the closure cache by SHA256 and build
 # with PLEBIAN_OS_DISC_CLOSURE_OFFLINE=1.
 # FILE SHA256 BYTES URL
-kilix-95_0.2.4_all.deb 41b23c85b4de438ed6c786cb932e6905c014ca8e67fb334ed087fefd5b3a1f6c 23929608 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-95/kilix-95_0.2.4_all.deb
+kilix-95_0.2.4_all.deb 5a94cc9ff17311c492e5fa3a50707d4982fa1e81c20a3723ee9d50b3157a444f 23929916 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-95/kilix-95_0.2.4_all.deb
 kilix-amp_0.20261029+packaging4_amd64.deb b7f5397d6f6be61701c8ef70bfa6a2cdfb82e052dda42132655be7bc5711405e 2775760 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-amp/kilix-amp_0.20261029+packaging4_amd64.deb
-kilix-content_0.4.0+packaging6_all.deb 80ad91d48795eeca1f3db28dfcea21ba22011b111e3be4417c25d3e09d67fd1d 266744 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-content/kilix-content_0.4.0+packaging6_all.deb
+kilix-content_0.4.0+packaging7_all.deb caea73e68b80385f37ea7ae015ca30e535a35d3fb8edfe1ec813f9c96aacf1c9 266652 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-content/kilix-content_0.4.0+packaging7_all.deb
 kilix-engine_0.48.2+git20261127.58276dee-1+neuronte1+dictation3+camera1_amd64.deb ab7e47028718bf264237bfa6f4dcc57791776127ceb168b257cf86a200a3a11e 10248748 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-engine/kilix-engine_0.48.2+git20261127.58276dee-1+neuronte1+dictation3+camera1_amd64.deb
 kilix-ml_0.1.0+packaging1_all.deb ee66be9af7d558de7fcbd440c9f961b79c89cb354b565382b0043b23d5c56b7b 100936 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-ml/kilix-ml_0.1.0+packaging1_all.deb
 kilix-mpv_0.40.0+kilix.11_amd64.deb dbf7b3355f79ac8f3278893fdfccaa2cc0af4dbafa3e924b5f5d936d88c66b45 888116 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-mpv/kilix-mpv_0.40.0+kilix.11_amd64.deb
-kilix-multiplexer_0.2.4_amd64.deb 3f5b7808cf776a3b46009ac57e4d869fdaaa067f920e6d728696062a7f0ad898 102632 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-multiplexer/kilix-multiplexer_0.2.4_amd64.deb
-kilix-native_0.2.4_amd64.deb 5edcf847544d47fe8143d832bec0527bc2e1f7da8cf4cc2ec14b52042af62d23 78944 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-native/kilix-native_0.2.4_amd64.deb
-kilix-needle_0.20261116+packaging15_all.deb c4668203a0942f64cc161cdd1c218c8038fb6ec6497d628bd64c32889d1cd006 389976 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-needle/kilix-needle_0.20261116+packaging15_all.deb
+kilix-multiplexer_0.2.4_amd64.deb 433e7f7198463ab3740a292be76154553ba89f80e79501f5293c87f1f9600b0f 102740 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-multiplexer/kilix-multiplexer_0.2.4_amd64.deb
+kilix-native_0.2.4_amd64.deb 57fba5708f9eb45fc9e8e740caa4f745d48761cc13fcfa1c22600a963222ba7f 79076 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-native/kilix-native_0.2.4_amd64.deb
+kilix-needle_0.20261116+packaging16_all.deb db12e8bad92bbb84d798adc8b0f074f9d8060139cfa2170e884e464251b8c1b1 391256 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-needle/kilix-needle_0.20261116+packaging16_all.deb
 kilix-playalong_0.2.4~rc1+packaging1_amd64.deb 4424a3be32f8003462c5560aaad730f2a3711b1e7894241901b51b83de22492e 243568 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-playalong/kilix-playalong_0.2.4~rc1+packaging1_amd64.deb
 kilix-secrets_0.1.0+packaging1_amd64.deb 75c71c7f205da26301eff2e66ed8a83e3274677f3eb0e391e53a79563d0096aa 65380 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-secrets/kilix-secrets_0.1.0+packaging1_amd64.deb
 kilix-transcript-clean_0.1.0+packaging1_all.deb 46b37a74684a2979dbb9b9bd1a596c752646118c211a9f2fda472fe4410432d8 17968 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-transcript-clean/kilix-transcript-clean_0.1.0+packaging1_all.deb
-kilix-tui-utils_0.3.1+packaging3_all.deb aaad2b9abf3754a30101dc6e5f03430bddeda048d90729262c7ab05e85c336da 278900 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-tui-utils/kilix-tui-utils_0.3.1+packaging3_all.deb
-kilix_0.2.4_all.deb 23af9afcf6b290eb1787b5b5dbfdf61b1f60d35111e84b342969f82c14963bc4 2133388 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix/kilix_0.2.4_all.deb
+kilix-tui-utils_0.3.1+packaging4_all.deb 3b7de9171fdf02899cd899db38e0783ad401a4844a894136bbcdbcb7cc0e87fe 281232 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix-tui-utils/kilix-tui-utils_0.3.1+packaging4_all.deb
+kilix_0.2.4_all.deb e33b6424d3885773b47a2742dc69da8fac38cceebbde7a201ef2058438cc21b4 2134428 https://itsmygithubacct.github.io/plebian-apt/pool/main/k/kilix/kilix_0.2.4_all.deb
 libkilix-encodec_0.1.5+git320ce65ba2e4.d9a1335db520_amd64.deb 217ac761a022067deedf993aabdc11219358fe5eacdea6a66eb8bab13bee4bed 773612 https://itsmygithubacct.github.io/plebian-apt/pool/main/l/libkilix-encodec/libkilix-encodec_0.1.5+git320ce65ba2e4.d9a1335db520_amd64.deb
 libkilix-secrets0_0.1.0+packaging1_amd64.deb 65370c5ae5cd1ab5cab9514f79a796ebb976fc5810f7bac264618f98ec9535e8 36112 https://itsmygithubacct.github.io/plebian-apt/pool/main/l/libkilix-secrets0/libkilix-secrets0_0.1.0+packaging1_amd64.deb
 libonnxruntime-dev_1.21.0+dfsg-1+kilix1_amd64.deb b0ce49106fc12e73a07c62ed27e4d119c36cb58102e51310c416d235a91b7026 96548 https://itsmygithubacct.github.io/plebian-apt/pool/main/l/libonnxruntime-dev/libonnxruntime-dev_1.21.0+dfsg-1+kilix1_amd64.deb
