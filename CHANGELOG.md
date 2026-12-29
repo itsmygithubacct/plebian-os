@@ -20,6 +20,16 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   apt command ended with an error, and the login screen had no wallpaper. The
   checkouts and their commands are kept in
   `~/.local/gpu_terminal/sources-0.2.3`. Settings you edited stay as they are.
+- Each login starts one desktop. Before, a login after `kilix power logout` or
+  after closing the whole Kilix window also reopened the desktop of the earlier
+  login, so every such logout added a Kilix 95 tab. Your other panes still come
+  back.
+- A session ends all of its own processes when you log out or shut down. Before,
+  one process that had ended early could keep the others running.
+- `plebian-os --version` and OS control show the versions of installed packages.
+  Before, a machine installed from packages listed every part as "not present".
+- First setup prepares the packaged Kilix 95's caches, so its first start is
+  faster. Before, installs from the disc skipped this step.
 - Browsers and other graphical apps open again from a pane that was already open
   when Kilix restarted. Before, the launch failed with "Failed to connect to
   unix:@kilix-..." until you opened a new tab.
