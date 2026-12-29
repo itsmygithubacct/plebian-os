@@ -49,6 +49,15 @@ class PackagedRuntimeDepsTests(unittest.TestCase):
                 for name in ("libfreetype-dev", "libfontconfig-dev"):
                     self.assertEqual(packages.count(name), 1, name)
 
+    def test_camera_recorder_headers_are_requested_once_on_both_install_paths(self):
+        for flags in ([], ["--packaged-runtime"]):
+            with self.subTest(flags=flags):
+                result = run_bash(INSTALLER, "--dry-run", *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                packages = [pkg for group in install_requests(result.stdout) for pkg in group]
+                for name in ("libsqlite3-dev", "libssl-dev", "libpng-dev"):
+                    self.assertEqual(packages.count(name), 1, name)
+
     def test_packaged_runtime_keeps_runtime_packages_and_their_floors(self):
         result = run_bash(INSTALLER, "--dry-run", "--packaged-runtime")
         self.assertEqual(result.returncode, 0, result.stderr)

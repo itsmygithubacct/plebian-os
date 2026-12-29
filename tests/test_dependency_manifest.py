@@ -42,6 +42,7 @@ PLAYALONG_BUILD_PACKAGES = {"libsdl2-dev", "libsndfile1-dev", "pkg-config"}
 BUILD_PACKAGES_OUTSIDE_TOOLCHAIN = {
     # The late desktop task supplies these headers even when pkgsel is offline.
     "zlib1g-dev", "libfreetype-dev", "libfontconfig-dev",
+    "libsqlite3-dev", "libssl-dev", "libpng-dev",
     "libssh2-1-dev", "libbrotli-dev", "libpipewire-0.3-dev",
     "libonnxruntime-dev", "libsamplerate0-dev",
     "gcc", "clang", "autoconf", "autoconf-archive", "automake", "bison",

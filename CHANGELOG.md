@@ -32,6 +32,13 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   give one: `kilix panes`, `pane`, `tab`, `focus`, `watch`, `agent-control`,
   `agent-message`, `pty pane` and `transcript clean --pane`.
   `kilix speak --pane` does not work in such a pane.
+- Camera Recorder is version 0.2.4 instead of a November commit. It checks
+  camera certificates, exports any stretch of kept footage, cuts clips across
+  recording segments and can publish events to Home Assistant. It is still
+  downloaded and built only when you first ask for it.
+- Camera Recorder builds on a machine installed from the ISO. The desktop now
+  installs the SQLite, OpenSSL and libpng development files, and the disc
+  carries them. Before, the build stopped because `sqlite3.h` was missing.
 - A new Codex pane is reported ready before its first message, and Kilix reads
   the session logs current Codex versions write.
 - A packaged install now installs the models the disc carries. First boot

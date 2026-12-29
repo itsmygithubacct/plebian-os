@@ -58,6 +58,11 @@ command -v docker >/dev/null 2>&1 || runtime=podman
         echo "deb [check-valid-until=no] $base/debian-security/$SNAPSHOT trixie-security main"
     } > /etc/apt/sources.list
     apt-get -q --error-on=any update >&2
+    # The base image can be newer than the snapshot. Bring it to the snapshot
+    # first: headers there need the libraries of the same version.
+    printf "%s\n" "Package: *" "Pin: origin snapshot.debian.org" "Pin-Priority: 1001" \
+        > /etc/apt/preferences.d/snapshot
+    apt-get -y --allow-downgrades dist-upgrade >&2
     # apt checks each download against the signed index; the digests below
     # are then taken from the files it accepted.
     read -ra packages <<< "$WANTED"
@@ -65,13 +70,15 @@ command -v docker >/dev/null 2>&1 || runtime=podman
     apt-get install -y --no-install-recommends --print-uris "${packages[@]}" \
         | grep -E "^.https?://" > /tmp/uris
     apt-get install -y --no-install-recommends --download-only "${packages[@]}" >&2
-    # The builder may already have a newer zlib than the offline installer.
-    # zlib1g-dev requires the matching runtime even on a minimal Debian base.
-    if ! grep -q " zlib1g_" /tmp/uris; then
-        cd /var/cache/apt/archives
-        apt-get --print-uris download zlib1g >> /tmp/uris
-        apt-get download zlib1g >&2
-    fi
+    # The builder may already have newer libraries than the offline installer.
+    # These headers require the matching runtime even on a minimal Debian base.
+    cd /var/cache/apt/archives
+    for runtime in zlib1g libsqlite3-0 libssl3t64; do
+        if ! grep -q " ${runtime}_" /tmp/uris; then
+            apt-get --print-uris download "$runtime" >> /tmp/uris
+            apt-get download "$runtime" >&2
+        fi
+    done
     while read -r url file _; do
         url=${url#?}; url=${url%?}
         echo "$url $(stat -c %s /var/cache/apt/archives/$file) $(sha256sum /var/cache/apt/archives/$file | cut -d" " -f1)"

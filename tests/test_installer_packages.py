@@ -336,6 +336,7 @@ class DiscClosureTests(unittest.TestCase):
             "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
             "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",
             "libfreetype-dev", "libfontconfig-dev",
+            "libsqlite3-dev", "libssl-dev", "libpng-dev",
         }
         direct_project = {
             "kilix", "kilix-95", "kilix-amp", "kilix-content", "kilix-engine", "kilix-multiplexer",
@@ -427,6 +428,16 @@ class DiscClosureTests(unittest.TestCase):
         }, packages)
         for headers, runtime in (("libfreetype-dev", "libfreetype6"),
                                  ("libfontconfig-dev", "libfontconfig1")):
+            with self.subTest(headers=headers):
+                matches = [name for name in files if name.startswith(headers + "_")]
+                self.assertEqual(len(matches), 1)
+                self.assertIn(runtime + matches[0][len(headers):], files)
+
+    def test_disc_carries_camera_recorder_headers_and_their_exact_runtimes(self):
+        files = [row[0] for row in lock_rows()]
+        for headers, runtime in (("libsqlite3-dev", "libsqlite3-0"),
+                                 ("libssl-dev", "libssl3t64"),
+                                 ("libpng-dev", "libpng16-16t64")):
             with self.subTest(headers=headers):
                 matches = [name for name in files if name.startswith(headers + "_")]
                 self.assertEqual(len(matches), 1)

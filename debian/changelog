@@ -2,6 +2,8 @@ plebian-os (0.2.4) UNRELEASED; urgency=medium
 
   * Set the coordinated version for Plebian-OS 0.2.4.
   * Require the matching Kilix, Kilix 95 and Needle packages.
+  * Install the SQLite, OpenSSL and libpng development files with the desktop
+    so Camera Recorder can build on first use after installation or upgrade.
 
  -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 25 Dec 2026 11:26:17 +0000
 

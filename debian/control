@@ -68,6 +68,7 @@ Depends: kilix (>= 0.2.4),
  mesa-vulkan-drivers (>= 25.0.7-2+deb13u1), libopenblas-dev, ffmpeg, unzip,
  libavformat-dev, libavcodec-dev, libavfilter-dev, libavutil-dev, zlib1g-dev,
  libfreetype-dev, libfontconfig-dev,
+ libsqlite3-dev, libssl-dev, libpng-dev,
  plebian-desktop-base (= ${binary:Version}), ${misc:Depends}
 Description: Pleb desktop
  This metapackage installs the Pleb and Kilix 95 desktop, the multiplexer,
@@ -80,6 +81,9 @@ Description: Pleb desktop
  .
  The desktop includes FreeType and Fontconfig development files for games
  that compile their text renderer on first use.
+ .
+ It installs the SQLite, OpenSSL and libpng headers so Kilix can build
+ Camera Recorder on first use.
  .
  It installs Debian fprintd so Kilix fingerlock can reach a USB reader through
  the system D-Bus service. The installer disc carries that daemon and the
