@@ -21,14 +21,16 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   `kilix-switch`, and `kilix browse`, `mux`, `speak`, `screensaver`,
   `screen-size` and `desktop`. "This pane" is now the pane's number in the new
   terminal. A Codex shared server still cannot tell which pane a request came
-  from: after a restart the connector says so and names `codex --no-daemon`.
+  from. If the server itself outlived the restart, the connector says so and
+  names `codex --no-daemon`.
 - Pane numbers start again when Kilix restarts, so an old number can belong to
   another pane. In a pane that outlived a restart, `kilix-needle`, its connector,
   `kilix-panes` and `kilix-switch` refuse a pane number until you run
   `kilix panes list` there. Not checked are a tab named by its place, such as
-  "go to tab 3" (closing one is), and a log read that names a Kilix instance.
-  Other commands do not check numbers, for example `kilix panes`, `kilix pane`,
-  `kilix tab` or `kilix agent-message`: list again before you give one a number.
+  "go to tab 3" or "rename tab 3" (closing one is), and a log read that names a
+  Kilix instance. These commands do not check numbers, so list again before you
+  give one: `kilix panes`, `pane`, `tab`, `focus`, `watch`, `agent-control`,
+  `agent-message`, `pty pane` and `transcript clean --pane`.
   `kilix speak --pane` does not work in such a pane.
 - A new Codex pane is reported ready before its first message, and Kilix reads
   the session logs current Codex versions write.
