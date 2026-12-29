@@ -275,6 +275,18 @@ def checkout_owner(source):
     return pwd.getpwuid(owner)
 
 
+def runs_checkout(command, source):
+    """Whether COMMAND is a link into a checkout, or the short script 0.2.3 made to start one."""
+    text = ""
+    if command.is_symlink():
+        text = os.path.normpath(command.parent / os.readlink(command)) + "/"
+    elif command.is_file() and command.stat().st_size < 1024 and os.access(command, os.R_OK):
+        # A generated command is one exec line, with a comment or two.
+        text = command.read_text(errors="replace")
+        text = text if len(text.splitlines()) <= 4 else ""
+    return any(f"{folder}/{name}/" in text for folder in names_of(source) for name in CHECKOUTS)
+
+
 def starts_checkout(root, text, source):
     """Whether the KILIX setting runs a file that this program moves or removes."""
     value = session_value(text, "KILIX") or ""
@@ -285,9 +297,9 @@ def starts_checkout(root, text, source):
     value = os.path.normpath(value)
     link = root / value.lstrip("/")
     if value.startswith("/usr/local/bin/") and link.is_symlink():
-        value = os.path.normpath(os.readlink(link))
-    return bool(source) and value.startswith(
-        tuple(f"{folder}/{name}/" for folder in names_of(source) for name in CHECKOUTS))
+        value = os.path.normpath(os.path.join("/usr/local/bin", os.readlink(link)))
+    return bool(source) and (runs_checkout(Path(value), source) or value.startswith(
+        tuple(f"{folder}/{name}/" for folder in names_of(source) for name in CHECKOUTS)))
 
 
 def check_session_settings(root):
@@ -299,13 +311,16 @@ def check_session_settings(root):
             raise ValueError(f"/{SESSION_ENV} sets {name} in a way this program cannot change. Leave one line,"
                              f' if [ -z "${{{name}+x}}" ]; then {name}=VALUE; fi, and run it again')
     source = session_value(text, "GPU_TERMINAL_SOURCE_HOME")
+    if source and "$" in source:
+        raise ValueError(f"/{SESSION_ENV} sets GPU_TERMINAL_SOURCE_HOME with another setting, which this program"
+                         " cannot follow. Write the whole path and run it again")
     starts_checkout(root, text, source)
     if checkout_owner(source):
         # The user's own settings come after these, and this program does not edit them.
         own = Path(source).with_name("pleb") / "config/session.env"
-        if own.is_file() and re.search(rf"^[^#\n]*\bKILIX=.*({re.escape(Path(source).name)}/|/usr/local/bin/)kilix\b",
-                                       own.read_text(errors="replace"), re.M):
-            raise ValueError(f"{own} sets KILIX to a 0.2.3 checkout. Remove that line and run this program again")
+        lines = own.read_text(errors="replace").replace('"', "").replace("'", "") if own.is_file() else ""
+        if re.search(rf"^[^#\n]*\bKILIX=.*([$~]|({re.escape(Path(source).name)}/|/[.]?local/bin/)kilix\b)", lines, re.M):
+            raise ValueError(f"{own} sets KILIX to a 0.2.3 checkout, or with another setting. Remove that line and run this program again")
 
 
 def retire_checkout_install(root, run):
@@ -315,6 +330,16 @@ def retire_checkout_install(root, run):
     owner = checkout_owner(source)
     change_kilix = starts_checkout(root, settings, source)
 
+    # First, because the links removed below tell what the setting names.
+    if change_kilix:
+        settings = re.sub(MANAGED_LINE % ("KILIX", "KILIX"),
+                          'if [ -z "${KILIX+x}" ]; then KILIX=/usr/bin/kilix; fi', settings, flags=re.M)
+        with parent_dir(root, SESSION_ENV) as parent, \
+                tempfile.TemporaryDirectory(dir=f"/proc/self/fd/{parent}") as stage:
+            staged = Path(stage) / SESSION_ENV.name
+            staged.write_text(settings)
+            staged.chmod(0o644)
+            os.replace(staged, SESSION_ENV.name, dst_dir_fd=parent)
     for copy in CHECKOUT_COPIES:
         set_copy_aside(root, copy)
     for link in CHECKOUT_LINKS:
@@ -328,15 +353,6 @@ def retire_checkout_install(root, run):
     if (root / SECRETS_WANTS).is_symlink() and os.readlink(root / SECRETS_WANTS).startswith("/usr/local/"):
         remove_copy(root, SECRETS_WANTS)
 
-    if change_kilix:
-        settings = re.sub(MANAGED_LINE % ("KILIX", "KILIX"),
-                          'if [ -z "${KILIX+x}" ]; then KILIX=/usr/bin/kilix; fi', settings, flags=re.M)
-        with parent_dir(root, SESSION_ENV) as parent, \
-                tempfile.TemporaryDirectory(dir=f"/proc/self/fd/{parent}") as stage:
-            staged = Path(stage) / SESSION_ENV.name
-            staged.write_text(settings)
-            staged.chmod(0o644)
-            os.replace(staged, SESSION_ENV.name, dst_dir_fd=parent)
     # Its pins select checkouts of 0.2.3; the packages carry their own versions.
     if (root / CLOSURE_ENV).exists():
         os.replace(root / CLOSURE_ENV, root / f"{CLOSURE_ENV}.0.2.3")
@@ -395,6 +411,7 @@ def move(old, new):
         subprocess.run(["/usr/bin/cp", "-a", "-T", "--", old, copy], check=True)
         flush(copy.parent)
         old.rename(moved)
+        flush(old.parent)
     if os.path.lexists(new) and os.path.lexists(copy):
         raise ValueError(f"{new} was made after an interrupted move, preserving {copy} and {moved}")
     if not os.path.lexists(new):
@@ -425,15 +442,7 @@ def set_checkouts_aside(source):
             name = command.name[1:].removesuffix(MOVED)
             moves.append((commands / name, aside / "local-bin" / name))
             continue
-        if command.is_symlink():
-            text = os.path.normpath(commands / os.readlink(command)) + "/"
-        elif command.is_file() and command.stat().st_size < 1024 and os.access(command, os.R_OK):
-            # A generated command is one exec line, with a comment or two.
-            text = command.read_text(errors="replace")
-            text = text if len(text.splitlines()) <= 4 else ""
-        else:
-            continue
-        if any(f"{folder}/{name}/" in text for folder in names_of(source) for name in CHECKOUTS):
+        if runs_checkout(command, source):
             moves.append((command, aside / "local-bin" / command.name))
     for old, new in dict.fromkeys(moves):
         move(old, new)

@@ -442,7 +442,8 @@ class Convert023Tests(unittest.TestCase):
         with redirect_stdout(io.StringIO()), self.two_file_systems(), \
                 patch.object(converter, "flush", note_flush), patch.object(converter, "remove_tree", note_removal):
             converter.move(old, new)
-        self.assertEqual(seen, [(new.parent, True, False), (new.parent, False, True), "the original is deleted"])
+        self.assertEqual(seen, [(new.parent, True, False), (old.parent, False, False), (new.parent, False, True),
+                                "the original is deleted"])
         self.assertEqual((new / "a").stat().st_ino, (new / "b").stat().st_ino)
         self.assertEqual((new / "a").stat().st_mtime, 1000)
         self.assertTrue((new / "pipe").is_fifo())
@@ -510,14 +511,21 @@ class Convert023Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Write the whole path"):
             self.convert_as_user(home)
         self.write(converter.SESSION_ENV, self.settings.encode())
-        own = self.write("home/pleb/.local/gpu_terminal/pleb/config/session.env", b"# KILIX=/sources/kilix\n"
-                         b"KILIX=$HOME/.local/gpu_terminal/sources/kilix/kilix\n")
-        with self.assertRaisesRegex(ValueError, "Remove that line"):
+        self.write(converter.SESSION_ENV, self.settings.replace(f"SOURCE_HOME={source};", 'SOURCE_HOME="$HOME/x";').encode())
+        with self.assertRaisesRegex(ValueError, "GPU_TERMINAL_SOURCE_HOME with another setting"):
             self.convert_as_user(home)
+        self.write(converter.SESSION_ENV, self.settings.encode())
+        for path in (b"$HOME/.local/gpu_terminal/sources/kilix/kilix", b"/usr/local/bin/kilix", b"~/.local/bin/kilix",
+                     b'"$GPU_TERMINAL_SOURCE_HOME/kilix/kilix"', f'"{source}"/kilix/kilix'.encode()):
+            own = self.write("home/pleb/.local/gpu_terminal/pleb/config/session.env",
+                             b"# KILIX=/sources/kilix\nKILIX=" + path + b"\n")
+            with self.subTest(path), self.assertRaisesRegex(ValueError, "Remove that line"):
+                self.convert_as_user(home)
         self.assertEqual(self.calls, [])
         own.write_bytes(b"# KILIX=/sources/kilix\nKILIX=/usr/bin/kilix\nKILIX_DIR=/x/sources/kilix\n")
         for value in ("/usr/local/bin/kilix", '"$GPU_TERMINAL_SOURCE_HOME/kilix/kilix"',
-                      "${GPU_TERMINAL_SOURCE_HOME}/kilix/kilix", f"{source}/pleb/../kilix/kilix"):
+                      "${GPU_TERMINAL_SOURCE_HOME}/kilix/kilix", str(home / ".local/bin/kilix-temps"),
+                      f"{source}/pleb/../kilix/kilix"):
             text = self.settings.replace(managed, f"KILIX={value};")
             with self.subTest(value):
                 self.assertTrue(converter.starts_checkout(self.root, text, str(source)))
@@ -526,6 +534,15 @@ class Convert023Tests(unittest.TestCase):
         self.assertIn("KILIX=/usr/bin/kilix;", (self.root / converter.SESSION_ENV).read_text())
         self.assertFalse(converter.starts_checkout(self.root, self.settings.replace(managed, "KILIX=/usr/local/bin/kilix;"),
                                                    str(source)))
+
+    def test_a_setting_that_names_a_removed_link_changes_before_the_link_goes(self):
+        home, source = self.checkout_install()
+        self.write(converter.SESSION_ENV, self.settings.replace(f"KILIX={source}/kilix/kilix;",
+                                                                "KILIX=/usr/local/bin/kilix;").encode())
+        with patch.object(converter, "set_copy_aside", side_effect=[None] * len(converter.PACKAGED_COPIES) + [OSError("stopped")]), \
+                self.assertRaisesRegex(OSError, "stopped"):
+            self.convert_as_user(home)
+        self.assertIn("KILIX=/usr/bin/kilix;", (self.root / converter.SESSION_ENV).read_text())
 
     def test_conversion_keeps_the_helper_installed_by_apt(self):
         legacy = self.write(converter.ZELL_HELPER, b"stock 0.2.3 Zell helper")
