@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
+import errno
 import hashlib
 import io
 import os
@@ -236,7 +237,9 @@ class Convert023Tests(unittest.TestCase):
 
     def test_an_edited_apt_hook_is_kept(self):
         self.write(converter.QT_HOOK, b"# operator\n" + converter.QT_HOOK_BYTES)
-        converter.convert(self.root, self.run_command)
+        with redirect_stderr(io.StringIO()) as said:
+            converter.convert(self.root, self.run_command)
+        self.assertIn("93plebian-os-qt-runtime was edited", said.getvalue())
         self.assertTrue((self.root / converter.QT_HOOK).exists())
 
     def test_operator_choices_outside_the_checkouts_are_kept(self):
@@ -258,6 +261,119 @@ class Convert023Tests(unittest.TestCase):
         self.assertEqual(kept.read_bytes(), b"earlier copy")
         self.assertEqual((source / "kilix/main.py").read_bytes(), b"kilix")
         self.assertTrue((self.root / MARKER).is_file())
+
+    def two_file_systems(self):
+        """Refuse a rename into another folder, as the kernel does between file systems."""
+        rename = Path.rename
+
+        def across(old, new):
+            if old.parent != Path(new).parent:
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            return rename(old, new)
+        return patch.object(Path, "rename", across)
+
+    def test_a_home_on_two_file_systems_converts_the_same_way(self):
+        home, source = self.checkout_install()
+        module = self.write("home/pleb/.local/gpu_terminal/kilix/build/go/mod/file.go", b"read-only module").parent
+        module.chmod(0o555)
+        self.addCleanup(lambda: [path.chmod(0o755) for path in self.root.rglob("mod")])
+        with self.two_file_systems():
+            self.convert_as_user(home)
+        aside = source.with_name("sources-0.2.3")
+        for name in converter.CHECKOUTS:
+            self.assertFalse((source / name).exists(), name)
+            self.assertEqual((aside / name / "main.py").read_text(), name)
+        self.assertEqual((aside / "kilix-build/go/mod/file.go").read_bytes(), b"read-only module")
+        self.assertEqual(os.readlink(aside / "local-bin/tb"), str(source / ".tmux-tui-sources/main.py"))
+        self.assertEqual(sorted(path.name for path in (home / ".local/bin").iterdir()),
+                         ["kilix-llm", "kilix-tts", "my-script"])
+        self.assertEqual([path for path in home.rglob("*") if path.name.endswith((".part", ".moved"))], [])
+        self.assertFalse((self.root / MARKER).exists())
+
+    def test_a_workspace_linked_from_another_drive(self):
+        """0.2.3 then wrote the drive's own path into the commands and links it made."""
+        home, source = self.checkout_install()
+        workspace, drive = home / ".local/gpu_terminal", self.root / "drive/gpu_terminal"
+        drive.parent.mkdir()
+        workspace.rename(drive)
+        workspace.symlink_to(drive)
+        real = drive / "sources"
+        for command in (home / ".local/bin/kilix-temps", drive / "kilix/state/fork-built-ref"):
+            command.write_text(command.read_text().replace(str(source), str(real)))
+        for link, target in ((self.root / "usr/local/bin/kilix", real / "kilix/kilix"),
+                             (self.root / "usr/local/bin/pleb", real / "pleb/bin/pleb"),
+                             (home / ".local/bin/tb", real / ".tmux-tui-sources/main.py")):
+            link.unlink()
+            link.symlink_to(target)
+        (home / ".local/bin/kilix-relative").symlink_to("../gpu_terminal/sources/kilix/kilix")
+        with self.two_file_systems():
+            self.convert_as_user(home)
+        for name in ("kilix", "pleb", "tb"):
+            self.assertFalse(os.path.lexists(self.root / "usr/local/bin" / name), name)
+        self.assertIn("KILIX=/usr/bin/kilix;", (self.root / converter.SESSION_ENV).read_text())
+        aside = drive / "sources-0.2.3"
+        self.assertEqual((aside / "kilix/main.py").read_text(), "kilix")
+        self.assertEqual((aside / "kilix-build/current/kitty").read_bytes(), b"0.2.3 engine")
+        self.assertEqual(sorted(path.name for path in (aside / "local-bin").iterdir()),
+                         ["kilix-relative", "kilix-temps", "tb"])
+
+    def test_a_link_to_another_users_folder_is_refused(self):
+        self.checkout_install()
+        stat_of = os.stat
+
+        def other_owner(path, **kwargs):
+            info = stat_of(path, **kwargs)
+            if not str(path).endswith("gpu_terminal/sources"):
+                return info
+            return os.stat_result((*info[:4], info.st_uid + 1, *info[5:10]))
+        with patch.object(converter.os, "stat", other_owner), self.assertRaisesRegex(ValueError, "different users"):
+            converter.convert(self.root, self.run_command)
+        self.assertEqual(self.calls, [])
+
+    def test_an_interrupted_copy_between_file_systems_can_be_repeated(self):
+        home, source = self.checkout_install()
+        copytree = converter.shutil.copytree
+
+        def full_disk(old, new, **kwargs):
+            copytree(old, new, **kwargs)
+            raise OSError(errno.ENOSPC, "No space left on device")
+        with self.two_file_systems():
+            with patch.object(converter.shutil, "copytree", full_disk), self.assertRaisesRegex(OSError, "No space"):
+                self.convert_as_user(home)
+            self.assertEqual((source / "kilix/main.py").read_bytes(), b"kilix")
+            self.assertFalse((source.with_name("sources-0.2.3") / "kilix").exists())
+            self.assertTrue((self.root / MARKER).is_file())
+            self.write(UPDATER, b"old updater")  # the fixture's apt looks for it; the first run removed it
+            self.convert_as_user(home)
+        self.assertEqual((source.with_name("sources-0.2.3") / "kilix/main.py").read_bytes(), b"kilix")
+        self.assertFalse((self.root / MARKER).exists())
+
+    def test_replaced_local_copies_are_kept_for_the_owner(self):
+        home, _source = self.checkout_install()
+        edited = "usr/local/share/pleb/openbox/rc.xml"
+        self.write(edited, b"my own key bindings")
+        (self.root / "usr/local/bin/pleb-session").chmod(0o755)
+        self.convert_as_user(home)
+        kept = self.root / converter.KEPT_COPIES
+        self.assertFalse((self.root / edited).exists())
+        self.assertEqual((kept / edited).read_bytes(), b"my own key bindings")
+        self.assertEqual(stat.S_IMODE((kept / "usr/local/bin/pleb-session").stat().st_mode), 0o755)
+
+    def test_session_settings_it_cannot_change_are_refused_before_apt(self):
+        home, source = self.checkout_install()
+        name = "GPU_TERMINAL_SOURCE_HOME"
+        managed = f'if [ -z "${{{name}+x}}" ]; then {name}={source}; fi'
+        for text in (self.settings + f"KILIX={source}/kilix/kilix\n", self.settings + f"export KILIX={source}/kilix/kilix\n",
+                     self.settings.replace(managed, f"{name}={source}")):
+            with self.subTest(text=text[-120:]):
+                self.write(converter.SESSION_ENV, text.encode())
+                with self.assertRaisesRegex(ValueError, "in a way this program cannot change"):
+                    self.convert_as_user(home)
+                self.assertEqual(self.calls, [])
+                self.assertTrue((source / "kilix/main.py").is_file())
+        self.write(converter.SESSION_ENV, (self.settings + "# KILIX=/my/note\n").encode())
+        self.convert_as_user(home)
+        self.assertFalse((self.root / MARKER).exists())
 
     def test_conversion_keeps_the_helper_installed_by_apt(self):
         legacy = self.write(converter.ZELL_HELPER, b"stock 0.2.3 Zell helper")

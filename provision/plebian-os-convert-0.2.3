@@ -3,12 +3,14 @@
 
 import argparse
 from contextlib import contextmanager, suppress
+import errno
 import hashlib
 import os
 from pathlib import Path
 import pwd
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -82,6 +84,8 @@ CHECKOUT_COPIES = tuple(Path("usr/local") / name for name in (
     "lib/libkilix-secrets.so.0", "lib/pkgconfig/kilix-secrets.pc", "include/kilix_secrets.h",
     "lib/systemd/user/kilix-secrets.service", "lib/systemd/user/kilix-secrets.socket",
 ))
+# They are copied here first: some are settings that the owner can have edited.
+KEPT_COPIES = Path("var/backups/plebian-os-0.2.3")
 # Links into the desktop user's checkouts. kilix-tts and kilix-stt stay: they
 # open the voice runtime in the user's data, which no package replaces.
 CHECKOUT_LINKS = tuple(Path("usr/local/bin") / name for name in (
@@ -197,6 +201,15 @@ def remove_copy(root, path):
         pass
 
 
+def set_copy_aside(root, path):
+    with suppress(FileNotFoundError), parent_dir(root, path) as parent:
+        if stat.S_ISREG(os.stat(path.name, dir_fd=parent, follow_symlinks=False).st_mode):
+            with os.fdopen(os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent), "rb") as old:
+                mode = os.fstat(old.fileno()).st_mode & 0o755
+                install_bytes(root, KEPT_COPIES / path, old.read(), mode)
+    remove_copy(root, path)
+
+
 def migrate_stock_firstboot(root, run):
     # An enabled 0.2.3 unit can have wants links pointing to the old /etc
     # location. Forward the stock file to the package and keep those links valid.
@@ -223,14 +236,21 @@ def migrate_stock_firstboot(root, run):
 
 
 def adopt_packaged_settings(root):
-    if read_regular(root, QT_HOOK) == QT_HOOK_BYTES:
+    hook = read_regular(root, QT_HOOK)
+    if hook == QT_HOOK_BYTES:
         remove_copy(root, QT_HOOK)
+    elif hook is not None and b"/usr/local/sbin/plebian-os-qt-runtime" in hook:
+        print(f"/{QT_HOOK} was edited, so it stays, but the program it runs is gone:"
+              " every apt command reports an error until you remove that line.", file=sys.stderr)
     for name, digest in STOCK_SETTINGS.items():
         packaged = name.with_name(name.name + ".dpkg-dist")
         with suppress(FileNotFoundError), parent_dir(root, name) as parent:
             os.stat(packaged.name, dir_fd=parent, follow_symlinks=False)
             if hashlib.sha256(read_regular(root, name) or b"").hexdigest() == digest:
                 os.replace(packaged.name, name.name, src_dir_fd=parent, dst_dir_fd=parent)
+            else:
+                print(f"/{name} was edited, so it stays. The new version is beside it, as {packaged.name}.",
+                      file=sys.stderr)
 
 
 def session_value(text, name):
@@ -240,6 +260,25 @@ def session_value(text, name):
     return words[0] if len(words) == 1 else None
 
 
+def names_of(source):
+    """The folder as the settings name it and, if it is linked from another drive, its real path."""
+    return dict.fromkeys((str(source), os.path.realpath(source)))
+
+
+def check_session_settings(root):
+    """Refuse, before anything changes, settings that would still name a checkout afterwards."""
+    text = (read_regular(root, SESSION_ENV) or b"").decode()
+    for name in ("GPU_TERMINAL_SOURCE_HOME", "KILIX"):
+        lines = re.findall(rf"^[^#\n]*?\b{name}=.*$", text, re.M)
+        if lines and (len(lines) > 1 or session_value(text, name) is None):
+            raise ValueError(f"/{SESSION_ENV} sets {name} in a way this program cannot change. Leave one line,"
+                             f' if [ -z "${{{name}+x}}" ]; then {name}=VALUE; fi, and run it again')
+    source = session_value(text, "GPU_TERMINAL_SOURCE_HOME")
+    # The step in the home runs as the owner of this folder; a link must not choose another user.
+    if source and os.path.isdir(source) and os.stat(source).st_uid != os.stat(os.path.dirname(source)).st_uid:
+        raise ValueError(f"{source} and the folder it is in belong to different users")
+
+
 def retire_checkout_install(root, run):
     """Leave the packages as the only Pleb and Kilix that a login can find."""
     settings = (read_regular(root, SESSION_ENV) or b"").decode()
@@ -247,10 +286,10 @@ def retire_checkout_install(root, run):
     owner = pwd.getpwuid(os.stat(source).st_uid) if source and os.path.isdir(source) else None
 
     for copy in CHECKOUT_COPIES:
-        remove_copy(root, copy)
+        set_copy_aside(root, copy)
     for link in CHECKOUT_LINKS:
         target = os.readlink(root / link) if (root / link).is_symlink() else ""
-        if owner and target.startswith((f"{source}/", f"{owner.pw_dir}/.local/bin/")):
+        if owner and target.startswith((*(f"{name}/" for name in names_of(source)), f"{owner.pw_dir}/.local/bin/")):
             remove_copy(root, link)
     if (root / OLLAMA).is_file() and (root / OLLAMA).stat().st_size < 1024 \
             and OLLAMA_WRAPPER in (root / OLLAMA).read_bytes():
@@ -259,7 +298,7 @@ def retire_checkout_install(root, run):
     if (root / SECRETS_WANTS).is_symlink() and os.readlink(root / SECRETS_WANTS).startswith("/usr/local/"):
         remove_copy(root, SECRETS_WANTS)
 
-    if source and session_value(settings, "KILIX") == f"{source}/kilix/kilix":
+    if source and session_value(settings, "KILIX") in [f"{name}/kilix/kilix" for name in names_of(source)]:
         settings = re.sub(MANAGED_LINE % ("KILIX", "KILIX"),
                           'if [ -z "${KILIX+x}" ]; then KILIX=/usr/bin/kilix; fi', settings, flags=re.M)
         with parent_dir(root, SESSION_ENV) as parent, \
@@ -272,10 +311,45 @@ def retire_checkout_install(root, run):
     if (root / CLOSURE_ENV).exists():
         os.replace(root / CLOSURE_ENV, root / f"{CLOSURE_ENV}.0.2.3")
 
-    if owner and owner.pw_uid != 0:
+    if not owner or owner.pw_uid == 0:
+        print(f"Found no user's 0.2.3 checkouts to set aside ({source or 'no folder named in /' + str(SESSION_ENV)}).",
+              file=sys.stderr)
+    else:
         # In the user's home everything happens with the user's own rights.
         run(["/usr/sbin/runuser", "-u", owner.pw_name, "--", "/usr/bin/python3", "-I",
              os.path.abspath(__file__), "--set-checkouts-aside", source], check=True)
+
+
+def remove_tree(path):
+    def writable(function, name, _error):  # build trees can hold read-only folders
+        os.chmod(os.path.dirname(name), 0o700)
+        function(name)
+
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path, onexc=writable)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def move(old, new):
+    """Rename OLD to NEW, or copy it when the two are on different file systems."""
+    try:
+        old.rename(new)
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+    # Neither name ever holds half a tree, so an interrupted run can be repeated.
+    part, done = new.with_name(new.name + ".part"), old.with_name(f".{old.name}.moved")
+    for leftover in (part, done):
+        remove_tree(leftover)
+    if old.is_dir() and not old.is_symlink():
+        shutil.copytree(old, part, symlinks=True)
+    else:
+        shutil.copy2(old, part, follow_symlinks=False)
+    old.rename(done)
+    part.rename(new)
+    remove_tree(done)
 
 
 def set_checkouts_aside(source):
@@ -285,26 +359,27 @@ def set_checkouts_aside(source):
     # Kilix also prefers an engine built from its checkout to the packaged one.
     kilix = source.with_name("kilix")
     built = kilix / "state/fork-built-ref"
-    if built.is_file() and built.read_text(errors="replace").startswith(f"{source}/kilix\t"):
+    if built.is_file() and built.read_text(errors="replace").startswith(
+            tuple(f"{folder}/kilix\t" for folder in names_of(source))):
         moves.append((kilix / "build", aside / "kilix-build"))
     commands = Path.home() / ".local/bin"
     for command in sorted(commands.iterdir()) if commands.is_dir() else ():
         if command.is_symlink():
-            text = os.readlink(command)
-        elif command.is_file() and command.stat().st_size < 1024:
+            text = os.path.normpath(commands / os.readlink(command)) + "/"
+        elif command.is_file() and command.stat().st_size < 1024 and os.access(command, os.R_OK):
             # A generated command is one exec line, with a comment or two.
             text = command.read_text(errors="replace")
             text = text if len(text.splitlines()) <= 4 else ""
         else:
             continue
-        if any(f"{source}/{name}/" in text for name in CHECKOUTS):
+        if any(f"{folder}/{name}/" in text for folder in names_of(source) for name in CHECKOUTS):
             moves.append((command, aside / "local-bin" / command.name))
     for old, new in moves:
         if os.path.lexists(old):
             if os.path.lexists(new):
                 raise ValueError(f"{new} already exists, preserving {old}")
             new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            old.rename(new)
+            move(old, new)
             print(f"{old} -> {new}")
     # No package puts this command on PATH; Kilix writes it into the user's home.
     if os.path.lexists(aside / "local-bin/kilix-session") and SESSION_COMMAND.is_file():
@@ -314,6 +389,7 @@ def set_checkouts_aside(source):
 def convert(root, run):
     if (read_regular(root, VERSION) or b"").strip() != b"0.2.3":
         raise ValueError(f"expected a 0.2.3 installation at /{VERSION}")
+    check_session_settings(root)
 
     key = read_regular(root, KEY)
     if key is None:
@@ -371,8 +447,8 @@ def main(argv):
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Could not complete the conversion ({exc}).\n")
     print("Plebian-OS package conversion complete. Restart the computer now: the running desktop"
-          " still uses the files this replaced. The 0.2.3 checkouts are kept beside the folder they"
-          " were in, with -0.2.3 added to its name.")
+          " still uses the files this replaced. Each 0.2.3 checkout or command that moved is listed"
+          " above with its new place.")
 
 
 if __name__ == "__main__":

@@ -19,17 +19,25 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   still started the 0.2.3 checkouts and the engine built from them, every later
   apt command ended with an error, and the login screen had no wallpaper. The
   checkouts and their commands are kept in
-  `~/.local/gpu_terminal/sources-0.2.3`. Settings you edited stay as they are.
+  `~/.local/gpu_terminal/sources-0.2.3`, also when that folder is on another
+  drive than your home. Settings you edited in `/etc` stay as they are, and the
+  files it removes from `/usr/local` are kept in
+  `/var/backups/plebian-os-0.2.3`. It stops before changing anything if
+  `/etc/pleb/session.env` names the checkouts in a form it cannot change.
 - Each login starts one desktop. Before, a login after `kilix power logout` or
   after closing the whole Kilix window also reopened the desktop of the earlier
   login, so every such logout added a Kilix 95 tab. Your other panes still come
-  back.
-- A session ends all of its own processes when you log out or shut down. Before,
-  one process that had ended early could keep the others running.
+  back. Save your work in Kilix 95 before you log out: the next login ends the
+  old desktop, with any text you did not save.
+- A session ends the services it started when you log out or shut down. Before,
+  one that had ended early could keep the others running.
 - `plebian-os --version` and OS control show the versions of installed packages.
   Before, a machine installed from packages listed every part as "not present".
 - First setup prepares the packaged Kilix 95's caches, so its first start is
   faster. Before, installs from the disc skipped this step.
+- On a machine installed from packages, graphical apps that a script or a coding
+  agent starts open in a Kilix tab, as they did in 0.2.3. Before, only commands
+  typed in a pane did, because a setting named a checkout that is not there.
 - Browsers and other graphical apps open again from a pane that was already open
   when Kilix restarted. Before, the launch failed with "Failed to connect to
   unix:@kilix-..." until you opened a new tab.
