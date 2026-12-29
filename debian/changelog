@@ -4,8 +4,11 @@ plebian-os (0.2.4) UNRELEASED; urgency=medium
   * Require the matching Kilix, Kilix 95 and Needle packages.
   * Install the SQLite, OpenSSL and libpng development files with the desktop
     so Camera Recorder can build on first use after installation or upgrade.
+  * Converting a 0.2.3 machine sets its checkouts, their commands and their
+    engine aside, and removes the links, settings and apt hook that would keep
+    using them.
 
- -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 25 Dec 2026 11:26:17 +0000
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Tue, 29 Dec 2026 13:47:32 +0000
 
 plebian-os (0.2.4~rc1~dev17+xdg1+agents2+camera1+desktop1+ask1) UNRELEASED; urgency=medium
 

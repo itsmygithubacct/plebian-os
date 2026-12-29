@@ -1,5 +1,5 @@
 """Exercise the one-way converter in a temporary root with inert curl, apt and systemd."""
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 import hashlib
@@ -132,6 +132,132 @@ class Convert023Tests(unittest.TestCase):
         self.assertEqual((self.root / "usr/share/plebian-os/notices/espeak-ng/espeakng-loader-0.2.4-LICENSE").read_bytes(),
                          b"retain licence")
         self.assertEqual(stat.S_IMODE((self.root / "usr/share/plebian-os/notices/espeak-ng").stat().st_mode), 0o755)
+
+    def checkout_install(self):
+        """The parts of a 0.2.3 checkout installation that outrank its packages."""
+        home = self.root / "home/pleb"
+        source = home / ".local/gpu_terminal/sources"
+        for name in converter.CHECKOUTS:
+            self.write((source / name / "main.py").relative_to(self.root), name.encode())
+        self.write("home/pleb/.local/gpu_terminal/sources/kilix-desktops/kilix-land-desktop/main.py", b"no package")
+        commands = {"kilix-temps": f"#!/bin/sh\n# Generated\nexec python3 '{source}/kilix-desktops/kilix-tui-utils/t.py' \"$@\"\n",
+                    "kilix-llm": f"#!/bin/sh\nexec '{home}/.local/gpu_terminal/kilix/sources/kilix-llm/kilix-llm' \"$@\"\n",
+                    "my-script": f"#!/bin/sh\n# mine\ncd /tmp\necho one\n{source}/kilix/kilix --version\n"}
+        for name, text in commands.items():
+            self.write(f"home/pleb/.local/bin/{name}", text.encode())
+        bin_ = home / ".local/bin"
+        (bin_ / "tb").symlink_to(source / ".tmux-tui-sources/main.py")
+        (bin_ / "kilix-tts").symlink_to(home / ".local/gpu_terminal/kilix/data/voice/kilix-tts")
+        self.write("home/pleb/.local/gpu_terminal/kilix/build/current/kitty", b"0.2.3 engine")
+        self.write("home/pleb/.local/gpu_terminal/kilix/state/fork-built-ref", f"{source}/kilix\tabc123\n".encode())
+        for name in converter.CHECKOUT_COPIES:
+            self.write(name, b"0.2.3 copy")
+        local = self.root / "usr/local/bin"
+        for name, target in {"kilix": source / "kilix/kilix", "pleb": source / "pleb/bin/pleb",
+                             "tb": bin_ / "tb", "tmux-tui": "/opt/operator/tmux-tui",
+                             "kilix-tts": bin_ / "kilix-tts"}.items():
+            (local / name).symlink_to(target)
+        self.write("usr/local/bin/ollama",
+                   b'#!/bin/sh\nset -eu\nexec /usr/lib/plebian-os/ollama/ollama-0.32.14/usr/bin/ollama "$@"\n')
+        wants = self.root / converter.SECRETS_WANTS
+        wants.parent.mkdir(parents=True)
+        wants.symlink_to("/usr/local/lib/systemd/user/kilix-secrets.socket")
+        self.settings = "".join(
+            f'if [ -z "${{{name}+x}}" ]; then {name}={value}; fi\n' for name, value in (
+                ("GPU_TERMINAL_SOURCE_HOME", source), ("PLEB_DIR", source / "pleb"),
+                ("KILIX_DIR", source / "kilix"), ("KILIX", source / "kilix/kilix")))
+        self.settings += "PLEBIAN_UPGRADE_SENTINEL=keep-me\n"
+        self.write(converter.SESSION_ENV, self.settings.encode())
+        self.write(converter.CLOSURE_ENV, b"KILIX_REF=old\n")
+        return home, source
+
+    def convert_as_user(self, home):
+        """Convert, running the user's own step in this process with HOME set."""
+        def run(argv, **kwargs):
+            if argv[0] != "/usr/sbin/runuser":
+                return self.run_command(argv, **kwargs)
+            self.assertTrue(kwargs["check"])
+            self.assertEqual(argv[1:5], ["-u", converter.pwd.getpwuid(os.getuid()).pw_name, "--", "/usr/bin/python3"])
+            self.assertEqual(argv[6], str(SCRIPT))
+            with patch.dict(os.environ, HOME=str(home)), redirect_stdout(io.StringIO()):
+                converter.main(argv[7:])
+            return subprocess.CompletedProcess(argv, 0)
+
+        account = converter.pwd.getpwuid(os.getuid())
+        entry = converter.pwd.struct_passwd((account.pw_name, "x", 1000, 1000, "", str(home), "/bin/bash"))
+        with patch.object(converter.pwd, "getpwuid", return_value=entry):
+            converter.convert(self.root, run)
+
+    def test_packages_replace_the_checkout_installation(self):
+        home, source = self.checkout_install()
+        self.convert_as_user(home)
+        gone = (*converter.CHECKOUT_COPIES, converter.SECRETS_WANTS, converter.CLOSURE_ENV, converter.OLLAMA,
+                *(f"usr/local/bin/{name}" for name in ("kilix", "pleb", "tb")))
+        for name in gone:
+            self.assertFalse(os.path.lexists(self.root / name), name)
+        # Links to something else, and the voice runtime, are not ours to remove.
+        for name in ("tmux-tui", "kilix-tts"):
+            self.assertTrue((self.root / "usr/local/bin" / name).is_symlink(), name)
+        settings = self.root / converter.SESSION_ENV
+        self.assertEqual(settings.read_text(),
+                         self.settings.replace(f"KILIX={source}/kilix/kilix;", "KILIX=/usr/bin/kilix;"))
+        self.assertEqual(stat.S_IMODE(settings.stat().st_mode), 0o644)
+        self.assertEqual((self.root / "etc/pleb/closure.env.0.2.3").read_bytes(), b"KILIX_REF=old\n")
+
+        aside = source.with_name("sources-0.2.3")
+        for name in converter.CHECKOUTS:
+            self.assertFalse((source / name).exists(), name)
+            self.assertEqual((aside / name / "main.py").read_text(), name)
+        self.assertFalse((home / ".local/gpu_terminal/kilix/build").exists())
+        self.assertEqual((aside / "kilix-build/current/kitty").read_bytes(), b"0.2.3 engine")
+        self.assertTrue((source / "kilix-desktops/kilix-land-desktop/main.py").is_file())
+        self.assertEqual(sorted(path.name for path in (aside / "local-bin").iterdir()), ["kilix-temps", "tb"])
+        self.assertEqual(sorted(path.name for path in (home / ".local/bin").iterdir()),
+                         ["kilix-llm", "kilix-tts", "my-script"])
+
+    def test_stock_settings_move_to_the_package_and_edited_ones_stay(self):
+        pin, greeter, portals = converter.STOCK_SETTINGS
+        stock = (b"Package: libqt5gui5t64\nPin: version 5.15.15+dfsg-6+deb13u1+plebianrc6.1\nPin-Priority: 1001\n\n"
+                 b"Package: libqt6gui6\nPin: version 6.8.2+dfsg-9+deb13u2+plebianrc6.1\nPin-Priority: 1001\n\n")
+        self.write(converter.QT_HOOK, converter.QT_HOOK_BYTES)
+        self.write(pin, stock)
+        self.write(greeter, b"edited by the operator")
+        self.write(portals, b"stock, without a new version")
+        for name in (pin, greeter):
+            self.write(f"{name}.dpkg-dist", b"packaged")
+        with patch.dict(converter.STOCK_SETTINGS, {portals: hashlib.sha256(b"stock, without a new version").hexdigest()}):
+            converter.convert(self.root, self.run_command)
+        self.assertFalse((self.root / converter.QT_HOOK).exists())
+        self.assertEqual((self.root / pin).read_bytes(), b"packaged")
+        self.assertFalse((self.root / f"{pin}.dpkg-dist").exists())
+        self.assertEqual((self.root / greeter).read_bytes(), b"edited by the operator")
+        self.assertTrue((self.root / f"{greeter}.dpkg-dist").exists())
+        self.assertEqual((self.root / portals).read_bytes(), b"stock, without a new version")
+
+    def test_an_edited_apt_hook_is_kept(self):
+        self.write(converter.QT_HOOK, b"# operator\n" + converter.QT_HOOK_BYTES)
+        converter.convert(self.root, self.run_command)
+        self.assertTrue((self.root / converter.QT_HOOK).exists())
+
+    def test_operator_choices_outside_the_checkouts_are_kept(self):
+        home, source = self.checkout_install()
+        own = self.settings.replace(f"KILIX={source}/kilix/kilix;", "KILIX=/opt/kilix/kilix;")
+        self.write(converter.SESSION_ENV, own.encode())
+        self.write(converter.OLLAMA, b"\x7fELF an operator's own Ollama")
+        self.write("home/pleb/.local/gpu_terminal/kilix/state/fork-built-ref", b"/srv/my-kilix\tabc123\n")
+        self.convert_as_user(home)
+        self.assertTrue((home / ".local/gpu_terminal/kilix/build/current/kitty").is_file())
+        self.assertEqual((self.root / converter.SESSION_ENV).read_text(), own)
+        self.assertTrue((self.root / converter.OLLAMA).is_file())
+
+    def test_checkouts_already_set_aside_are_not_overwritten(self):
+        home, source = self.checkout_install()
+        kept = self.write("home/pleb/.local/gpu_terminal/sources-0.2.3/kilix/main.py", b"earlier copy")
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.convert_as_user(home)
+        self.assertEqual(kept.read_bytes(), b"earlier copy")
+        self.assertEqual((source / "kilix/main.py").read_bytes(), b"kilix")
+        self.assertTrue((self.root / MARKER).is_file())
 
     def test_conversion_keeps_the_helper_installed_by_apt(self):
         legacy = self.write(converter.ZELL_HELPER, b"stock 0.2.3 Zell helper")

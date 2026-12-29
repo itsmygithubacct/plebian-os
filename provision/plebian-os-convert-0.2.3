@@ -2,10 +2,13 @@
 """Convert a checkout-installed Plebian-OS 0.2.3 machine to Debian packages."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import hashlib
 import os
 from pathlib import Path
+import pwd
+import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -61,6 +64,54 @@ for notice in ("espeak-ng-1.52.0.tar.gz", "espeakng-loader-0.2.4-LICENSE",
                "espeakng-loader-0.2.4-build.txt", "espeakng-loader-0.2.4-build.sh"):
     ISO_COPIES[Path("usr/local/share/doc/plebian-os/espeak-ng") / notice] = (
         Path("usr/share/plebian-os/notices/espeak-ng") / notice)
+
+# `pleb install` and the 0.2.3 updater also placed these. /usr/local comes before
+# /usr for commands, D-Bus services, portals and user units, so whatever stayed
+# here would keep running instead of the packages.
+CHECKOUT_COPIES = tuple(Path("usr/local") / name for name in (
+    "bin/pleb-session", "bin/pleb-lock",
+    *(f"lib/pleb/{module}" for module in (
+        "capture_portal.py", "capture_registry.py", "capture_screenshot.py", "capture_session.py",
+        "capture_sources.py", "capture_transport.so", "capture_worker.py", "displays.py", "displays_gui.py",
+        "notification_center.py", "power_button_session.py", "screenlock.py", "screenlock_gui.py",
+        "screensaver.py", "session-bin/xdg-screensaver")),
+    "share/pleb/openbox/rc.xml", "share/themes/Smoke/xfce-notify-4.0/gtk.css",
+    "share/xdg-desktop-portal/portals/pleb.portal",
+    "share/dbus-1/services/org.freedesktop.impl.portal.desktop.pleb.service", "share/doc/pleb/RECOVERY.md",
+    "bin/kilix-secrets", "bin/kilix-secretsd", "lib/libkilix-secrets.a", "lib/libkilix-secrets.so",
+    "lib/libkilix-secrets.so.0", "lib/pkgconfig/kilix-secrets.pc", "include/kilix_secrets.h",
+    "lib/systemd/user/kilix-secrets.service", "lib/systemd/user/kilix-secrets.socket",
+))
+# Links into the desktop user's checkouts. kilix-tts and kilix-stt stay: they
+# open the voice runtime in the user's data, which no package replaces.
+CHECKOUT_LINKS = tuple(Path("usr/local/bin") / name for name in (
+    "kilix", "kilix-settings", "kilix-temps", "pleb", "tb", "tmux-tui"))
+SECRETS_WANTS = Path("etc/systemd/user/sockets.target.wants/kilix-secrets.socket")
+SESSION_ENV = Path("etc/pleb/session.env")
+CLOSURE_ENV = Path("etc/pleb/closure.env")
+# Ollama's own installer uses this path too: only the Plebian-OS wrapper goes.
+OLLAMA = Path("usr/local/bin/ollama")
+OLLAMA_WRAPPER = b"exec /usr/lib/plebian-os/ollama/"
+SESSION_COMMAND = Path("/usr/share/kilix/scripts/install-kilix-session.py")
+MANAGED_LINE = r'^if \[ -z "\$\{%s\+x\}" \]; then %s=(.*); fi$'
+# Kilix, Pleb and Kilix 95 use a checkout they find here before their package.
+CHECKOUTS = ("kilix", "pleb", "plebian-os", "kilix-desktops/kilix-95",
+             "kilix-desktops/kilix-tui-utils", ".tmux-tui-sources")
+
+# Settings as 0.2.3 wrote them, by SHA-256. dpkg keeps them because they differ
+# from the package, but they pin a Qt build that 0.2.4 no longer offers and name
+# the wallpaper removed below. An edited file stays as it is.
+STOCK_SETTINGS = {
+    Path("etc/apt/preferences.d/plebian-os-qt-runtime"):
+        "d73afd45b2dcc77b0207c92585eb930386416e16624f5115b6dda413656ac5c8",
+    Path("etc/lightdm/lightdm-gtk-greeter.conf.d/50-plebian-os.conf"):
+        "985fe09dbbb4ee83949967a83960f71746c054da8d79196a4eac98a32cd76560",
+    Path("etc/xdg-desktop-portal/pleb-portals.conf"):
+        "e676801dd3876777a003effb44e57f7b3654e769f14cb78229d1009e65584b3c",
+}
+# This runs a helper removed below; left behind, every later apt command fails.
+QT_HOOK = Path("etc/apt/apt.conf.d/93plebian-os-qt-runtime")
+QT_HOOK_BYTES = b'DPkg::Post-Invoke { "/usr/local/sbin/plebian-os-qt-runtime --verify"; };\n'
 
 FIRSTBOOT = Path("etc/systemd/system/plebian-os-firstboot.service")
 VENDOR_UNIT = "/usr/lib/systemd/system/plebian-os-firstboot.service"
@@ -171,6 +222,95 @@ def migrate_stock_firstboot(root, run):
     run(["/usr/bin/systemctl", "daemon-reload"], check=True)
 
 
+def adopt_packaged_settings(root):
+    if read_regular(root, QT_HOOK) == QT_HOOK_BYTES:
+        remove_copy(root, QT_HOOK)
+    for name, digest in STOCK_SETTINGS.items():
+        packaged = name.with_name(name.name + ".dpkg-dist")
+        with suppress(FileNotFoundError), parent_dir(root, name) as parent:
+            os.stat(packaged.name, dir_fd=parent, follow_symlinks=False)
+            if hashlib.sha256(read_regular(root, name) or b"").hexdigest() == digest:
+                os.replace(packaged.name, name.name, src_dir_fd=parent, dst_dir_fd=parent)
+
+
+def session_value(text, name):
+    """A value in the form first-boot setup writes; None for anything else."""
+    found = re.search(MANAGED_LINE % (name, name), text, re.M)
+    words = shlex.split(found[1]) if found else []
+    return words[0] if len(words) == 1 else None
+
+
+def retire_checkout_install(root, run):
+    """Leave the packages as the only Pleb and Kilix that a login can find."""
+    settings = (read_regular(root, SESSION_ENV) or b"").decode()
+    source = session_value(settings, "GPU_TERMINAL_SOURCE_HOME")
+    owner = pwd.getpwuid(os.stat(source).st_uid) if source and os.path.isdir(source) else None
+
+    for copy in CHECKOUT_COPIES:
+        remove_copy(root, copy)
+    for link in CHECKOUT_LINKS:
+        target = os.readlink(root / link) if (root / link).is_symlink() else ""
+        if owner and target.startswith((f"{source}/", f"{owner.pw_dir}/.local/bin/")):
+            remove_copy(root, link)
+    if (root / OLLAMA).is_file() and (root / OLLAMA).stat().st_size < 1024 \
+            and OLLAMA_WRAPPER in (root / OLLAMA).read_bytes():
+        remove_copy(root, OLLAMA)
+    # The package enables its own socket unit; this link names the removed one.
+    if (root / SECRETS_WANTS).is_symlink() and os.readlink(root / SECRETS_WANTS).startswith("/usr/local/"):
+        remove_copy(root, SECRETS_WANTS)
+
+    if source and session_value(settings, "KILIX") == f"{source}/kilix/kilix":
+        settings = re.sub(MANAGED_LINE % ("KILIX", "KILIX"),
+                          'if [ -z "${KILIX+x}" ]; then KILIX=/usr/bin/kilix; fi', settings, flags=re.M)
+        with parent_dir(root, SESSION_ENV) as parent, \
+                tempfile.TemporaryDirectory(dir=f"/proc/self/fd/{parent}") as stage:
+            staged = Path(stage) / SESSION_ENV.name
+            staged.write_text(settings)
+            staged.chmod(0o644)
+            os.replace(staged, SESSION_ENV.name, dst_dir_fd=parent)
+    # Its pins select checkouts of 0.2.3; the packages carry their own versions.
+    if (root / CLOSURE_ENV).exists():
+        os.replace(root / CLOSURE_ENV, root / f"{CLOSURE_ENV}.0.2.3")
+
+    if owner and owner.pw_uid != 0:
+        # In the user's home everything happens with the user's own rights.
+        run(["/usr/sbin/runuser", "-u", owner.pw_name, "--", "/usr/bin/python3", "-I",
+             os.path.abspath(__file__), "--set-checkouts-aside", source], check=True)
+
+
+def set_checkouts_aside(source):
+    """Move the 0.2.3 checkouts and the commands made from them beside SOURCE."""
+    aside = source.with_name(source.name + "-0.2.3")
+    moves = [(source / name, aside / name) for name in CHECKOUTS]
+    # Kilix also prefers an engine built from its checkout to the packaged one.
+    kilix = source.with_name("kilix")
+    built = kilix / "state/fork-built-ref"
+    if built.is_file() and built.read_text(errors="replace").startswith(f"{source}/kilix\t"):
+        moves.append((kilix / "build", aside / "kilix-build"))
+    commands = Path.home() / ".local/bin"
+    for command in sorted(commands.iterdir()) if commands.is_dir() else ():
+        if command.is_symlink():
+            text = os.readlink(command)
+        elif command.is_file() and command.stat().st_size < 1024:
+            # A generated command is one exec line, with a comment or two.
+            text = command.read_text(errors="replace")
+            text = text if len(text.splitlines()) <= 4 else ""
+        else:
+            continue
+        if any(f"{source}/{name}/" in text for name in CHECKOUTS):
+            moves.append((command, aside / "local-bin" / command.name))
+    for old, new in moves:
+        if os.path.lexists(old):
+            if os.path.lexists(new):
+                raise ValueError(f"{new} already exists, preserving {old}")
+            new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            old.rename(new)
+            print(f"{old} -> {new}")
+    # No package puts this command on PATH; Kilix writes it into the user's home.
+    if os.path.lexists(aside / "local-bin/kilix-session") and SESSION_COMMAND.is_file():
+        subprocess.run(["/usr/bin/python3", "-B", str(SESSION_COMMAND)], check=True)
+
+
 def convert(root, run):
     if (read_regular(root, VERSION) or b"").strip() != b"0.2.3":
         raise ValueError(f"expected a 0.2.3 installation at /{VERSION}")
@@ -205,8 +345,10 @@ def convert(root, run):
         remove_copy(root, old)
 
     migrate_stock_firstboot(root, run)
+    adopt_packaged_settings(root)
     for copy in PACKAGED_COPIES:
         remove_copy(root, Path(copy))
+    retire_checkout_install(root, run)
     # Leave the version marker through any partial failure so conversion can resume.
     remove_copy(root, VERSION)
 
@@ -214,7 +356,11 @@ def convert(root, run):
 def main(argv):
     parser = argparse.ArgumentParser(description=RECOVERY, allow_abbrev=False)
     parser.add_argument("--acknowledge-backup", action="store_true", help="confirm that a recovery copy exists")
+    parser.add_argument("--set-checkouts-aside", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.set_checkouts_aside:
+        set_checkouts_aside(args.set_checkouts_aside)
+        return
     print(RECOVERY, file=sys.stderr)
     if not args.acknowledge_backup:
         parser.exit(2, "Pass --acknowledge-backup to begin.\n")
@@ -224,7 +370,9 @@ def main(argv):
         convert(Path("/"), subprocess.run)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Could not complete the conversion ({exc}).\n")
-    print("Plebian-OS package conversion complete.")
+    print("Plebian-OS package conversion complete. Restart the computer now: the running desktop"
+          " still uses the files this replaced. The 0.2.3 checkouts are kept beside the folder they"
+          " were in, with -0.2.3 added to its name.")
 
 
 if __name__ == "__main__":

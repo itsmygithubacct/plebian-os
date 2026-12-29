@@ -14,6 +14,12 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   On a machine with NVIDIA's own driver, `sudo plebian-os-install-ollama-cuda`
   downloads the CUDA build of the same version (607 MB) and Ollama then uses
   it. `--remove` goes back to the build from the disc.
+- Converting an installed 0.2.3 machine with `plebian-os-convert-0.2.3` now
+  leaves the packages in charge. Before, it reported success, but the next login
+  still started the 0.2.3 checkouts and the engine built from them, every later
+  apt command ended with an error, and the login screen had no wallpaper. The
+  checkouts and their commands are kept in
+  `~/.local/gpu_terminal/sources-0.2.3`. Settings you edited stay as they are.
 - Browsers and other graphical apps open again from a pane that was already open
   when Kilix restarted. Before, the launch failed with "Failed to connect to
   unix:@kilix-..." until you opened a new tab.
