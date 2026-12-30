@@ -126,8 +126,6 @@ PACKAGE_VERSIONS = {
     "python3-yaml": "6.0.2-1+b2",
     "python3-tqdm": "4.67.1-5",
 }
-if os.uname().machine == "aarch64":     # the same source, in one more Debian rebuild
-    PACKAGE_VERSIONS["python3-sentencepiece"] = "0.2.0-1+b4"
 SOURCE_ARTIFACTS = {
     "model.safetensors": (
         219_029_196,
@@ -347,6 +345,9 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 '''
+# Installed runners are compared byte for byte, so amd64 keeps the text above.
+if os.uname().machine == "aarch64":
+    RUNNER_SOURCE = RUNNER_SOURCE.replace('"0.2.0-1+b3"', '"0.2.0-1+b4"')
 
 
 class InstallFailure(RuntimeError):

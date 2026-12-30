@@ -1,4 +1,5 @@
 """First setup and updates on arm64: amd64-only parts are skipped, never fatal."""
+import hashlib
 import os
 import re
 import runpy
@@ -107,6 +108,10 @@ class Arm64SetupTests(unittest.TestCase):
                 self.assertNotIn("finished", result.stdout)
 
     def test_converter_and_its_runner_pin_the_same_packages_as_the_installer(self):
+        # Machines and the disc carry these exact runners. The installer refuses
+        # any other, so a new text needs a new converter generation.
+        installed = {"amd64": "cca807b64a3bee39f79ce1cfef691b8e67c89d90b7f3eef401bce16150cdcfe5",
+                     "arm64": "6e43c17d07240a71b40ccbe30525df9f67b82da0dd61de7cfde96c309a0e9b48"}
         for machine, arch in (("x86_64", "amd64"), ("aarch64", "arm64")):
             with self.subTest(machine=machine):
                 self.architecture(arch)
@@ -116,6 +121,7 @@ class Arm64SetupTests(unittest.TestCase):
                     runner = self.root / "runner.py"
                     runner.write_text(outer["RUNNER_SOURCE"])
                     inner = runpy.run_path(str(runner))
+                self.assertEqual(hashlib.sha256(runner.read_bytes()).hexdigest(), installed[arch])
                 self.assertEqual(outer["PACKAGE_VERSIONS"], inner["PACKAGE_VERSIONS"])
                 pins = {f"{name}={version}" for name, version in outer["PACKAGE_VERSIONS"].items()}
                 self.assertLessEqual(pins, self.packages("--model-converters"))
