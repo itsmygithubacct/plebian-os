@@ -41,8 +41,9 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   typed in a pane did, because a setting named a checkout that is not there.
 - Typing the command of a graphical app opens it in a Kilix tab also when its
   menu entry starts another file than the command does, as with Telegram's own
-  installer, and when you installed the app after login. Before, these opened as
-  plain windows.
+  installer, and for a well-known app that you installed after login. Before,
+  these opened as plain windows. Other apps installed after login open in a tab
+  from the next login on.
 - An app's tab waits up to 30 seconds for its window manager, not 5, so apps
   also open on a slow or busy computer.
 - First setup and `plebian-os-update` finish on arm64. Before, they stopped at
