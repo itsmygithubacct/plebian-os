@@ -39,12 +39,12 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 - On a machine installed from packages, graphical apps that a script or a coding
   agent starts open in a Kilix tab, as they did in 0.2.3. Before, only commands
   typed in a pane did, because a setting named a checkout that is not there.
-- Typing the command of a graphical app opens it in a Kilix tab also when its
-  menu entry starts another file than the command does, as with Telegram's own
-  installer, and for a well-known app that you installed after login. Before,
-  these opened as plain windows. Other apps installed after login open in a tab
-  from the next login on. Tools that answer the shell, such as `zenity` and
-  `xev`, still run directly.
+- Typing the command of a graphical app opens it in a Kilix tab also when the
+  command is a link to the program that its menu entry starts, as with
+  Telegram's own download, and for a well-known app that you installed after
+  login. Before, these opened as plain windows. Other apps installed after login
+  open in a tab from the next login on. Tools that answer the shell, such as
+  `zenity` and `xev`, still run directly.
 - An app's tab waits up to 30 seconds for its window manager, not 5, so apps
   also open on a slow or busy computer.
 - First setup no longer stops on arm64 at four parts that exist for amd64 only.
