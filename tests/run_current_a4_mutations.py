@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE = "tests.test_current_a4_guards.CurrentReleaseGuardTests."
+FIRSTBOOT = "tests.test_packaged_firstboot.PackagedFirstbootTests."
 FAILED = re.compile(r"^FAILED \((.*)\)\s*$", re.M)
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
 OK_SUMMARY = re.compile(r"^OK(?: \((.*)\))?$", re.M)
@@ -235,22 +236,33 @@ MUTATIONS = (
         _t("test_config_files_is_not_an_installed_package"),
     ),
     Mutation(
-        "a dry run is not a packaged install",
+        "a checkout preview stays on the source path",
         PROVISION,
-        "packages_provide_pleb_and_kilix() {\n"
-        '    [ "$DRY_RUN" != 1 ] && package_is_installed pleb && package_is_installed kilix\n'
-        "}",
-        "packages_provide_pleb_and_kilix() {\n"
-        "    package_is_installed pleb && package_is_installed kilix\n"
-        "}",
-        _t("test_dry_run_is_not_a_packaged_install"),
+        '    if [ "$DRY_RUN" = 1 ] && [ "$SELF_DIR" != "$PLEBIAN_OS_SBINDIR" ]; then',
+        "    if false; then",
+        _t("test_checkout_preview_is_not_a_packaged_install"),
+    ),
+    Mutation(
+        "a deployed preview uses the installed packages",
+        PROVISION,
+        ' && [ "$SELF_DIR" != "$PLEBIAN_OS_SBINDIR" ]; then',
+        "; then",
+        (FIRSTBOOT + "test_deployed_preview_selects_packages_without_calling_autologin",),
     ),
     Mutation(
         "residual kilix is not a packaged install",
         PROVISION,
-        '    [ "$DRY_RUN" != 1 ] && package_is_installed pleb && package_is_installed kilix',
-        '    [ "$DRY_RUN" != 1 ] && package_is_installed pleb',
+        "    package_is_installed pleb && package_is_installed kilix\n}",
+        "    package_is_installed pleb\n}",
         _t("test_residual_kilix_is_not_a_packaged_install"),
+    ),
+    Mutation(
+        "packaged installation refuses incomplete dictation settings before apt",
+        PROVISION,
+        "    collect_voice_pin_problems problems\n"
+        '    [ "${#problems[@]}" -gt 0 ] || return 0',
+        "    return 0",
+        (FIRSTBOOT + "test_packaged_voice_preflight_refuses_each_missing_pin",),
     ),
     Mutation(
         "packaged provision does not clone os source",

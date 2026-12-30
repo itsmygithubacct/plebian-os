@@ -276,7 +276,7 @@ package_is_installed pleb
 ''')
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_dry_run_is_not_a_packaged_install(self):
+    def test_checkout_preview_is_not_a_packaged_install(self):
         result = self.provision(r'''
 dpkg-query() {
     case "$4" in pleb|kilix) printf installed ;; *) return 1 ;; esac
@@ -284,7 +284,8 @@ dpkg-query() {
 DRY_RUN=1
 packages_provide_pleb_and_kilix
 ''')
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
 
     def test_residual_kilix_is_not_a_packaged_install(self):
         result = self.provision(r'''
@@ -298,7 +299,8 @@ dpkg-query() {
 DRY_RUN=0
 packages_provide_pleb_and_kilix
 ''')
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
 
     def test_packaged_provision_does_not_clone_os_source(self):
         result = self.provision(r'''

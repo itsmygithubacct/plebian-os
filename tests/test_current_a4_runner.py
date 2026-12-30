@@ -1,4 +1,4 @@
-"""Scratch selection and baseline acceptance for the release A4 runner."""
+"""Mutation sites, scratch selection and baseline acceptance for the release A4 runner."""
 
 import io
 import os
@@ -44,6 +44,12 @@ class ReleaseA4RunnerTests(unittest.TestCase):
     def _restore_runner(self):
         runner.MUTATIONS = self.saved_mutations
         runner.run_tests = self.saved_run
+
+    def test_declared_mutations_match_the_current_sources(self):
+        for mutation in runner.MUTATIONS:
+            with self.subTest(name=mutation.name):
+                source = (ROOT / mutation.path).read_text()
+                self.assertEqual(source.count(mutation.old), mutation.occurrences)
 
     def test_real_skipped_unittest_is_not_a_passing_baseline(self):
         suite = Path(self.tmp.name) / "suite"
