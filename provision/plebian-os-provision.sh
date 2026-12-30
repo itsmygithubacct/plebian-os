@@ -736,7 +736,12 @@ ollama_carrier_applies() {
     ollama_carrier_required "$1" || return 1
     arch="$(dpkg --print-architecture)" && [ -n "$arch" ] \
         || { echo "could not read the system architecture" >&2; exit 1; }
-    [ "$arch" = amd64 ]
+    [ "$arch" = amd64 ] && return 0
+    if [ "${OLLAMA_SKIP_SAID:-0}" = 0 ]; then
+        echo "the release's Ollama runtime is for amd64 only; skipping it on $arch"
+        OLLAMA_SKIP_SAID=1
+    fi
+    return 1
 }
 
 # The one download location a release manifest may name for the carrier: a

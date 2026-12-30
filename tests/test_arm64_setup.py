@@ -56,12 +56,14 @@ class Arm64SetupTests(unittest.TestCase):
 
     def test_carried_ollama_runtime_is_for_amd64(self):
         text = function(PROVISION, "ollama_carrier_required") + function(PROVISION, "ollama_carrier_applies") \
-            + 'ollama_carrier_applies "$V" && echo yes || echo no\n'
+            + 'ollama_carrier_applies "$V"\nollama_carrier_applies "$V" && echo yes || echo no\n'
         for arch, version, answer in (("amd64", "0.2.4", "yes"), ("arm64", "0.2.4", "no"), ("amd64", "0.2.1", "no")):
             with self.subTest(arch=arch, version=version):
                 self.architecture(arch)
                 result = self.shell(text, V=version)
-                self.assertEqual((result.returncode, result.stdout.strip()), (0, answer), result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[-1], answer)
+                self.assertEqual(result.stdout.count("amd64 only; skipping it on arm64"), int(arch == "arm64"))
         for arch, version in (("", "0.2.4"), ("arm64", "next")):
             with self.subTest(arch=arch, version=version):
                 self.architecture(arch)

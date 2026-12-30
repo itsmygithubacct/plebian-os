@@ -43,12 +43,15 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   menu entry starts another file than the command does, as with Telegram's own
   installer, and for a well-known app that you installed after login. Before,
   these opened as plain windows. Other apps installed after login open in a tab
-  from the next login on.
+  from the next login on. Tools that answer the shell, such as `zenity` and
+  `xev`, still run directly.
 - An app's tab waits up to 30 seconds for its window manager, not 5, so apps
   also open on a slow or busy computer.
-- First setup and `plebian-os-update` finish on arm64. Before, they stopped at
-  parts that exist for amd64 only. On arm64 they now leave out the Ollama
-  runtime of the disc and the speaker separation converter.
+- First setup no longer stops on arm64 at four parts that exist for amd64 only.
+  It says which it skips: the Ollama runtime of the disc and the speaker
+  separation converter. There is still no arm64 image. The settings of this
+  release name amd64 downloads, which first setup refuses on arm64, so a board
+  needs its own values for them.
 - Browsers and other graphical apps open again from a pane that was already open
   when Kilix restarted. Before, the launch failed with "Failed to connect to
   unix:@kilix-..." until you opened a new tab.
