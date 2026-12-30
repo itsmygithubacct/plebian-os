@@ -39,6 +39,15 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 - On a machine installed from packages, graphical apps that a script or a coding
   agent starts open in a Kilix tab, as they did in 0.2.3. Before, only commands
   typed in a pane did, because a setting named a checkout that is not there.
+- Typing the command of a graphical app opens it in a Kilix tab also when its
+  menu entry starts another file than the command does, as with Telegram's own
+  installer, and when you installed the app after login. Before, these opened as
+  plain windows.
+- An app's tab waits up to 30 seconds for its window manager, not 5, so apps
+  also open on a slow or busy computer.
+- First setup and `plebian-os-update` finish on arm64. Before, they stopped at
+  parts that exist for amd64 only. On arm64 they now leave out the Ollama
+  runtime of the disc and the speaker separation converter.
 - Browsers and other graphical apps open again from a pane that was already open
   when Kilix restarted. Before, the launch failed with "Failed to connect to
   unix:@kilix-..." until you opened a new tab.

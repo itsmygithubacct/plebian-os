@@ -7,6 +7,8 @@ plebian-os (0.2.4) UNRELEASED; urgency=medium
   * Converting a 0.2.3 machine sets its checkouts, their commands and their
     engine aside, and removes the links, settings and apt hook that would keep
     using them.
+  * Let first setup and updates finish on arm64, without the parts that exist
+    for amd64 only.
 
  -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Tue, 29 Dec 2026 13:47:32 +0000
 

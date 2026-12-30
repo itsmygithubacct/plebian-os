@@ -5364,11 +5364,18 @@ reconcile_legacy_remote_login() {
 # two system uv binaries are included in the root snapshot because they are
 # directly selected on PATH. Apt source changes happen only after commit.
 install_model_setup_software() {
-    local helper
+    local helper arch
     local -a elevate=()
     [ "$(/usr/bin/id -u)" = 0 ] || elevate=(/usr/bin/sudo)
+    arch="$(dpkg --print-architecture)" && [ -n "$arch" ] \
+        || die "could not read the system architecture"
     for helper in $PLEBIAN_OS_SBINDIR/plebian-os-install-ollama-converter \
                   $PLEBIAN_OS_SBINDIR/plebian-os-install-diarization-converter; do
+        # The speaker separation converter is published for amd64 only.
+        if [ "$arch" != amd64 ] && [ "${helper##*/}" = plebian-os-install-diarization-converter ]; then
+            log "speaker separation conversion software is not available for $arch; skipping it"
+            continue
+        fi
         if [ "${DRY_RUN:-0}" = 1 ]; then
             log "would install model conversion software with $helper (no model weights)"
             continue

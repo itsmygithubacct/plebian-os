@@ -1048,6 +1048,9 @@ plan_install() {
 
 # Keep version pins on the selected tokens. Base groups use them as floors,
 # while optional groups pass exact versions to apt.
+# The lists name the amd64 packages. On arm64, Debian has no libquadmath0, and
+# its sentencepiece is the same source in one more binary rebuild.
+DEPS_ARCH="$(dpkg --print-architecture 2>/dev/null || true)"
 select_group_packages() {
     local group="$1" token
     local -n selected="$3"
@@ -1058,6 +1061,12 @@ select_group_packages() {
     fi
     read -r -a candidates <<< "$2"
     for token in "${candidates[@]}"; do
+        if [ "$DEPS_ARCH" = arm64 ]; then
+            case "$token" in
+                libquadmath0) continue ;;
+                python3-sentencepiece=0.2.0-1+b3) token=python3-sentencepiece=0.2.0-1+b4 ;;
+            esac
+        fi
         if [ "$PACKAGED_RUNTIME" = 1 ]; then
             case "${token%%=*}" in
                 libssh2-1-dev|libbrotli-dev|libpipewire-0.3-dev|libonnxruntime-dev|libsamplerate0-dev|\

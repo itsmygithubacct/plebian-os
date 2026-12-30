@@ -729,6 +729,16 @@ ollama_carrier_required() {
     }'
 }
 
+# The carried Ollama runtime is an amd64 build. Other architectures have none
+# to install, so their first boot and updates skip it.
+ollama_carrier_applies() {
+    local arch
+    ollama_carrier_required "$1" || return 1
+    arch="$(dpkg --print-architecture)" && [ -n "$arch" ] \
+        || { echo "could not read the system architecture" >&2; exit 1; }
+    [ "$arch" = amd64 ]
+}
+
 # The one download location a release manifest may name for the carrier: a
 # Plebian-OS release asset whose file name is the pinned runtime generation.
 OLLAMA_CARRIER_URL_PATTERN='^https://github\.com/itsmygithubacct/plebian-os/releases/download/[A-Za-z0-9._-]+/ollama-(0\.32\.14-kilix-unix-vulkan-r1|0\.40\.16-kilix-unix-vulkan-amd64-r1)\.tar\.xz$'
@@ -886,7 +896,7 @@ ollama_installed_runtime_matches_manifest() {
 }
 
 preflight_ollama_carrier() {
-    ollama_carrier_required "$PLEBIAN_OS_VERSION" || return 0
+    ollama_carrier_applies "$PLEBIAN_OS_VERSION" || return 0
     # The release manifest is a small installed file. The tar.xz is payload
     # bytes. They no longer share a directory, so each side is checked and
     # created on its own.
@@ -1074,7 +1084,7 @@ preflight_ollama_carrier() {
 scan_ollama_carrier_arguments "$@"
 if [ "$OLLAMA_PREFLIGHT_SKIP" = 0 ] \
     && [ "${PLEBIAN_OS_PROVISION_LIB_ONLY:-0}" != 1 ] \
-    && ollama_carrier_required "$PLEBIAN_OS_VERSION"; then
+    && ollama_carrier_applies "$PLEBIAN_OS_VERSION"; then
     preflight_ollama_carrier
 fi
 
@@ -6871,11 +6881,18 @@ checkout_pinned_ref() {
 
 
 install_model_setup_software() {
-    local helper
+    local helper arch
     local -a elevate=()
     [ "$(/usr/bin/id -u)" = 0 ] || elevate=(/usr/bin/sudo)
+    arch="$(dpkg --print-architecture)" && [ -n "$arch" ] \
+        || die "could not read the system architecture"
     for helper in $PLEBIAN_OS_SBINDIR/plebian-os-install-ollama-converter \
                   $PLEBIAN_OS_SBINDIR/plebian-os-install-diarization-converter; do
+        # The speaker separation converter is published for amd64 only.
+        if [ "$arch" != amd64 ] && [ "${helper##*/}" = plebian-os-install-diarization-converter ]; then
+            log "speaker separation conversion software is not available for $arch; skipping it"
+            continue
+        fi
         if [ "${DRY_RUN:-0}" = 1 ]; then
             log "would install model conversion software with $helper (no model weights)"
             continue
@@ -8413,7 +8430,7 @@ ollama_download_carrier() {
 # nothing and returns OLLAMA_CARRIER_UNAVAILABLE. A downloaded carrier that
 # fails verification, or any failure of the install itself, dies.
 install_ollama_runtime_for_update() {
-    ollama_carrier_required "$PLEBIAN_OS_VERSION" || return 0
+    ollama_carrier_applies "$PLEBIAN_OS_VERSION" || return 0
     # A root-owned marker says this machine's administrator runs their own,
     # newer Ollama (for example the upstream installer's server, which current
     # registry manifests need). Leave the runtime, its unit drop-ins and its
@@ -8501,7 +8518,7 @@ install_ollama_runtime_for_update() {
 }
 
 install_ollama_runtime_from_carrier() {
-    ollama_carrier_required "$PLEBIAN_OS_VERSION" || return 0
+    ollama_carrier_applies "$PLEBIAN_OS_VERSION" || return 0
     local archive=$PLEBIAN_OS_PAYLOADDIR/ollama-runtime-carrier.tar.xz
     local installer=$PLEBIAN_OS_SBINDIR/plebian-os-install-kilix-ollama-runtime
     # The release manifest and helper arrive from the same remastered ISO.

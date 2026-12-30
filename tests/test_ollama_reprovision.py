@@ -23,6 +23,7 @@ def carrier_identity_functions(source: str) -> str:
     return "\n".join((
         pattern,
         extract_shell_function(source, "ollama_carrier_required"),
+        extract_shell_function(source, "ollama_carrier_applies"),
         extract_shell_function(source, "ollama_carrier_url_from_manifest"),
         extract_shell_function(source, "ollama_carrier_generation_from_manifest"),
         extract_shell_function(source, "ollama_carrier_receipt_matches_manifest"),
