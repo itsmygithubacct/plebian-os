@@ -6,6 +6,10 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
 ## [0.2.4] — 2026-12-25
 
+- Preview on an installed desktop now reports the packaged setup and
+  automatic login plan. The installer includes `startx` and records the
+  first-use dictation settings. Install checks them before changing
+  packages when first-use dictation is enabled.
 - The installer ISO is smaller. It carries each model and voice file once,
   inside the image package, and stores repeated Debian packages once. The
   Paradee voice is installed ready to use, so its Python wheels are no longer

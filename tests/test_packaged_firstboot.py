@@ -112,6 +112,83 @@ class PackagedFirstbootTests(unittest.TestCase):
         missing = self.shell('unset -f dpkg-query\nPATH="$2/bin"\npackages_provide_pleb_and_kilix')
         self.assertNotEqual(missing.returncode, 0)
 
+    def test_deployed_preview_selects_packages_without_calling_autologin(self):
+        deployed = 'SELF_DIR="$PLEBIAN_OS_SBINDIR"\n'
+        for kiosk, plan in ((0, "off"), (1, "on desktop")):
+            with self.subTest(kiosk=kiosk):
+                result = self.shell(deployed + INSTALL + CHECKS_AND_ENGINE +
+                                    f"KIOSK={kiosk}\n" + AUTOLOGIN, dry=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("packaged pleb and kilix are installed", result.stdout)
+                self.assertIn(f"+ {self.root}/bin/pleb autologin {plan}", result.stdout)
+                self.assertNotIn("package command autologin", result.stdout)
+                self.assertNotIn("as_user git clone", result.stdout)
+                self.assertNotIn("checkout-build-called", result.stdout)
+                self.assertFalse((self.root / "sudoers").exists())
+        incomplete = self.shell(deployed + "packages_provide_pleb_and_kilix", kilix="unpacked", dry=True)
+        self.assertNotEqual(incomplete.returncode, 0)
+
+    def voice_settings(self, **changes):
+        values = dict(REF="a" * 40, LIB_VERSION="1.2.3",
+                      LIB_URL="https://example.invalid/library.whl", LIB_SHA256="b" * 64,
+                      MODEL_URL="https://example.invalid/model.zip", MODEL_SHA256="c" * 64)
+        values.update(changes)
+        return ("INSTALL_VOICE_MODEL=1\n" +
+                "".join(f"KILIX_VOICE_{name}='{value}'\n" for name, value in values.items()))
+
+    def test_packaged_voice_preflight_precedes_storage_and_apt(self):
+        call = SOURCE.index("\npreflight_packaged_voice\n")
+        self.assertLess(SOURCE.index("\n    restore_installed_closure\n"), call)
+        for step in ("restore_persisted_policy", "validate_release_inputs", "validate_target_user"):
+            self.assertLess(SOURCE.index(f"\n{step}\n"), call)
+        self.assertLess(SOURCE.index("\n    reconcile_apt_sources_and_exit\n"), call)
+        for step in ("allocate_coordinated_private_storage", "acquire_provision_lock", "configure_apt_snapshot"):
+            self.assertLess(call, SOURCE.index(f"\n{step}\n"))
+        self.assertIn("\n    verify_kilix_voice_install\n", SOURCE)
+
+    def test_packaged_voice_preflight_refuses_each_missing_pin(self):
+        for key in ("REF", "LIB_VERSION", "LIB_URL", "LIB_SHA256", "MODEL_URL", "MODEL_SHA256"):
+            with self.subTest(key=key):
+                result = self.shell(self.voice_settings(**{key: ""}) +
+                                    "preflight_packaged_voice\necho entered-apt\n")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Stopping before package changes", result.stderr)
+                self.assertIn("missing KILIX_VOICE_" + key, result.stderr)
+                self.assertNotIn("entered-apt", result.stdout)
+
+    def test_packaged_voice_preflight_uses_the_final_model_checks(self):
+        for name, value, reason in (("MODEL_URL", "file:///model", "HTTPS upstream URL"),
+                                    ("MODEL_SHA256", "short", "a full SHA-256")):
+            with self.subTest(name=name):
+                setup = self.voice_settings(**{name: value})
+                early = self.shell(setup + "preflight_packaged_voice")
+                self.assertEqual(early.returncode, 1, early.stderr)
+                self.assertIn(reason, early.stderr)
+                late = self.shell(setup + "PACKAGED_PLEB=1\nverify_kilix_voice_install")
+                self.assertEqual(late.returncode, 1, late.stderr)
+                self.assertIn(reason, late.stderr)
+
+    def test_packaged_voice_preview_warns_but_does_not_apply(self):
+        setup = self.voice_settings(REF="") + 'SELF_DIR="$PLEBIAN_OS_SBINDIR"\n'
+        result = self.shell(setup + "preflight_packaged_voice\necho preview-continues", dry=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Install would stop before package changes", result.stderr)
+        self.assertIn("missing KILIX_VOICE_REF", result.stderr)
+        self.assertIn("preview-continues", result.stdout)
+
+    def test_packaged_voice_preflight_preserves_other_installations(self):
+        for title, setup, options in (
+                ("complete", self.voice_settings(), {}),
+                ("disabled", "INSTALL_VOICE_MODEL=0\n", {}),
+                ("checkout", self.voice_settings(REF=""), {"pleb": "config-files"}),
+                ("incomplete pair", self.voice_settings(REF=""), {"kilix": "unpacked"}),
+                ("source preview", self.voice_settings(REF=""), {"dry": True})):
+            with self.subTest(case=title):
+                result = self.shell(setup + "preflight_packaged_voice\necho continue", **options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("continue", result.stdout)
+                self.assertNotIn("before package changes", result.stderr)
+
     def test_packaged_without_checkouts_runs_shared_steps_and_uses_installed_commands(self):
         checkout = self.shell("ensure_plebian_os_checkout")
         self.assertEqual(checkout.returncode, 0, checkout.stderr)

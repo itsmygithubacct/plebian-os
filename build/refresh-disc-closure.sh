@@ -66,7 +66,9 @@ command -v docker >/dev/null 2>&1 || runtime=podman
     # apt checks each download against the signed index; the digests below
     # are then taken from the files it accepted.
     read -ra packages <<< "$WANTED"
-    packages+=(/project/*.deb)
+    # Resolve NumPy against the OpenBLAS provider the desktop already uses.
+    # Otherwise apt can add the reference BLAS and LAPACK libraries as well.
+    packages=(libopenblas0-pthread "${packages[@]}" /project/*.deb)
     apt-get install -y --no-install-recommends --print-uris "${packages[@]}" \
         | grep -E "^.https?://" > /tmp/uris
     apt-get install -y --no-install-recommends --download-only "${packages[@]}" >&2

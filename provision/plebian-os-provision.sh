@@ -7669,7 +7669,12 @@ package_is_installed() {
 }
 
 packages_provide_pleb_and_kilix() {
-    [ "$DRY_RUN" != 1 ] && package_is_installed pleb && package_is_installed kilix
+    # A source-tree preview describes a checkout install. The deployed command
+    # must instead describe the same installed packages that apply will use.
+    if [ "$DRY_RUN" = 1 ] && [ "$SELF_DIR" != "$PLEBIAN_OS_SBINDIR" ]; then
+        return 1
+    fi
+    package_is_installed pleb && package_is_installed kilix
 }
 
 update_pleb_checkout() {
@@ -8070,6 +8075,40 @@ report_voice_verification_problems() {
     warn "Kilix Voice is unavailable: $1 (run 'kilix voice doctor' after login)"
 }
 
+# Check the same first-use settings before touching packages and again with
+# the final voice census. Neither check fetches dictation assets.
+collect_voice_pin_problems() {
+    local -n pin_problems="$1"
+    local path
+    if [ "$INSTALL_VOICE_MODEL" = 1 ]; then
+        # The advertisement has to be complete and reachable, because it is
+        # what the first-use install verifies the download against.
+        for path in KILIX_VOICE_REF KILIX_VOICE_LIB_VERSION KILIX_VOICE_LIB_URL \
+                KILIX_VOICE_LIB_SHA256 KILIX_VOICE_MODEL_URL \
+                KILIX_VOICE_MODEL_SHA256; do
+            [ -n "${!path}" ] \
+                || pin_problems+=("advertised first-use dictation pull is missing $path")
+        done
+        [[ "$KILIX_VOICE_MODEL_URL" == https://* ]] \
+            || pin_problems+=("the advertised first-use model source must be an HTTPS upstream URL")
+        [[ "$KILIX_VOICE_MODEL_SHA256" =~ ^[0-9a-fA-F]{64}$ ]] \
+            || pin_problems+=("the advertised first-use model digest must be a full SHA-256")
+    fi
+}
+
+preflight_packaged_voice() {
+    local -a problems=()
+    [ "$INSTALL_VOICE_MODEL" = 1 ] || return 0
+    packages_provide_pleb_and_kilix || return 0
+    collect_voice_pin_problems problems
+    [ "${#problems[@]}" -gt 0 ] || return 0
+    if [ "$DRY_RUN" = 1 ]; then
+        warn "Install would stop before package changes. ${problems[*]}"
+    else
+        report_voice_verification_problems "Stopping before package changes. ${problems[*]}"
+    fi
+}
+
 verify_kilix_voice_install() {
     local tool path stamp stt_report="" model_catalog="" library_root
     local models_root asset stamp_value carried_is_the_users=0
@@ -8190,20 +8229,7 @@ verify_kilix_voice_install() {
         fi
     fi
 
-    if [ "$INSTALL_VOICE_MODEL" = 1 ]; then
-        # The advertisement has to be complete and reachable, because it is
-        # what the first-use install verifies the download against.
-        for path in KILIX_VOICE_REF KILIX_VOICE_LIB_VERSION KILIX_VOICE_LIB_URL \
-                KILIX_VOICE_LIB_SHA256 KILIX_VOICE_MODEL_URL \
-                KILIX_VOICE_MODEL_SHA256; do
-            [ -n "${!path}" ] \
-                || problems+=("advertised first-use dictation pull is missing $path")
-        done
-        [[ "$KILIX_VOICE_MODEL_URL" == https://* ]] \
-            || problems+=("the advertised first-use model source must be an HTTPS upstream URL")
-        [[ "$KILIX_VOICE_MODEL_SHA256" =~ ^[0-9a-fA-F]{64}$ ]] \
-            || problems+=("the advertised first-use model digest must be a full SHA-256")
-    fi
+    collect_voice_pin_problems problems
 
     if [ "$PACKAGED_PLEB" = 1 ]; then
         if [ "${#problems[@]}" -gt 0 ]; then
@@ -8788,6 +8814,7 @@ if [ -z "$TARGET_USER" ]; then
     fi
 fi
 validate_target_user
+preflight_packaged_voice
 GPU_TERMINAL_SOURCE_HOME="${GPU_TERMINAL_SOURCE_HOME:-$USER_HOME/.local/gpu_terminal/sources}"
 PLEB_DIR="${PLEB_DIR:-$GPU_TERMINAL_SOURCE_HOME/pleb}"
 KILIX_DIR="${KILIX_DIR:-$GPU_TERMINAL_SOURCE_HOME/kilix}"
@@ -8924,7 +8951,11 @@ export PLEBIAN_OS_UV_VERSION="$UV_VERSION_PIN"
 export PLEBIAN_OS_UV_INSTALLER_SHA256="$UV_INSTALLER_SHA256"
 export PLEBIAN_OS_UV_INSTALLER_MAX_BYTES="$UV_INSTALLER_MAX_BYTES"
 if [ "$DRY_RUN" = 1 ]; then
-    bash "$DEPS_SCRIPT" --dry-run --model-converters
+    preview_deps=(--dry-run --model-converters)
+    if packages_provide_pleb_and_kilix; then
+        preview_deps+=(--packaged-runtime)
+    fi
+    bash "$DEPS_SCRIPT" "${preview_deps[@]}"
 elif packages_provide_pleb_and_kilix; then
     log "packaged Pleb and Kilix are installed. Skipping the build toolchain."
     bash "$DEPS_SCRIPT" --model-converters --packaged-runtime || die "dependency install failed (see the group summary above)"
@@ -9838,9 +9869,13 @@ if [ "$PACKAGED_PLEB" = 1 ]; then
     if [ "$KIOSK" = 1 ]; then
         autologin_args=(on "$TARGET_USER")
     fi
-    log "applying packaged Pleb autologin ${autologin_args[0]}"
-    /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
-        "$PLEB_LAUNCHER" autologin "${autologin_args[@]}" || die "packaged pleb autologin failed"
+    if [ "$DRY_RUN" = 1 ]; then
+        echo "    + $PLEB_LAUNCHER autologin ${autologin_args[*]}"
+    else
+        log "applying packaged Pleb autologin ${autologin_args[0]}"
+        /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
+            "$PLEB_LAUNCHER" autologin "${autologin_args[@]}" || die "packaged pleb autologin failed"
+    fi
 elif [ "$KIOSK" = 1 ]; then
     log "enabling autologin into Pleb (kiosk)"
     as_user env "${install_env[@]}" "$PLEB_DIR/bin/pleb" autologin on "$TARGET_USER" \
@@ -9936,6 +9971,10 @@ hand_offline_network_to_networkmanager() {
 }
 hand_offline_network_to_networkmanager
 
+if [ "$DRY_RUN" = 1 ]; then
+    log "Preview complete. No installation was performed."
+    exit 0
+fi
 log "done. Plebian-OS is provisioned."
 log "  reboot → LightDM → Pleb → $([ "$DESKTOP" = 1 ] && echo "kilix desktop ($KILIX_DESKTOP_PROVIDER)" || echo 'screen-filling Kilix with visible chrome')."
 [ "$KIOSK" = 1 ] && log "  (kiosk: autologin + kilix respawn on exit; rescue console on Ctrl+Alt+F2)"

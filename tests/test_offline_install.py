@@ -212,6 +212,49 @@ class LateCommand(unittest.TestCase):
             self.assertEqual(fx.run("late").returncode, 0)
             self.assertEqual(session.read_text(), "# local session choice\n")
 
+    def test_offline_session_keeps_only_the_first_use_voice_pins(self):
+        with tempfile.TemporaryDirectory() as td:
+            fx = Fixture(Path(td))
+            fx.sources_list(OFFLINE_SOURCES_LIST)
+            self.assertEqual(fx.run().returncode, 0)
+            profile = fx.target / "etc/plebian-os/build-info.env"
+            pins = (
+                'KILIX_VOICE_REF="' + '1' * 40 + '"\n'
+                'KILIX_VOICE_LIB_VERSION="0.3.45"\n'
+                'KILIX_VOICE_LIB_URL="https://example.invalid/voice.whl"\n'
+                'KILIX_VOICE_LIB_SHA256="' + 'a' * 64 + '"\n'
+                'KILIX_VOICE_MODEL_URL="https://example.invalid/model.zip"\n'
+                'KILIX_VOICE_MODEL_SHA256="' + 'b' * 64 + '"\n'
+            )
+            profile.write_text('PLEBIAN_OS_DESKTOP="1"\n' + pins
+                               + 'KILIX_VOICE_REF_OTHER=ignored\nKILIX_VOICE_MODEL=ignored\n'
+                               + 'PLEBIAN_OS_INSTALL_VOICE_MODEL=1\nOTHER=ignored\n')
+            result = fx.run("late")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            session = fx.target / "etc/pleb/session.env"
+            self.assertEqual(session.read_text(), 'PLEB_DESKTOP="1"\n' + pins)
+            self.assertEqual(session.stat().st_mode & 0o777, 0o644)
+            session.write_text('KILIX_VOICE_REF="local"\n')
+            self.assertEqual(fx.run("late").returncode, 0)
+            self.assertEqual(session.read_text(), 'KILIX_VOICE_REF="local"\n')
+
+    def test_voice_values_are_copied_literally_and_the_selector_is_preserved(self):
+        with tempfile.TemporaryDirectory() as td:
+            fx = Fixture(Path(td))
+            fx.sources_list(OFFLINE_SOURCES_LIST)
+            self.assertEqual(fx.run().returncode, 0)
+            profile = fx.target / "etc/plebian-os/build-info.env"
+            literal = 'KILIX_VOICE_LIB_VERSION="quoted value"\n'
+            profile.write_text('PLEBIAN_OS_DESKTOP=0\n' + literal)
+            closure = fx.target / "etc/pleb/closure.env"
+            closure.parent.mkdir(exist_ok=True)
+            closure.write_text('KILIX_VOICE_LIB_VERSION="local"\n')
+            result = fx.run("late")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((closure.parent / "session.env").read_text(),
+                             'PLEB_DESKTOP=0\n' + literal)
+            self.assertEqual(closure.read_text(), 'KILIX_VOICE_LIB_VERSION="local"\n')
+
     def test_disconnected_boot_preserves_provisioning_attempt_for_reconnection(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

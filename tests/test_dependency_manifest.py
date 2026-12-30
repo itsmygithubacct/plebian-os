@@ -452,7 +452,7 @@ class DependencyManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             helper = Path(td) / 'deps'
             helper.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-            for dry, packaged in (('0', '0'), ('0', '1'), ('1', '0')):
+            for dry, packaged in (('0', '0'), ('0', '1'), ('1', '0'), ('1', '1')):
                 env = {"PATH": "/usr/bin:/bin", "DEPS_SCRIPT": str(helper),
                        "DRY_RUN": dry, "PACKAGED": packaged, "UV_VERSION_PIN": "", "UV_INSTALLER_SHA256": "",
                        "UV_INSTALLER_MAX_BYTES": ""}
@@ -463,6 +463,7 @@ class DependencyManifestTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn('--model-converters', result.stdout.splitlines())
                 self.assertEqual('--dry-run' in result.stdout.splitlines(), dry == '1')
+                self.assertEqual('--packaged-runtime' in result.stdout.splitlines(), packaged == '1')
 
     def test_update_selects_the_exact_model_converter_packages(self):
         source = (ROOT / "provision/plebian-os-update.sh").read_text()

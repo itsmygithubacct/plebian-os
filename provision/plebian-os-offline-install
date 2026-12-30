@@ -112,8 +112,11 @@ late() {
         if [ -f "$profile" ]; then
             # The remaster shell-quotes these assignments. Copy their literal
             # values without evaluating the profile in the installer.
+            # A later packaged provision reads voice policy from the defaults
+            # file and needs the matching first-use pins in the session.
             sed -n -e 's/^PLEBIAN_OS_DESKTOP=/PLEB_DESKTOP=/p' \
                 -e '/^KILIX_DESKTOP_\(PROVIDER\|COMMAND\|NAME\|FLAVOR\)=/p' \
+                -e '/^KILIX_VOICE_\(REF\|LIB_VERSION\|LIB_URL\|LIB_SHA256\|MODEL_URL\|MODEL_SHA256\)=/p' \
                 "$profile" > "$session.new"
         else
             : > "$session.new"

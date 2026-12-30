@@ -382,6 +382,32 @@ class DiscClosureTests(unittest.TestCase):
         self.assertNotIn("libpam-fprintd", debian)
         self.assertNotIn("libpam-fprintd", (ROOT / "debian" / "control").read_text())
 
+    def test_refresh_requests_the_openblas_provider_before_resolving_numpy(self):
+        refresh = (ROOT / "build" / "refresh-disc-closure.sh").read_text()
+        requests = refresh.split('read -ra packages <<< "$WANTED"', 1)[1].split(
+            "apt-get install", 1
+        )[0]
+        self.assertIn('packages=(libopenblas0-pthread "${packages[@]}" /project/*.deb)', requests)
+
+    def test_disc_supplies_startx_for_packaged_pleb_without_recommends(self):
+        debian = {row[0].split("_", 1)[0] for row in lock_rows()}
+        self.assertLessEqual({"xinit", "xauth", "xserver-xorg"}, debian)
+
+    def test_desktop_upgrades_pleb_to_the_version_that_depends_on_xinit(self):
+        desktop = next(
+            stanza for stanza in (ROOT / "debian" / "control").read_text().split("\n\n")
+            if stanza.startswith("Package: pleb-desktop\n")
+        )
+        depends = " ".join(Parser().parsestr(desktop)["Depends"].split())
+        floor = re.search(r"(?:^|, )pleb \(>= ([^)]+)\)", depends)
+        self.assertIsNotNone(floor)
+        locked = [name for name, *_ in lock_rows(PROJECT_LOCK) if name.startswith("pleb_")]
+        self.assertEqual(len(locked), 1)
+        _, version, arch = locked[0].split("_")
+        self.assertEqual(arch, "amd64.deb")
+        subprocess.run(["dpkg", "--compare-versions", floor.group(1), "gt", "0.2.4"], check=True)
+        subprocess.run(["dpkg", "--compare-versions", version, "ge", floor.group(1)], check=True)
+
     def test_disc_pins_mesa_at_the_packaged_ollama_floor(self):
         control = Parser().parsestr(
             next(
