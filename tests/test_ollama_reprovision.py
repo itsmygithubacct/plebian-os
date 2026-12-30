@@ -506,7 +506,7 @@ class OllamaCarrierPreflightTests(unittest.TestCase):
     def make_no_python_path(self, fixture):
         path = fixture["root"] / "no-python-path"
         path.mkdir()
-        for tool in ("awk", "cmp", "dirname", "install", "mktemp", "mv", "readlink", "rm", "sha256sum"):
+        for tool in ("awk", "cmp", "dirname", "dpkg", "install", "mktemp", "mv", "readlink", "rm", "sha256sum"):
             source = Path("/usr/bin") / tool
             if not source.exists():
                 source = Path("/bin") / tool

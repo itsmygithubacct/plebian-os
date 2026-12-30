@@ -734,6 +734,8 @@ ollama_carrier_required() {
 ollama_carrier_applies() {
     local arch
     ollama_carrier_required "$1" || return 1
+    command -v dpkg >/dev/null 2>&1 \
+        || { echo "required preflight tool missing: dpkg" >&2; exit 1; }
     arch="$(dpkg --print-architecture)" && [ -n "$arch" ] \
         || { echo "could not read the system architecture" >&2; exit 1; }
     [ "$arch" = amd64 ] && return 0
