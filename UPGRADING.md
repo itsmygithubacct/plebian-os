@@ -3,15 +3,25 @@
 This policy starts with **Plebian-OS 0.1.7**. It is also encoded for tooling in
 [`releases/upgrade-policy.json`](releases/upgrade-policy.json).
 
-An in-development checkout is not a supported upgrade destination. A target
-becomes supported only when its immutable release manifest, notes, artifacts,
-and adjacent-version acceptance evidence are published together. The current
-release is 0.2.4, a fresh-install baseline that apt then keeps up to date. The
-last release upgraded from source checkouts is 0.2.3; its supported upgrade
-source is 0.2.2, and 0.2.3 release candidates move to it with `pleb update --to 0.2.3` (see
-**The 0.2.2 to 0.2.3 transition**). Never point the installed updater at a
-development branch or use newer source work to modify an older release
-worktree.
+## Installing 0.2.4
+
+**Install 0.2.4 fresh.** This is the first Debian package release. Back up
+your system before installing. There is no supported in-place upgrade from
+0.2.3. Its [converter](releases/0.2.4-notes.md#install-and-update) is best
+effort and unqualified. A conversion run cannot establish upgrade support.
+
+On 0.2.4, `pleb update` and `kilix update` use APT. They do not select
+a source tag. There is no package rollback command. After an interrupted
+transaction, wait for the package manager to exit, then run
+`sudo dpkg --configure -a` and `sudo dpkg --audit`. Recover individual
+packages by reinstalling them and restore lost data from your backup.
+
+The source selector, checkout rollback and adjacent-release procedure
+below apply to supported source upgrades through 0.2.3. The last such
+upgrade starts at 0.2.2. For a 0.2.3 release candidate, see **The 0.2.2 to
+0.2.3 transition**. Never point an installed updater at a development
+branch. A supported upgrade requires publication of the target manifest,
+notes, artifacts and acceptance evidence for that exact path.
 
 ## Architecture qualification
 
@@ -44,15 +54,17 @@ establish either path.
   0.1.2 to 0.1.7 is not a supported in-place upgrade.
 - 0.1.3, 0.1.4, and 0.1.5 were not coordinated stack releases. 0.1.6 was an
   unpublished candidate. None is an upgrade source or destination.
-- 0.1.7 is the first supported upgrade **source**. Each later release must
-  support an in-place upgrade from the immediately previous published release,
-  even when unused version numbers lie between the two releases.
+- 0.1.7 is the first supported upgrade **source**. By default the source
+  is the immediately previous published release, even when unused version
+  numbers lie between releases.
+- 0.2.4 is a fresh-install baseline. Its target exception in
+  `releases/upgrade-policy.json` covers only the transition to packages.
+  It does not qualify a skip over 0.2.4 or exempt any later target.
 - A direct upgrade which skips a published release is supported only when that
   exact start-to-target path is named in the target release notes and passes
   the same acceptance gate. Otherwise upgrade one published release at a time.
 
-Reinstallation remains available as recovery, but it does not satisfy the
-upgrade requirement for a release after 0.1.7.
+A fresh installation cannot count as evidence of a supported upgrade.
 
 ## What an upgrade must preserve
 
@@ -315,9 +327,10 @@ version 0.2.3, so a bare `pleb update`, `pleb update --latest` and
 - before 0.2.3 is published, it names 0.2.2 and asks to downgrade;
 - after publication, it stays on the candidate.
 
-From 0.2.3 on, a selection records its release tag, so a 0.2.4 candidate
-moves to the 0.2.4 final on a plain update. A final never moves to a
-candidate.
+The source selector records the selected 0.2.3 tag. Moving a
+packaged 0.2.4 candidate to a final release depends on the versions
+available through APT. A package rebuilt at the same version will not
+automatically replace the installed copy.
 
 **Standalone machines that never selected a release.** `pleb update --to 0.2.3`
 makes the first selection and records where each checkout stands. A failed
@@ -655,9 +668,18 @@ archive in that cache before an upgrade can guarantee rollback; a missing or
 modified prior archive stops the update before changing the player. Added Debian
 dependencies follow the existing additive-package rollback policy above.
 
-## Release gate for every version after 0.1.7
+## Release gates
 
-The target release is not publishable until its immediately previous published
+For the 0.2.4 fresh-install baseline, verify the exact installer on BIOS
+and UEFI, sign in to the packaged desktop and test package recovery from
+a separate backup. Record the installer identity, package versions,
+retained settings and recovery results in the provenance. Record any
+0.2.3 conversion or update of an earlier 0.2.4 test build separately.
+Neither proves an adjacent upgrade or rollback.
+
+### Supported upgrades
+
+For a supported upgrade, publication must wait until the previous published
 release has been installed from the published image in a fresh VM and upgraded
 using the documented installed-system path. That path must use the target
 release's selector and the updater it installs, with the target's immutable
@@ -687,7 +709,7 @@ previous published image or its exact source closure cannot be reproduced, the
 new release remains blocked until an equivalent immutable fixture is recovered
 and documented.
 
-## Operator procedure
+## Operator procedure for source upgrades through 0.2.3
 
 Release images keep exact refs in `/etc/pleb/session.env`. Beginning with 0.2.2,
 plain `plebian-os-update` queries the published stable `vX.Y.Z` tags, selects the

@@ -12,12 +12,21 @@ Debian, and how to build installer media. Updates are described in
    thin graphical base (Xorg + LightDM) plus `git`/`curl`/`tar` are included.
    Either preseed it with [`preseed/preseed.cfg`](../preseed/preseed.cfg) (see the
    ISO recipe below) or install plain Debian and run [`bootstrap.sh`](../bootstrap.sh).
+   On the 0.2.4 disc the signed image package includes the Kilix Voice
+   source and licence. An offline installation runs `kilix voice install
+   --without-dictation` as the recorded desktop user before the first
+   login. The installer checks the three commands, speech catalogue,
+   installation record and eSpeak synthesis. Try `kilix stt --models`
+   even when the rest of first-boot setup is pending. Choosing a model
+   for dictation is a separate action.
 2. **First boot** — `plebian-os-firstboot.service` runs
    [`provision/plebian-os-provision.sh`](../provision/plebian-os-provision.sh) once,
    after the network is up. It:
    - apt-installs the runtime deps (Xorg, LightDM, GL, fonts, tmux,
      NetworkManager's `nmtui`, the `pulsemixer` volume control, the Evince PDF
      viewer, and the Poppler/GLib/Cairo headers for Kilix's native PDF viewer);
+   - uses the installed Pleb and Kilix on a packaged system. The next
+     two checkout steps apply only when those packages are absent.
    - creates the shared source root `~/.local/gpu_terminal/sources`, clones/pins the
      Plebian-OS source at `~/.local/gpu_terminal/sources/plebian-os`, and clones `pleb` beside
      it at `~/.local/gpu_terminal/sources/pleb`;
@@ -43,7 +52,8 @@ Debian, and how to build installer media. Updates are described in
    - seeds that same file with an `ask` alias for `kilix ask` (0.2.3 rc5 and
      onward), skipping it with a note when `ask` already resolves to an
      existing command, alias, or function;
-   - installs and executes Kilix Voice's read-aloud tools; release 0.1.7 also
+   - installs or rechecks the read-aloud tools. On 0.2.4 this step can
+     use the image source offline. Release 0.1.7 also
      installs the URL/SHA-256-pinned Vosk library and small US-English model,
      preserves their Apache-2.0 license and source provenance, and rejects
      firstboot unless the offline dictation diagnostic reports ready;

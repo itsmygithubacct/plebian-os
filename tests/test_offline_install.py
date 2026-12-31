@@ -378,7 +378,12 @@ class MediaWiring(unittest.TestCase):
     def test_late_command_runs_the_helper_before_firstboot_is_enabled(self):
         late = self.preseed.split("d-i preseed/late_command string", 1)[1]
         call = late.index("/bin/sh /cdrom/plebian-os/plebian-os-offline-install late; \\")
-        self.assertLess(call, late.index("in-target systemctl enable plebian-os-firstboot.service"))
+        voice = late.index("in-target env PLEBIAN_OS_INSTALL_VOICE_MODEL=1 "
+                           "/usr/sbin/plebian-os-provision --prepare-offline-voice || exit 1;")
+        self.assertLess(call, voice)
+        self.assertIn("KILIX_VOICE_BUNDLE_SHA256=", late[call:voice])
+        self.assertIn("/target/etc/plebian-os/offline-install", late[call:voice])
+        self.assertLess(voice, late.index("in-target systemctl enable plebian-os-firstboot.service"))
         self.assertLess(late.index("set -e;"), call)
 
     def test_media_carries_the_helper_once(self):

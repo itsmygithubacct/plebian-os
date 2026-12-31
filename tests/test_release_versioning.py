@@ -548,6 +548,22 @@ class ReleaseVersioningTests(unittest.TestCase):
         )
         self.assertTrue(all(policy["release_gate"].values()))
 
+    def test_024_package_transition_is_a_fresh_install_only(self):
+        policy = json.loads(_read("releases", "upgrade-policy.json"))
+        self.assertEqual(policy["target_exceptions"]["0.2.4"], {
+            "action": "fresh_install_required",
+            "supported_upgrade_sources": [],
+            "update_method": "apt",
+            "package_rollback": False,
+            "conversion_from_0_2_3": "best_effort_unqualified",
+            "acceptance": "fresh_install_and_package_recovery",
+        })
+        self.assertNotIn("0.2.3", policy["target_exceptions"])
+        self.assertTrue(policy["release_gate"]["injected_failure_and_rollback"])
+        self.assertIn("fresh-install baseline", _read("releases", "0.2.4-notes.md"))
+        self.assertIn("fresh-install baseline", _read("UPGRADING.md"))
+        self.assertIn("0.2.3 converter is best effort", _read("RELEASING.md"))
+
     def test_upgrade_docs_retire_the_pre_baseline_bridge(self):
         readme = _readme_and_docs()
         releasing = _read("RELEASING.md")

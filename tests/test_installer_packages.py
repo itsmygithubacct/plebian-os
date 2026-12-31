@@ -333,7 +333,7 @@ class DiscClosureTests(unittest.TestCase):
             "pulseaudio", "pulseaudio-utils", "python3", "python3-venv", "sudo", "systemd", "xserver-xorg",
             "fprintd", "tmux", "udev", "xdg-utils",
             "build-essential", "cmake", "pkg-config", "rsync", "glslc", "libvulkan-dev", "spirv-headers",
-            "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip",
+            "mesa-vulkan-drivers", "libopenblas-dev", "ffmpeg", "unzip", "espeak-ng",
             "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",
             "libfreetype-dev", "libfontconfig-dev",
             "libsqlite3-dev", "libssl-dev", "libpng-dev",
@@ -360,6 +360,7 @@ class DiscClosureTests(unittest.TestCase):
         self.assertLessEqual({
             "git", "make", "python3", "curl", "ca-certificates",
             "build-essential", "unzip",
+            "espeak-ng", "espeak-ng-data", "libespeak-ng1", "libpcaudio0", "libsonic0",
         }, debian)
         # ffmpeg is the dictation decoder. Its libraries were already on the
         # disc; these are the binary and the packages apt still has to add.

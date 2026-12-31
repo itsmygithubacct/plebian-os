@@ -352,7 +352,7 @@ class DebianPackagingTests(unittest.TestCase):
             "pulseaudio-utils", "python3-venv", "xserver-xorg", "fprintd", "xdg-utils",
             # llama.cpp's first-use build (kilix llama): CPU, Vulkan, OpenBLAS
             "build-essential", "cmake", "pkg-config", "rsync", "glslc",
-            "libvulkan-dev", "spirv-headers", "libopenblas-dev", "ffmpeg", "unzip",
+            "libvulkan-dev", "spirv-headers", "libopenblas-dev", "ffmpeg", "unzip", "espeak-ng",
             "mesa-vulkan-drivers (>= 25.0.7-2+deb13u1)",
             "libavformat-dev", "libavcodec-dev", "libavfilter-dev", "libavutil-dev", "zlib1g-dev",
             "libfreetype-dev", "libfontconfig-dev",

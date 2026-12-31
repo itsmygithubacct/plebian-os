@@ -65,7 +65,7 @@ Depends: kilix (>= 0.2.4),
  accountsservice, lightdm, lightdm-gtk-greeter, pulseaudio, pulseaudio-utils,
  python3-venv, xserver-xorg, fprintd, xdg-utils,
  build-essential, cmake, pkg-config, rsync, glslc, libvulkan-dev, spirv-headers,
- mesa-vulkan-drivers (>= 25.0.7-2+deb13u1), libopenblas-dev, ffmpeg, unzip,
+ mesa-vulkan-drivers (>= 25.0.7-2+deb13u1), libopenblas-dev, ffmpeg, unzip, espeak-ng,
  libavformat-dev, libavcodec-dev, libavfilter-dev, libavutil-dev, zlib1g-dev,
  libfreetype-dev, libfontconfig-dev,
  libsqlite3-dev, libssl-dev, libpng-dev,
@@ -88,6 +88,8 @@ Description: Pleb desktop
  It installs Debian fprintd so Kilix fingerlock can reach a USB reader through
  the system D-Bus service. The installer disc carries that daemon and the
  libraries it depends on. The fingerprint PAM module is not a dependency.
+ .
+ It installs espeak-ng for read-aloud on the offline desktop.
  .
  It installs ffmpeg so dictation can decode and chunk audio when the machine
  has no network package source. The installer disc carries that program and

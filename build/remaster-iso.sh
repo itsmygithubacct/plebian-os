@@ -1508,6 +1508,29 @@ release_mode_check() {
         }
 }
 
+# Keep the original commit and licence. Kilix verifies a Git checkout at
+# this ref even on its read-aloud-only path. A shallow archive is not a
+# self-contained clone source. Never include tags or unrelated branches.
+package_voice_source() {
+    local out="$1" ref="$2" repo="$1/source.git" bundle="$1/kilix-voice.bundle"
+    local url=https://github.com/itsmygithubacct/kilix-voice.git
+    [[ "$ref" =~ ^[a-f0-9]{40}$ ]] || { echo "invalid Kilix Voice commit" >&2; exit 1; }
+    mkdir "$out"
+    git init -q --bare --template= "$repo"
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true timeout 120 \
+        git -C "$repo" -c fetch.fsckObjects=true fetch -q --no-tags \
+            --no-recurse-submodules "$url" "$ref:refs/heads/main"
+    [ "$(git -C "$repo" rev-parse 'refs/heads/main^{commit}')" = "$ref" ] \
+        && [ "$(git -C "$repo" rev-parse --is-shallow-repository)" = false ] \
+        || { echo "incomplete Kilix Voice source for $ref" >&2; exit 1; }
+    git -C "$repo" show "$ref:LICENSE" >"$out/LICENSE"
+    test -s "$out/LICENSE"
+    git -C "$repo" -c pack.threads=1 bundle create "$bundle" refs/heads/main
+    git -C "$repo" bundle verify "$bundle" >/dev/null
+    [ "$(git bundle list-heads "$bundle")" = "$ref refs/heads/main" ] \
+        || { echo "unexpected Kilix Voice bundle refs" >&2; exit 1; }
+}
+
 write_build_info() {
     local out="$1" commit dirty iso_sha preseed_sha splash_sha banner_sha banner_dark_sha
     local desktop_wallpaper_sha lightdm_greeter_config_sha
@@ -1623,6 +1646,9 @@ write_build_info() {
         manifest_kv KILIX_PREBUILT_VERSION "${KILIX_PREBUILT_VERSION:-}"
         manifest_kv KILIX_PREBUILT_SHA256 "${KILIX_PREBUILT_SHA256:-}"
         manifest_kv KILIX_VOICE_REF "${KILIX_VOICE_REF:-}"
+        if [ -n "${voice_bundle_sha256:-}" ]; then
+            manifest_kv KILIX_VOICE_BUNDLE_SHA256 "$voice_bundle_sha256"
+        fi
         manifest_kv KILIX_VOICE_LIB_VERSION "${KILIX_VOICE_LIB_VERSION:-}"
         manifest_kv KILIX_VOICE_LIB_URL "${KILIX_VOICE_LIB_URL:-}"
         manifest_kv KILIX_VOICE_LIB_SHA256 "${KILIX_VOICE_LIB_SHA256:-}"
@@ -2486,6 +2512,12 @@ install -m 0644 "$LIGHTDM_GREETER_CONFIG" "$EXTRACT/plebian-os/lightdm-gtk-greet
 mkdir -p "$EXTRACT/plebian-os/doc/installer"
 install -m 0644 "$INSTALLER_ATTRIBUTION" "$EXTRACT/plebian-os/doc/installer/ATTRIBUTION.md"
 install -m 0644 "$GPL2_LICENSE" "$EXTRACT/plebian-os/doc/COPYING.GPL-2"
+voice_bundle_sha256=""
+if [ "${PLEBIAN_OS_RELEASE_MODE:-0}" = 1 ] && [ "$PLEBIAN_OS_VERSION" = 0.2.4 ]; then
+    voice_dir="$(realpath "$WORK")/kilix-voice"
+    package_voice_source "$voice_dir" "$KILIX_VOICE_REF"
+    voice_bundle_sha256="$(sha256sum "$voice_dir/kilix-voice.bundle" | cut -d' ' -f1)"
+fi
 write_build_info "$EXTRACT/plebian-os/build-info.env"
 write_firstboot_env "$EXTRACT/plebian-os/firstboot.env"
 
@@ -2556,6 +2588,10 @@ image_cmd=(
     --file "$EXTRACT/plebian-os/espeak-ng-1.52.0.tar.gz:/usr/share/plebian-os/notices/espeak-ng/espeak-ng-1.52.0.tar.gz"
     --untar "$EXTRACT/plebian-os/paradee-8m-v1.2.tar:/usr/lib/kilix/paradee:onnx/paradee_int8.onnx,config.json,notices/LICENSE-apache-2.0.txt"
 )
+if [ -n "$voice_bundle_sha256" ]; then
+    image_cmd+=(--file "$voice_dir/kilix-voice.bundle:/usr/share/plebian-os/kilix-voice.bundle"
+                --file "$voice_dir/LICENSE:/usr/share/plebian-os/notices/kilix-voice/LICENSE")
+fi
 for neuronte in "$EXTRACT"/plebian-os/neuronte-*.tar.xz; do
     [ -f "$neuronte" ] || continue
     image_cmd+=(--payload "$neuronte:${neuronte##*/}")

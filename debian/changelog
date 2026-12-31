@@ -3,6 +3,8 @@ plebian-os (0.2.4+packaging1) UNRELEASED; urgency=medium
   * Preview the packaged installation without trying to update checkouts.
   * Preserve the six first-use dictation settings on new offline installs.
     Report missing settings before changing packages.
+  * Install and check read-aloud from the image for offline login.
+    Include espeak-ng and check the voice settings against the image.
   * Require the Pleb package that supplies startx as a dependency and
     recognizes the installed dashboards. Include xinit on the disc.
 

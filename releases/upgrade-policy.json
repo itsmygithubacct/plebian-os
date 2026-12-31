@@ -3,6 +3,16 @@
   "upgrade_baseline": "0.1.7",
   "pre_baseline_action": "fresh_install_required",
   "default_supported_hop": "immediately_previous_published_release",
+  "target_exceptions": {
+    "0.2.4": {
+      "action": "fresh_install_required",
+      "supported_upgrade_sources": [],
+      "update_method": "apt",
+      "package_rollback": false,
+      "conversion_from_0_2_3": "best_effort_unqualified",
+      "acceptance": "fresh_install_and_package_recovery"
+    }
+  },
   "published_release_skip": "explicit_path_and_acceptance_required",
   "upgrade_entrypoint": "installed_updater_with_target_release_closure",
   "image_release_hop_entrypoint": "pleb update --to <x.y.z>",

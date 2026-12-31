@@ -41,9 +41,11 @@ repository a Plebian-OS user receives.
 
 On a fresh offline install, the signed package repository on the disc provides
 the Pleb session, graphical login and audio. The installer also sets up the
-bundled Paradee runtime. When the Debian archive is unreachable, the desktop
-starts, and the rest of first-boot setup, including installing the models from
-the disc, stays pending until a connected boot.
+bundled Paradee runtime, eSpeak NG and the Kilix Voice read-aloud tools.
+Use `kilix stt --models` to list the six speech models offline. Listing
+leaves dictation and model choices unchanged. When the Debian archive
+is unreachable, the desktop starts and the remaining setup, including
+installing the default models from the disc, waits for a connected boot.
 
 When a camera is connected, Kilix shows a camera icon beside the microphone
 on the page strip. Click it for device details. Right-click it or run

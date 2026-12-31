@@ -329,13 +329,20 @@ previous published release, regardless of unused version numbers between them.
 A skip over a published release is supported only when the exact path is named
 and accepted.
 
-An upgrade must move the complete release-controlled closure together while
+The [0.2.4 release notes](releases/0.2.4-notes.md#install-and-update)
+establish a fresh-install baseline for the move to Debian packages.
+The `target_exceptions` entry for 0.2.4 applies only to this target.
+Require fresh installation, package recovery and their provenance.
+The 0.2.3 converter is best effort and unqualified. APT updates a
+packaged system without providing checkout rollback.
+
+A supported upgrade must move the complete release-controlled closure together while
 preserving user files, application/game/provider state, shared settings,
 operator session choices, and custom desktop state. An induced failure must
 restore the prior coherent runtime and configuration. Reinstalling successfully
 or passing fresh-install acceptance does not satisfy this gate.
 
-### Every release ships its own closure selector
+### Closure selection for source releases through 0.2.3
 
 Beginning with 0.2.2, `plebian-os-update` resolves the highest published stable
 `vX.Y.Z` tag by default, extracts that target's
@@ -401,7 +408,9 @@ together.
    red result there is the early warning that this pin — or the provider — needs
    to move. Confirm the release manifest omits `IMAGE_PASSWORD` and
    `RANDOM_PASSWORD`; `remaster-iso.sh` must refuse either key and every custom
-   identity input in release mode. For every release after 0.1.7, name the immediately
+   identity input in release mode. For 0.2.4, document the fresh-install
+   requirement, APT recovery and the limits of conversion. For releases
+   supporting the source upgrade path, name the immediately
    previous published release as the supported upgrade source and reserve a
    provenance section for the upgrade acceptance result. Name any supported
    direct skip separately; silence means the skip is unsupported. Write the
@@ -593,6 +602,18 @@ release upgrade, physical or human acceptance gate. Retain the report and
    pane controls visible—not a shell or content-only terminal. Confirm the
    provider is external Kilix-95 with the 95—not XP—flavor, and closing the
    Kilix OS window returns to LightDM rather than respawning.
+   For 0.2.4, verify that the image package owns
+   `/usr/share/plebian-os/kilix-voice.bundle` and
+   `/usr/share/plebian-os/notices/kilix-voice/LICENSE`. Check the bundle
+   against `KILIX_VOICE_BUNDLE_SHA256` in the image build record and
+   require a single `refs/heads/main` at `KILIX_VOICE_REF`. Inspect the
+   source and its history for unexpected assets before changing that pin.
+   On an offline installation, run the read-aloud and catalogue checks
+   below before any extra setup and again after Install. Use the installed
+   user with no auxiliary source or voice overrides. Confirm that Install
+   keeps the source origin and pin. Check that an incorrect speech
+   setting or an altered bundle stops Install before APT changes.
+
    In an installed guest, complete these distribution-asset checks:
 
    - confirm VirtualBox audio input and output are enabled; run
@@ -698,8 +719,14 @@ release upgrade, physical or human acceptance gate. Retain the report and
      `0644`, match their expected hashes, and retain the attribution's working
      relative `../COPYING.GPL-2` reference.
 
-   0.1.7 establishes the fresh-install baseline and has no supported upgrade
-   source. For every later release, also install the immediately previous
+   **For 0.2.4**, record the fresh BIOS and UEFI installs, packaged login,
+   package versions and recovery from backup. Record any earlier 0.2.4
+   package trial separately and identify any manual repair. Do not claim a
+   0.2.3 upgrade or rollback. The selector and two-VM upgrade tests below
+   apply to supported source upgrades. Neither 0.1.7 nor 0.2.4 has a
+   supported upgrade source.
+
+   For a supported source upgrade, also install the immediately previous
    published ISO in a fresh VM and complete all six gates in
    [UPGRADING.md](UPGRADING.md): verify the starting artifact/commits, create
    preservation sentinels, prove rollback under an induced failure, select the
@@ -780,6 +807,12 @@ delete/recreate only the **unpublished local candidate tags**. Once any tag is
 published, never move or reuse it; increment the patch version instead.
 
 ## Installed version and update semantics
+
+On 0.2.4, check installed package versions and the configured APT
+repository. See [Installing 0.2.4](UPGRADING.md#installing-024). The
+following source-update instructions apply through 0.2.3.
+
+### Source installations
 
 Release images keep exact refs in `/etc/pleb/session.env`. Consequently
 `plebian-os-update` verifies and rechecks those same commits; it does not drift

@@ -10,6 +10,10 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
   automatic login plan. The installer includes `startx` and records the
   first-use dictation settings. Install checks them before changing
   packages when first-use dictation is enabled.
+- Offline login includes the Kilix Voice read-aloud tools, eSpeak NG and
+  the six-model catalogue. The installer checks the source against the
+  image and leaves dictation activation to the user. Pleb passes the six
+  speech settings to Kilix at login.
 - The installer ISO is smaller. It carries each model and voice file once,
   inside the image package, and stores repeated Debian packages once. The
   Paradee voice is installed ready to use, so its Python wheels are no longer

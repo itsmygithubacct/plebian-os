@@ -260,6 +260,7 @@ MUTATIONS = (
         "packaged installation refuses incomplete dictation settings before apt",
         PROVISION,
         "    collect_voice_pin_problems problems\n"
+        "    check_packaged_voice_source problems\n"
         '    [ "${#problems[@]}" -gt 0 ] || return 0',
         "    return 0",
         (FIRSTBOOT + "test_packaged_voice_preflight_refuses_each_missing_pin",),

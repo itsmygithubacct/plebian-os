@@ -20,6 +20,8 @@ CHECKS_AND_ENGINE = section('if [ "$DRY_RUN" != 1 ] && [ "$PACKAGED_PLEB" = 0 ];
 AUTOLOGIN = section('if [ "$PACKAGED_PLEB" = 1 ]; then\n    # This command edits', "# Passwordless sudo for the owner.")
 SETUP = r'''
 source "$1"
+APT_ETC_ROOT="$2/etc"
+PLEBIAN_OS_DATADIR="$2/share/plebian-os"
 PLEBIAN_OS_BINDIR="$2/bin"
 PLEBIAN_OS_LIBEXECDIR="$2/libexec"
 PACKAGED_KILIX_HOME="$2/share/kilix"
@@ -188,6 +190,130 @@ class PackagedFirstbootTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("continue", result.stdout)
                 self.assertNotIn("before package changes", result.stderr)
+
+    def test_packaged_voice_rejects_malformed_source_and_library_settings(self):
+        for key, value in (("REF", "a" * 39), ("LIB_VERSION", "two words"),
+                           ("LIB_URL", "http://example.invalid/voice.whl"), ("LIB_SHA256", "b" * 61)):
+            with self.subTest(key=key):
+                settings = self.voice_settings(**{key: value})
+                result = self.shell(settings + "preflight_packaged_voice\necho entered-apt\n")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f"KILIX_VOICE_{key}", result.stderr)
+                self.assertNotIn("entered-apt", result.stdout)
+
+    def test_image_voice_source_clones_only_the_pin_and_preserves_origin(self):
+        builder = (PROVISION.parents[1] / "build/remaster-iso.sh").read_text()
+        function = builder[builder.index("package_voice_source() {"):builder.index("write_build_info() {")]
+        setup = self.voice_settings() + function + r'''
+export HOME="$2/user" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+mkdir -p "$HOME" "$APT_ETC_ROOT/plebian-os"
+url=https://github.com/itsmygithubacct/kilix-voice.git
+git init -q -b main "$2/source"
+echo licence >"$2/source/LICENSE"
+git -C "$2/source" add LICENSE
+repo="$2/source"
+commit() { git -C "$repo" -c user.name=fixture -c user.email=fixture@example.invalid commit -qm "$1"; }
+commit original
+KILIX_VOICE_REF="$(git -C "$2/source" rev-parse HEAD)"
+echo later >>"$2/source/LICENSE"
+git -C "$2/source" add LICENSE
+commit later
+git -C "$2/source" tag other
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$2/source.insteadOf" GIT_CONFIG_VALUE_0="$url"
+package_voice_source "$PLEBIAN_OS_DATADIR" "$KILIX_VOICE_REF"
+export GIT_CONFIG_COUNT=0
+test "$(cat "$PLEBIAN_OS_DATADIR/LICENSE")" = licence
+info="$APT_ETC_ROOT/plebian-os/build-info.env"
+{
+    echo PLEBIAN_OS_VERSION=0.2.4
+    for key in KILIX_VOICE_REF KILIX_VOICE_LIB_VERSION KILIX_VOICE_LIB_URL \
+            KILIX_VOICE_LIB_SHA256 KILIX_VOICE_MODEL_URL KILIX_VOICE_MODEL_SHA256; do
+        printf '%s=%q\n' "$key" "${!key}"
+    done
+    echo KILIX_VOICE_BUNDLE_SHA256="$(sha256sum < "$PLEBIAN_OS_DATADIR/kilix-voice.bundle" | cut -d' ' -f1)"
+} >"$info"
+preflight_packaged_voice
+PACKAGED_PLEB=1
+KILIX_LAUNCHER="$PLEBIAN_OS_BINDIR/kilix"
+GPU_TERMINAL_SOURCE_HOME="$2/local"
+install_env=("KILIX_VOICE_REF=$KILIX_VOICE_REF" "GPU_TERMINAL_SOURCE_HOME=$GPU_TERMINAL_SOURCE_HOME")
+as_user() { "$@"; }
+cat >"$KILIX_LAUNCHER" <<'END'
+#!/bin/bash
+set -eu
+test "$*" = "voice install --without-dictation"
+test "$GIT_ALLOW_PROTOCOL" = file
+d="$GPU_TERMINAL_SOURCE_HOME/.kilix-voice-sources/kilix-voice-$KILIX_VOICE_REF"
+if [ ! -d "$d" ]; then
+    git clone --no-checkout -- "$KILIX_VOICE_REPO" "$d"
+    git -C "$d" checkout -q --detach "$KILIX_VOICE_REF"
+fi
+test "$(git -C "$d" rev-parse HEAD)" = "$KILIX_VOICE_REF"
+test "$(git -C "$d" rev-list --all --count)" = 1
+test -z "$(git -C "$d" tag)"
+test "$(git -C "$d" config --get remote.origin.url)" = "$KILIX_VOICE_REPO"
+if [ "$GIT_CONFIG_COUNT" = 0 ]; then
+    test "$(git -C "$d" remote get-url origin)" = "$KILIX_VOICE_REPO"
+    echo repaired
+fi
+END
+install_packaged_voice
+install_packaged_voice
+printf '%s' "$KILIX_VOICE_REF" >"$2/pin"
+'''
+        result = self.shell(setup)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("repaired", result.stdout)
+        pin = (self.root / "pin").read_text()
+        settings = self.voice_settings(REF=pin)
+        info = self.root / "etc/plebian-os/build-info.env"
+        record = info.read_text()
+        bundle = self.root / "share/plebian-os/kilix-voice.bundle"
+        original = bundle.read_bytes()
+        for case in ("missing", "changed", "link", "missing digest", "duplicate digest",
+                     "wrong commit", "different wheel", "different model"):
+            with self.subTest(case=case):
+                info.write_text(record)
+                bundle.unlink(missing_ok=True)
+                bundle.write_bytes(original)
+                changed = settings
+                if case == "missing":
+                    bundle.unlink()
+                elif case == "changed":
+                    bundle.write_bytes(original + b"extra")
+                elif case == "link":
+                    bundle.rename(self.root / "other")
+                    bundle.symlink_to(self.root / "other")
+                elif case == "missing digest":
+                    info.write_text(record.split("KILIX_VOICE_BUNDLE_SHA256=")[0])
+                elif case == "duplicate digest":
+                    info.write_text(record + record.splitlines()[-1] + "\n")
+                elif case == "wrong commit":
+                    changed = self.voice_settings(REF="e" * 40)
+                elif case == "different wheel":
+                    changed = self.voice_settings(REF=pin, LIB_VERSION="1.2.4")
+                else:
+                    changed = self.voice_settings(REF=pin, MODEL_SHA256="d" * 64)
+                result = self.shell(changed + "preflight_packaged_voice\necho entered-apt\n")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Stopping before package changes", result.stderr)
+                self.assertNotIn("entered-apt", result.stdout)
+
+    def test_earlier_image_keeps_its_setup_and_checks_the_six_values(self):
+        info = self.root / "etc/plebian-os/build-info.env"
+        info.parent.mkdir(parents=True)
+        pins = self.voice_settings()
+        info.write_text("PLEBIAN_OS_VERSION=0.2.4\n" + pins.split("\n", 1)[1].replace("'", ""))
+        result = self.shell(pins + "preflight_packaged_voice\n"
+                            'PACKAGED_PLEB=1\ninstall_packaged_voice\necho complete\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no offline Kilix Voice source", result.stderr)
+        self.assertNotIn("voice install", result.stdout)
+        self.assertIn("complete", result.stdout)
+        preview = self.shell(self.voice_settings(LIB_SHA256="c" * 64)
+                             + 'SELF_DIR="$PLEBIAN_OS_SBINDIR"\npreflight_packaged_voice', dry=True)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn("KILIX_VOICE_LIB_SHA256 differs from the installed image", preview.stderr)
 
     def test_packaged_without_checkouts_runs_shared_steps_and_uses_installed_commands(self):
         checkout = self.shell("ensure_plebian_os_checkout")

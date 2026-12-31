@@ -549,6 +549,7 @@ INSTALLED_USER_RECORD="${PLEBIAN_OS_INSTALLED_USER_RECORD:-/etc/plebian-os/insta
 IDENTITY_PROFILE_RECORD="${PLEBIAN_OS_IDENTITY_PROFILE_RECORD:-/etc/plebian-os/identity-profile}"
 DRY_RUN=0
 PACKAGED_PLEB=0
+PACKAGED_VOICE_BUNDLE=""
 # Where the kilix package keeps its program files. Fixed; not taken from the environment.
 PACKAGED_KILIX_HOME=/usr/share/kilix
 PACKAGED_KILIX95_HOME=/usr/share/kilix-95
@@ -8096,17 +8097,79 @@ collect_voice_pin_problems() {
     fi
 }
 
+# Inspect the record as data. The six pins describe first-use downloads.
+# Only the image package supplies a digest for the read-aloud source.
+check_packaged_voice_source() {
+    local -n issues="$1"
+    local info="$APT_ETC_ROOT/plebian-os/build-info.env"
+    local bundle="$PLEBIAN_OS_DATADIR/kilix-voice.bundle" key digest
+    [[ "$KILIX_VOICE_REF" =~ ^[0-9a-fA-F]{40}$ ]] \
+        || issues+=("KILIX_VOICE_REF must be a full commit")
+    [[ "$KILIX_VOICE_LIB_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] \
+        || issues+=("KILIX_VOICE_LIB_VERSION must be an exact version")
+    [[ "$KILIX_VOICE_LIB_URL" =~ ^https://[^[:space:]]+$ ]] \
+        || issues+=("KILIX_VOICE_LIB_URL must use HTTPS")
+    [[ "$KILIX_VOICE_LIB_SHA256" =~ ^[0-9a-fA-F]{64}$ ]] \
+        || issues+=("KILIX_VOICE_LIB_SHA256 must be a full SHA-256")
+    if [ -f "$info" ] && [ ! -L "$info" ] && grep -Fqx 'PLEBIAN_OS_VERSION=0.2.4' "$info"; then
+        for key in KILIX_VOICE_REF KILIX_VOICE_LIB_VERSION KILIX_VOICE_LIB_URL \
+                KILIX_VOICE_LIB_SHA256 KILIX_VOICE_MODEL_URL KILIX_VOICE_MODEL_SHA256; do
+            [ "$(grep "^$key=" "$info")" = "$key=${!key}" ] \
+                || issues+=("$key differs from the installed image")
+        done
+    fi
+    if [ ! -e "$bundle" ] && [ ! -L "$bundle" ] \
+            && { [ ! -f "$info" ] || ! grep -q '^KILIX_VOICE_BUNDLE_SHA256' "$info"; }; then
+        # Package updates do not replace the original per-image files.
+        warn "This image has no offline Kilix Voice source. Read-aloud setup may need a connection."
+        return 0
+    fi
+    if [ ! -f "$info" ] || [ -L "$info" ] || [ ! -f "$bundle" ] || [ -L "$bundle" ]; then
+        issues+=("missing or unsafe Kilix Voice source bundle or image record")
+        return 0
+    fi
+    digest="$(sed -n 's/^KILIX_VOICE_BUNDLE_SHA256=//p' "$info")"
+    if ! [[ "$digest" =~ ^[a-f0-9]{64}$ && "$KILIX_VOICE_REF" =~ ^[a-f0-9]{40}$ ]] \
+            || [ "$(sha256sum < "$bundle" | cut -d' ' -f1)" != "$digest" ] \
+            || [ "$(git bundle list-heads "$bundle" 2>/dev/null)" != "$KILIX_VOICE_REF refs/heads/main" ]; then
+        issues+=("Kilix Voice source does not match the image digest and pinned commit")
+        return 0
+    fi
+    PACKAGED_VOICE_BUNDLE="$bundle"
+}
+
 preflight_packaged_voice() {
     local -a problems=()
+    PACKAGED_VOICE_BUNDLE=""
     [ "$INSTALL_VOICE_MODEL" = 1 ] || return 0
     packages_provide_pleb_and_kilix || return 0
     collect_voice_pin_problems problems
+    check_packaged_voice_source problems
     [ "${#problems[@]}" -gt 0 ] || return 0
     if [ "$DRY_RUN" = 1 ]; then
         warn "Install would stop before package changes. ${problems[*]}"
     else
         report_voice_verification_problems "Stopping before package changes. ${problems[*]}"
     fi
+}
+
+install_packaged_voice() {
+    [ "$PACKAGED_PLEB" = 1 ] && [ -n "$PACKAGED_VOICE_BUNDLE" ] || return 0
+    local url=https://github.com/itsmygithubacct/kilix-voice.git
+    local checkout="$GPU_TERMINAL_SOURCE_HOME/.kilix-voice-sources/kilix-voice-$KILIX_VOICE_REF"
+    local -a transport=(GIT_CONFIG_COUNT=0)
+    # Rewrite just the initial clone. Keep the canonical origin on disk so
+    # Kilix can check an existing checkout on repair and on later first use.
+    if [ ! -e "$checkout" ] && [ ! -L "$checkout" ]; then
+        transport=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.$PACKAGED_VOICE_BUNDLE.insteadOf"
+                   "GIT_CONFIG_VALUE_0=$url")
+    fi
+    log "Installing pinned Kilix Voice read-aloud tools from the image"
+    as_user env "${install_env[@]}" "KILIX_HOME=$PACKAGED_KILIX_HOME" \
+        "KILIX_VOICE_REPO=$url" "KILIX_VOICE_PREFIX=$USER_HOME/.local" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+        GIT_ALLOW_PROTOCOL=file "${transport[@]}" "$KILIX_LAUNCHER" voice install --without-dictation \
+        || die "could not install Kilix Voice read-aloud tools from the image"
 }
 
 verify_kilix_voice_install() {
@@ -8118,7 +8181,7 @@ verify_kilix_voice_install() {
     library_root="$KILIX_DATA_HOME/voice/lib/current"
     models_root="$KILIX_DATA_HOME/voice/models"
 
-    if [ "$PACKAGED_PLEB" = 0 ]; then
+    if [ "$PACKAGED_PLEB" = 0 ] || [ -n "${PACKAGED_VOICE_BUNDLE:-}" ]; then
         # The pinned Kilix Voice checkout is source code, not weights, and
         # `kilix voice install` makes it on the read-aloud leg too, so it is
         # verified whenever a ref is pinned rather than only when dictation was
@@ -8231,7 +8294,7 @@ verify_kilix_voice_install() {
 
     collect_voice_pin_problems problems
 
-    if [ "$PACKAGED_PLEB" = 1 ]; then
+    if [ "$PACKAGED_PLEB" = 1 ] && [ -z "${PACKAGED_VOICE_BUNDLE:-}" ]; then
         if [ "${#problems[@]}" -gt 0 ]; then
             report_voice_verification_problems "${problems[*]}"
         else
@@ -8259,6 +8322,10 @@ verify_kilix_voice_install() {
                 || problems+=("Kilix Voice install stamp has unsafe ownership, mode, or links")
             grep -Eq '^kilix-voice=[0-9a-fA-F]{40}$' "$stamp" \
                 || problems+=("Kilix Voice install stamp has no immutable source ref")
+            if [ -n "${PACKAGED_VOICE_BUNDLE:-}" ]; then
+                [ "$(sed -n 's/^kilix-voice=//p' "$stamp")" = "$KILIX_VOICE_REF" ] \
+                    || problems+=("Kilix Voice install stamp differs from the image ref")
+            fi
         fi
         if [ "$carried_is_the_users" = 1 ]; then
             stamp_value="$(sed -n 's/^model-small-en-us=//p' -- "$stamp" | head -1)"
@@ -8295,6 +8362,8 @@ verify_kilix_voice_install() {
     fi
     if [ "$carried_is_the_users" = 1 ]; then
         log "voice: read-aloud is ready; verified the release default bundle and left other existing dictation assets alone (${carried_paths[*]})"
+    elif [ "$INSTALL_VOICE_MODEL" = 1 ] && [ "$PROVISION_DEFAULT_MODELS_VERIFIED" != 1 ]; then
+        log "voice: read-aloud is ready. The default Content models await provisioning."
     elif [ "$INSTALL_VOICE_MODEL" = 1 ]; then
         # Deliberately no command to run here. Optional dictation models are
         # installed through the pinned Kilix closure's first-use flow, which
@@ -8713,6 +8782,17 @@ if [ "${PLEBIAN_OS_PROVISION_LIB_ONLY:-0}" = 1 ]; then
 fi
 
 # ── args ─────────────────────────────────────────────────────────────────────
+# The installer can finish read-aloud before an offline login. This
+# single-purpose invocation must never fall through to APT or session setup.
+OFFLINE_VOICE_ONLY=0
+if [ "$#" = 1 ] && [ "$1" = --prepare-offline-voice ]; then
+    [ -f /etc/plebian-os/offline-install ] && [ -f "$INSTALLED_USER_RECORD" ] \
+        && [ ! -e /var/lib/plebian-os/provisioned ] \
+        || die "offline voice setup requires a new offline installation"
+    OFFLINE_VOICE_ONLY=1
+    shift
+fi
+
 # The *_EXPLICIT flags are consumed indirectly by restore_persisted_policy.
 # shellcheck disable=SC2034
 while [ $# -gt 0 ]; do
@@ -8815,6 +8895,10 @@ if [ -z "$TARGET_USER" ]; then
 fi
 validate_target_user
 preflight_packaged_voice
+if [ "$OFFLINE_VOICE_ONLY" = 1 ]; then
+    [ "$TARGET_USER" = "$(read_recorded_user)" ] && [ -n "$PACKAGED_VOICE_BUNDLE" ] \
+        || die "offline voice setup needs the recorded account and verified image source"
+fi
 GPU_TERMINAL_SOURCE_HOME="${GPU_TERMINAL_SOURCE_HOME:-$USER_HOME/.local/gpu_terminal/sources}"
 PLEB_DIR="${PLEB_DIR:-$GPU_TERMINAL_SOURCE_HOME/pleb}"
 KILIX_DIR="${KILIX_DIR:-$GPU_TERMINAL_SOURCE_HOME/kilix}"
@@ -8911,6 +8995,28 @@ log "window mgr  : $PLEB_WM (KILIX_RUN_ALIASES=$KILIX_RUN_ALIASES)"
 # provisioning mutation and through final provenance/session reconciliation.
 acquire_provision_lock
 acquire_kilix_provision_lock
+
+if [ "$OFFLINE_VOICE_ONLY" = 1 ]; then
+    PACKAGED_PLEB=1
+    KILIX_LAUNCHER="$PLEBIAN_OS_BINDIR/kilix"
+    install_env=(
+        "GPU_TERMINAL_SOURCE_HOME=$GPU_TERMINAL_SOURCE_HOME"
+        "GPU_TERMINAL_HOME=$GPU_TERMINAL_HOME"
+        "KILIX_STORAGE_HOME=$KILIX_STORAGE_HOME"
+        "KILIX_STATE_DIRECTORY=$KILIX_STATE_DIRECTORY"
+        "KILIX_DATA_HOME=$KILIX_DATA_HOME"
+        "KILIX_VOICE_REF=$KILIX_VOICE_REF"
+        "KILIX_VOICE_LIB_VERSION=$KILIX_VOICE_LIB_VERSION"
+        "KILIX_VOICE_LIB_URL=$KILIX_VOICE_LIB_URL"
+        "KILIX_VOICE_LIB_SHA256=$KILIX_VOICE_LIB_SHA256"
+        "KILIX_VOICE_MODEL_URL=$KILIX_VOICE_MODEL_URL"
+        "KILIX_VOICE_MODEL_SHA256=$KILIX_VOICE_MODEL_SHA256"
+    )
+    record_voice_dictation_census
+    install_packaged_voice
+    verify_kilix_voice_install
+    exit 0
+fi
 
 # ── 1. dependencies ──────────────────────────────────────────────────────────
 # Delegated to the standalone installer (install-deps.sh, deployed alongside us
@@ -9559,8 +9665,7 @@ print('on' if settings.transcript_enabled() else 'off')
     fi
 fi
 if [ "$DRY_RUN" != 1 ]; then
-    # Check the dictation census on both paths. Checkout installations also
-    # verify the private entrypoints and stamps produced by pleb install.
+    install_packaged_voice
     verify_kilix_voice_install
 fi
 if [ "$PACKAGED_PLEB" = 1 ]; then
