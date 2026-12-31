@@ -540,8 +540,31 @@ rollback controls, including the explicitly synthetic native package backend.
 release upgrade, physical or human acceptance gate. Retain the report and
 `SHA256SUMS` outside the source checkout.
 
-6. Run both VM acceptance lanes from the clean, tagged Plebian-OS candidate
-   checkout. First run the instrumented automated lane:
+6. Require automated guest verification and interactive acceptance of
+   the exact release ISO. Use the same clean, tagged candidate for both.
+
+   **Automated verification for 0.2.4.** Install the exact release ISO
+   in separate disposable BIOS and UEFI guests without a network. Save
+   a clean disk before the first login. Record the ISO SHA-256, tag
+   object, commit, firmware, guest identity and each check's command,
+   exit status and log digest in the report. Use a fresh copy for each
+   recovery test. Verify the package signatures, installed versions,
+   file ownership, embedded build record and offline Voice setup below.
+   Check the desktop login, session and storage contracts. Complete
+   firstboot with a connection and check the live Debian security
+   sources, security-upgrade policy, a real APT update, restart,
+   package recovery and clean builds of the installable catalog pins.
+   Keep the before and after records, including all failures and skips.
+   Require a passing report and its SHA-256 for every applicable gate.
+   A missing result or a boot record alone leaves that gate open.
+
+   The source wrapper clears release mode, omits the release Voice
+   bundle and expects source checkouts, `/usr/local` paths and checkout
+   rollback. It cannot qualify 0.2.4. Keep any results from that wrapper
+   separately, including unsupported checks and failures.
+
+   **Automated verification for source releases.** Run the instrumented
+   wrapper from the candidate checkout.
 
    ```sh
    build/acceptance-vm.sh
@@ -562,12 +585,6 @@ release upgrade, physical or human acceptance gate. Retain the report and
    for an ordinary run. If a same-candidate rerun must replace evidence, inspect
    it first and opt in explicitly (or select new name/output/report overrides).
 
-   Record which checks the wrapper actually performed. For 0.2.4, verify
-   package ownership, the signed package set, a real APT update and
-   recovery in a disposable guest. Keep any failing or unsupported
-   wrapper checks visible in the report. A source checkout test cannot
-   qualify a package transaction.
-
    The automated gate checks exact embedded build provenance, firstboot,
    component/session/storage contracts, live Debian security sources
    (`plebian-os-debian.sources`) with no global `Acquire::Check-Valid-Until`
@@ -584,14 +601,15 @@ release upgrade, physical or human acceptance gate. Retain the report and
    for `<codename>-backports`. The security-source check does not read that
    file, and apt's default priority leaves the suite unselected.
 
-   Then validate and boot the exact, publishable bytes produced in step 5:
+   **Interactive acceptance for all releases.** Validate and boot the
+   exact, publishable bytes produced in step 5.
 
    ```sh
    build/acceptance-release-iso.sh \
        --iso "plebian-os-<x.y.z>-amd64.iso"
    ```
 
-   This second wrapper parses (never sources) the ISO's embedded build info,
+   This wrapper parses (never sources) the ISO's embedded build info,
    compares its complete recorded closure with `releases/<x.y.z>.env`, requires
    the candidate-tag commit, clean/release-mode provenance, disabled
    SSH/autoboot/unattended-disk flags, the release volume ID, and both BIOS and
@@ -634,8 +652,15 @@ release upgrade, physical or human acceptance gate. Retain the report and
    keeps the source origin and pin. Check that an incorrect speech
    setting or an altered bundle stops Install before APT changes.
    On a disposable copy, move the managed voice checkout aside while
-   leaving the working runtime in place. Repeat offline voice setup and
-   verify the restored revision and origin. Test an edited file and a
+   leaving the working runtime in place. Before firstboot completes,
+   repeat `plebian-os-provision --prepare-offline-voice` as root and
+   verify the restored revision and origin. Check the separate
+   `/var/lib/plebian-os/offline-voice-prepared` record against the account
+   and image. Require root ownership, mode `0600` and no firstboot
+   completion marker. Verify a later Install preserves optional models
+   present before it starts. Use controlled fixtures for model choices.
+   Check that provisioning adds no optional models.
+   Test an edited file and a
    changed origin separately. Each must stop setup and preserve the
    change. Restore the clean checkout and verify that setup succeeds.
 
@@ -740,8 +765,10 @@ release upgrade, physical or human acceptance gate. Retain the report and
      session directory. Repeat after `pleb update`, `plebian-os-update`, and a
      reboot, preserving sentinel files throughout. Exercise Kilix-95 directly
      under a conventional umask, confirm its categories remain private, verify
-     an external desktop override is not chmodded, and confirm a root invocation
-     of `plebian-os-update` fails immediately with “run without sudo” guidance;
+     an external desktop override is not chmodded. On source installations
+     only, verify that `plebian-os-update` refuses to run as root. On
+     packaged systems a root invocation can upgrade packages. Exercise
+     the APT transaction only in the disposable guest.
    - on source installations, exercise an update of every staged
      OS-layer file and an induced failure. Confirm rollback restores
      the prior wallpaper, LightDM greeter
@@ -759,8 +786,10 @@ release upgrade, physical or human acceptance gate. Retain the report and
    from the signed repository and check its files, the user settings,
    `dpkg --audit` and `apt-get check`. Restore the backup to a separate
    disk and verify its contents. Record any earlier 0.2.4 package trial
-   separately and identify any manual repair. Do not claim a
-   0.2.3 upgrade or rollback. The selector and two-VM upgrade tests below
+   separately and identify any manual repair. Check that the 0.2.3 caller
+   receives fresh-install guidance from the 0.2.4 selector during both
+   dry run and apply, with no change to the installed closure. Do not claim
+   a 0.2.3 upgrade or rollback. The selector and two-VM upgrade tests below
    apply to supported source upgrades. Neither 0.1.7 nor 0.2.4 has a
    supported upgrade source.
 

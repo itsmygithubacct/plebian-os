@@ -2924,6 +2924,132 @@ class ProvisionLifecycleBehaviorTests(unittest.TestCase):
                             "provisioning left speech-model weights on the "
                             "image", result.stderr)
 
+    def test_reprovision_keeps_both_catalogued_vosk_generations(self):
+        """The read-aloud installer preserves a full stamp for either model."""
+        env = {**os.environ, "PLEBIAN_OS_PROVISION_LIB_ONLY": "1"}
+        digest = "d9838b4aaa82a75c4a17f5aca300eaca129aaab2a7cbf951bafbb500eb9c4334"
+        for case in ("valid", "missing", "symlink", "late", "wrong-digest",
+                     "wrong-library", "missing-library", "duplicate", "unknown",
+                     "skipped-model", "skipped-library", "skipped-both"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                data, body = self._first_use_voice_fixture(
+                    base, already_provisioned=True, accepted_model=True)
+                models = data / "voice/models"
+                path = models / f"vosk-model-en-us-0.22-lgraph-{digest}"
+                if case == "symlink":
+                    path.symlink_to((models / "small-en-us").resolve())
+                elif case == "late":
+                    body = body.replace("verify_kilix_voice_install",
+                                        f"mkdir {str(path)!r}\nverify_kilix_voice_install")
+                elif case != "missing":
+                    path.mkdir()
+                if case == "missing-library":
+                    (data / "voice/lib/current").resolve().rename(data / "moved")
+                stamp = base / "state/kilix-voice-install.refs"
+                text = stamp.read_text().replace(
+                    f"model-small-en-us={self.MODEL_SHA}", f"model-lgraph-en-us={digest}")
+                if case == "wrong-digest":
+                    text = text.replace(digest, "f" * 64)
+                if case == "wrong-library":
+                    text = text.replace(self.LIBRARY_SHA, "f" * 64)
+                if case == "duplicate":
+                    text += f"model-small-en-us={self.MODEL_SHA}\n"
+                if case == "unknown":
+                    text = text.replace("lgraph-en-us", "unknown")
+                if case in ("skipped-model", "skipped-both"):
+                    text = text.replace(f"lgraph-en-us={digest}", "small-en-us=skipped")
+                if case in ("skipped-library", "skipped-both"):
+                    text = text.replace(f"{self.LIBRARY_VERSION}+{self.LIBRARY_SHA}", "skipped")
+                stamp.write_text(text)
+                result = self._run_library(body, env)
+                if case in ("valid", "skipped-both"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Kilix Voice verification failed", result.stderr)
+                self.assertEqual(stamp.read_text(), text)
+
+    def test_offline_login_before_firstboot_preserves_existing_models(self):
+        """An offline install and firstboot have separate completion records."""
+        env = {**os.environ, "PLEBIAN_OS_PROVISION_LIB_ONLY": "1"}
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            data, body = self._first_use_voice_fixture(base)
+            record = base / "offline-voice-prepared"
+            bundle = base / "kilix-voice.bundle"
+            bundle.write_bytes(b"verified image source")
+            body = (
+                f"PACKAGED_PLEB=1\nPACKAGED_VOICE_BUNDLE={str(bundle)!r}\n"
+                f"PROVISION_OFFLINE_VOICE_BASELINE={str(record)!r}\n" + body)
+            offline = "OFFLINE_VOICE_ONLY=1\n" + body + "record_offline_voice_baseline\n"
+            for _ in range(2):
+                result = self._run_library(offline, env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(record.stat().st_mode & 0o7777, 0o600)
+                self.assertFalse((base / "provisioned").exists())
+            self._plant_accepted_dictation_closure(data)
+            self._accepted_install_stamp(base / "state")
+            # The fixture returns a static catalogue. Its first model now exists.
+            stt = base / "home/.local/bin/kilix-stt"
+            stt.write_text(stt.read_text().replace(
+                '"installed":false', '"installed":true', 1))
+            result = self._run_library(body, env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            saved = record.read_bytes()
+            for case in ("account", "uid", "data", "source", "bundle", "new",
+                         "missing-census", "mode", "hardlink", "symlink",
+                         "truncated", "writable-parent", "absent"):
+                with self.subTest(case=case):
+                    retry = body
+                    alias = base / "other"
+                    if case == "account":
+                        retry = body.replace("TARGET_USER=", "TARGET_USER=other")
+                    if case == "uid":
+                        retry = body.replace("TARGET_UID=", "TARGET_UID=1")
+                    if case == "data":
+                        (base / "alias").symlink_to(data)
+                        retry = body.replace(str(data), str(base / "alias"))
+                    if case == "source":
+                        retry = body.replace(self.VOICE_REF, "a" * 40)
+                    if case == "bundle":
+                        bundle.write_bytes(b"changed")
+                    if case == "new":
+                        retry = body.replace("verify_kilix_voice_install",
+                                             'mkdir "$KILIX_DATA_HOME/voice/models/whistle"\n'
+                                             'verify_kilix_voice_install')
+                    if case == "missing-census":
+                        retry = body.replace("record_voice_dictation_census\n", "")
+                    if case == "mode":
+                        record.chmod(0o666)
+                    if case == "hardlink":
+                        os.link(record, alias)
+                    if case == "symlink":
+                        record.rename(alias)
+                        record.symlink_to(alias)
+                    if case == "truncated":
+                        record.write_bytes(saved[:-1])
+                    if case == "writable-parent":
+                        base.chmod(0o777)
+                    if case == "absent":
+                        record.unlink()
+                        retry = offline
+                    result = self._run_library(retry, env)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("during this run" if case == "new" else
+                                  "speech-model weights on the image", result.stderr)
+                    if case == "absent":
+                        self.assertFalse(record.exists())
+                    self.assertFalse((base / "provisioned").exists())
+                    base.chmod(0o700)
+                    record.unlink(missing_ok=True)
+                    alias.unlink(missing_ok=True)
+                    record.write_bytes(saved)
+                    record.chmod(0o600)
+                    bundle.write_bytes(b"verified image source")
+                    if case == "new":
+                        (data / "voice/models/whistle").rmdir()
+
     def test_a_reprovision_may_not_launder_weights_this_run_installed(self):
         """The carried-over allowance is about the census, not the marker.
 

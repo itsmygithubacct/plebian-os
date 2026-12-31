@@ -4,6 +4,17 @@ What an update does to an installed system. The operator commands are
 summarised in the [README](../README.md#usage); the supported paths and the
 release gate are defined in [UPGRADING.md](../UPGRADING.md).
 
+## Packaged systems from 0.2.4
+
+Start with a [fresh installation](../UPGRADING.md#installing-024).
+`pleb update`, `kilix update` and `plebian-os-update` use APT. Review
+the proposed package changes and keep a verified backup. Reinstall
+damaged packages from the signed repository and restore personal files
+from backup. APT has no checkout rollback. If an older updater selects
+0.2.4, the target selector stops with fresh-install guidance.
+
+## Source installations through 0.2.3
+
 **Updating later** — refresh the whole stack with **`plebian-os-update`**. It
 first resolves the highest published stable Plebian-OS release, runs that target
 tag's own closure selector, and relaunches the newly installed updater. It then

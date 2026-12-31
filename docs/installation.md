@@ -25,8 +25,10 @@ Debian, and how to build installer media. Updates are described in
    - apt-installs the runtime deps (Xorg, LightDM, GL, fonts, tmux,
      NetworkManager's `nmtui`, the `pulsemixer` volume control, the Evince PDF
      viewer, and the Poppler/GLib/Cairo headers for Kilix's native PDF viewer);
-   - uses the installed Pleb and Kilix on a packaged system. The next
-     two checkout steps apply only when those packages are absent.
+   - uses the installed Pleb, Kilix and `kilix-engine` packages on 0.2.4.
+     Package installation supplies the desktop tools and engine. The
+     checkout, submodule and engine build steps below apply only to
+     source installations.
    - creates the shared source root `~/.local/gpu_terminal/sources`, clones/pins the
      Plebian-OS source at `~/.local/gpu_terminal/sources/plebian-os`, and clones `pleb` beside
      it at `~/.local/gpu_terminal/sources/pleb`;
@@ -64,8 +66,9 @@ Debian, and how to build installer media. Updates are described in
      per-user greeter backgrounds, including before firstboot succeeds;
    - validates and installs the artwork attribution and GPL version 2 text under
      `/usr/share/plebian-os/notices/`, preserving their relative link;
-   - installs Pleb's update recovery guide under
-     `/usr/local/share/doc/pleb/` so Kilix-95 can open it from Help;
+   - makes Pleb's recovery guide available from Help at
+     `/usr/share/pleb/RECOVERY.md` on 0.2.4 or
+     `/usr/local/share/doc/pleb/RECOVERY.md` on source installations.
    - pins Pleb as the default session (and, with `--kiosk`, enables autologin);
    - marks itself done and disables the service.
 3. **Every boot after** — LightDM → Pleb → screen-filling Kilix with its page
@@ -168,9 +171,11 @@ artifacts directory. Automated VM images are isolated under
 erase the target disk, carry the volume label `PLEBIAN-TEST-ERASES-DISK`, and
 must never be written to USB or booted on real hardware.
 
-Fresh installations keep the core source checkouts in
-`~/.local/gpu_terminal/sources/{plebian-os,pleb,kilix}`, Kilix-95 in
-`~/.local/gpu_terminal/sources/kilix-desktops/kilix-95`, and runtime data in
+The 0.2.4 image installs the core programs from packages. It keeps the
+pinned Voice checkout under `~/.local/gpu_terminal/sources/.kilix-voice-sources`.
+Source installations keep the core checkouts in
+`~/.local/gpu_terminal/sources/{plebian-os,pleb,kilix}` and Kilix-95 in
+`~/.local/gpu_terminal/sources/kilix-desktops/kilix-95`. Runtime data lives in
 `~/.local/gpu_terminal/{plebian-os,pleb,kilix,kilix-95}`, with shared chrome
 preferences in `~/.local/gpu_terminal/settings.conf`. No legacy checkout or
 data directories are moved automatically. Build cache, remaster work, session

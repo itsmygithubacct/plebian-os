@@ -568,6 +568,11 @@ class ReleaseVersioningTests(unittest.TestCase):
         self.assertNotIn("Every release after it must pass the adjacent", checklist)
         self.assertIn("For a supported source upgrade, validate", checklist)
         self.assertIn("Reinstall an exact package", checklist)
+        self.assertIn("Automated verification for 0.2.4", checklist)
+        self.assertIn("Install the exact release ISO", checklist)
+        self.assertIn("The source wrapper clears release mode", checklist)
+        self.assertIn("On source installations only, verify", checklist)
+        self.assertIn("offline-voice-prepared", checklist)
         self.assertIn("/usr/share/pleb/RECOVERY.md", checklist)
 
     def test_upgrade_docs_retire_the_pre_baseline_bridge(self):

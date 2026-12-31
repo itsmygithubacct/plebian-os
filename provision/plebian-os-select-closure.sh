@@ -25,6 +25,7 @@
 #                 releases/<x.y.z>-arm64.env) inside the published tag, never
 #                 from a working tree, so the pins are the immutable ones the
 #                 release was accepted with.
+#                 0.2.4 requires a fresh installation from its package image.
 #   --release-tag TAG
 #                 explicitly select v<x.y.z>-rcN (positive N), keeping the numeric
 #                 VERSION and manifest filename. Stable v<x.y.z> is the default.
@@ -210,22 +211,6 @@ for closure_path in "$SESSION_ENV" "$CLOSURE_ENV" "$RECOVERY_BASE"; do
     [[ "$closure_path" != *$'\n'* && "$closure_path" != *$'\r'* ]] \
         || die "closure path contains a line break"
 done
-if [ "$SELECTOR_MODE" = image ]; then
-    [ -n "$SELECTOR_DST" ] && [ -n "$UPDATER_DST" ] \
-        || die "image selector mode requires selector and updater destinations"
-    if [ -z "$CLOSURE_ROOT" ]; then
-        [ "$SESSION_ENV" = /etc/pleb/session.env ] \
-            && [ "$CLOSURE_ENV" = /etc/pleb/closure.env ] \
-            && [ "$RECOVERY_BASE" = /var/lib/plebian-os ] \
-            && [ "$SELECTOR_DST" = "$PLEBIAN_OS_BINDIR/plebian-os-select-closure" ] \
-            && [ "$UPDATER_DST" = "$PLEBIAN_OS_BINDIR/plebian-os-update" ] \
-            || die "live image mode uses only the installed Plebian-OS closure paths"
-    fi
-else
-    [ -z "$SELECTOR_DST" ] && [ -z "$UPDATER_DST" ] \
-        || die "standalone selector mode must not deploy Plebian-OS tools"
-fi
-
 closure_elevate() {
     if [ -n "$CLOSURE_ROOT" ] || [ "$(id -u)" = 0 ]; then
         "$@"
@@ -3478,6 +3463,30 @@ done
 # Only a selection has a dry run; --rollback and --show would ignore the flag.
 [ "$DRY_RUN" = 0 ] || [ "$MODE" = select ] \
     || die "--dry-run applies to a selection only, not --show or --rollback"
+
+# Older updaters execute the selector from the target tag. Enforce the
+# 0.2.4 fresh-install policy here, before even starting a selection.
+if [ "$MODE" = select ] && [ "$TARGET" = 0.2.4 ]; then
+    die "0.2.4 requires a fresh install from the package image. Back up your files before installing. Use APT on a packaged system."
+fi
+
+# In particular, the 0.2.3 caller still supplies /usr/local destinations.
+# Only validate those after ruling out an unsupported target.
+if [ "$SELECTOR_MODE" = image ]; then
+    [ -n "$SELECTOR_DST" ] && [ -n "$UPDATER_DST" ] \
+        || die "image selector mode requires selector and updater destinations"
+    if [ -z "$CLOSURE_ROOT" ]; then
+        [ "$SESSION_ENV" = /etc/pleb/session.env ] \
+            && [ "$CLOSURE_ENV" = /etc/pleb/closure.env ] \
+            && [ "$RECOVERY_BASE" = /var/lib/plebian-os ] \
+            && [ "$SELECTOR_DST" = "$PLEBIAN_OS_BINDIR/plebian-os-select-closure" ] \
+            && [ "$UPDATER_DST" = "$PLEBIAN_OS_BINDIR/plebian-os-update" ] \
+            || die "live image mode uses only the installed Plebian-OS closure paths"
+    fi
+else
+    [ -z "$SELECTOR_DST" ] && [ -z "$UPDATER_DST" ] \
+        || die "standalone selector mode must not deploy Plebian-OS tools"
+fi
 
 umask 077
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/plebian-os-closure.XXXXXX")"

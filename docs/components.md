@@ -1,8 +1,10 @@
 # Plebian-OS components
 
 This page maps the public repositories behind Plebian-OS to how each one reaches a
-user. It describes 0.2.3 and is not updated for 0.2.4, whose commits are in
-[`releases/0.2.4.env`](../releases/0.2.4.env). Pins are those of the 0.2.3 release candidate, tag `v0.2.3-rc6`
+user. For the package release, see the [0.2.4 manifest](../releases/0.2.4.env)
+and [offline read-aloud setup](../releases/0.2.4-notes.md#desktop-setup-from-packages).
+
+The tables below describe the 0.2.3 release candidate, tag `v0.2.3-rc6`
 ([`releases/0.2.3.env`](../releases/0.2.3.env)); the published 0.2.2 release is
 [`releases/0.2.2.env`](https://github.com/itsmygithubacct/plebian-os/blob/v0.2.2/releases/0.2.2.env)
 at the `v0.2.2` tag. Every repository listed is under
@@ -75,7 +77,7 @@ records it in the image manifest; what happens next differs per repository.
 | Repository | Pin | How it reaches the system | Role |
 |---|---|---|---|
 | [kilix-secrets](https://github.com/itsmygithubacct/kilix-secrets#readme) | `da05600d` | built into `/usr/local` at first boot; per-user socket enabled | the per-user encrypted credential vault (`kilix-secrets`) |
-| [kilix-voice](https://github.com/itsmygithubacct/kilix-voice#readme) | `dc84fe97` | installed from the image for offline login or during provisioning for read-aloud only (`kilix voice install --without-dictation`); the small English dictation models come from the image's model bundle (§4), and Kilix 95 offers `kilix stt --setup-default` to set dictation up | read-aloud and dictation behind the speaking-head and microphone buttons |
+| [kilix-voice](https://github.com/itsmygithubacct/kilix-voice#readme) | `1a4e63b1` | installed at first boot for read-aloud only (`kilix voice install --without-dictation`); the small English dictation models come from the image's model bundle (§4), and Kilix 95 offers `kilix stt --setup-default` to set dictation up | read-aloud and dictation behind the speaking-head and microphone buttons |
 | [kilix-system-monitor](https://github.com/itsmygithubacct/kilix-system-monitor#readme) | `9316bc26` | Kilix fetches the same commit on first use | hardware facts, the model sizer and the device lease that decide which models fit |
 | [kilix-icewm](https://github.com/itsmygithubacct/kilix-icewm#readme) | `f6f52b04` | Kilix installs the same commit on first use of `kilix icewm` | the IceWM provider: a conventional window manager inside Kilix, menu built from the catalog |
 | [kilix-waydroid](https://github.com/itsmygithubacct/kilix-waydroid#readme) | `9d1803df` | catalog id `kilix-waydroid`; not pre-installed (`PLEBIAN_OS_INSTALL_WAYDROID=0`) | Android sessions in a pane; its first-use runtime install needs a root-owned Plebian-OS helper, which updates stage but a fresh 0.2.3 install does not (known issue) |

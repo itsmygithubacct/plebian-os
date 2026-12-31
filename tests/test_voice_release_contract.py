@@ -1866,7 +1866,12 @@ class VoiceReleaseContractTests(unittest.TestCase):
         self.assertLess(data_home, locked)
         offline = provision[locked:census]
         self.assertIn("\n    record_voice_dictation_census\n    install_packaged_voice\n"
-                      "    verify_kilix_voice_install\n    exit 0\n", offline)
+                      "    verify_kilix_voice_install\n    record_offline_voice_baseline\n"
+                      "    exit 0\n", offline)
+        self.assertIn("PROVISION_OFFLINE_VOICE_BASELINE=/var/lib/plebian-os/"
+                      "offline-voice-prepared", provision)
+        self.assertNotIn("PROVISION_OFFLINE_VOICE_BASELINE=${", provision)
+        self.assertEqual(provision.count("\n    record_offline_voice_baseline\n"), 1)
         verify = provision.index("\n    verify_kilix_voice_install\n", install)
         packaged = provision.index("\n    install_packaged_voice\n", install)
         self.assertLess(install, packaged)

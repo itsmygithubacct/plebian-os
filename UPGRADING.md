@@ -9,6 +9,9 @@ This policy starts with **Plebian-OS 0.1.7**. It is also encoded for tooling in
 your system before installing. There is no supported in-place upgrade from
 0.2.3. Its [converter](releases/0.2.4-notes.md#install-and-update) is best
 effort and unqualified. A conversion run cannot establish upgrade support.
+An older updater can still discover 0.2.4 as the latest release. The
+0.2.4 selector stops before changing the checkout configuration and
+directs you to install from the image.
 
 On 0.2.4, `pleb update` and `kilix update` use APT. They do not select
 a source tag. There is no package rollback command. After an interrupted

@@ -372,8 +372,8 @@ readonly PROVISION_VOICE_WEIGHTS=0
 # answer both, because an image-shipped model and a model the user accepted at
 # first use land in exactly the same place under $KILIX_DATA_HOME/voice:
 #
-#   * the image must ship no speech-model weights and provisioning must fetch
-#     none — what a *first* provisioning run proves by finding none;
+#   * the image must ship no optional dictation assets and provisioning
+#     must fetch none. Content verifies the separate default bundle.
 #   * this script documents itself as idempotent (see the header), so a
 #     re-provision of a machine whose user accepted the licence and installed
 #     the model must still succeed. OD-BB's own success state is a machine with
@@ -387,13 +387,12 @@ readonly PROVISION_VOICE_WEIGHTS=0
 #      Anything present afterwards that was not in the census was installed by
 #      this provisioning run, and is refused whatever else is true. That is the
 #      direct check of "provisioning performs no unattended model download".
-#   2. The completion marker. plebian-os-firstboot.service is gated on
-#      ConditionPathExists=!/var/lib/plebian-os/provisioned and writes that file
-#      from ExecStartPost, i.e. only after the provisioner has already succeeded
-#      once. Absent, this is the machine's first provisioning run and nothing
-#      but the image can have put a model there. Present, the machine has
-#      already booted and been used, so assets carried into this run came from
-#      the machine's own history rather than from this image or this run.
+#   2. A prior verified run. Only plebian-os-firstboot.service writes the
+#      completion marker after successful provisioning. An offline install
+#      permits login earlier, so the installer separately records a clean
+#      read-aloud verification before that login. With either record and
+#      the census, we can say assets carried into this run came from
+#      the machine's own history. Neither record proves consent.
 #
 #      That attribution is deliberately weaker than "the user accepted them at
 #      first use", because on an upgraded machine it would be false: 0.2.1 set
@@ -406,12 +405,10 @@ readonly PROVISION_VOICE_WEIGHTS=0
 #      run cannot honestly attest is an acceptance that happened before the
 #      first-use flow existed, so it does not claim one.
 #
-# Assets that appeared during the run are therefore always a refusal; assets
-# that predate it are a refusal on a first run (the image shipped them) and are
-# left alone on a re-provision (the machine carried them in). A plain
-# assignment, not "${VAR:-}": the environment must not be able to relax this,
-# while a test that sources this file can still point it at an isolated tree.
+# Unverified assets that appear during this run always fail verification.
+# Assign both paths here so the environment cannot supply a different record.
 PROVISION_COMPLETED_MARKER=/var/lib/plebian-os/provisioned
+PROVISION_OFFLINE_VOICE_BASELINE=/var/lib/plebian-os/offline-voice-prepared
 PROVISION_VOICE_ASSETS_BEFORE=()
 PROVISION_VOICE_CENSUS_TAKEN=0
 PROVISION_DEFAULT_MODELS_VERIFIED=0
@@ -7889,6 +7886,10 @@ voice_dictation_asset_paths() {
                 printf '%s\n' "$entry"
             done
         fi
+        for entry in "${library_root%/*}"/vosk-*; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            printf '%s\n' "$entry"
+        done
         if [ -e "$library_root" ] || [ -L "$library_root" ]; then
             printf '%s\n' "$library_root"
         fi
@@ -7942,9 +7943,58 @@ machine_already_provisioned() {
     return 0
 }
 
+# The installer verifies a model-free account before offline login. The
+# connected firstboot can be much later. Bind this narrower fact to the
+# recorded account, data directory and verified image payload. Never use it
+# to skip firstboot or as a record of licence acceptance.
+offline_voice_baseline_contents() {
+    local digest
+    [ "$PACKAGED_PLEB" = 1 ] && [ -n "$PACKAGED_VOICE_BUNDLE" ] || return 1
+    digest="$(sha256sum < "$PACKAGED_VOICE_BUNDLE")" || return 1
+    printf '%s\n' "user=$TARGET_USER" "uid=$TARGET_UID" "data=$KILIX_DATA_HOME" \
+        "kilix-voice=$KILIX_VOICE_REF" "bundle=${digest%% *}"
+}
+
+offline_voice_baseline_directory_safe() {
+    local dir="${PROVISION_OFFLINE_VOICE_BASELINE%/*}" metadata mode
+    [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
+    metadata="$(stat -c '%u:%a' -- "$dir")" || return 1
+    [ "${metadata%%:*}" = "$EUID" ] || return 1
+    mode="${metadata##*:}"
+    (( (8#$mode & 8#22) == 0 ))
+}
+
+offline_voice_baseline_matches() {
+    local record="$PROVISION_OFFLINE_VOICE_BASELINE"
+    [ -f "$record" ] && [ ! -L "$record" ] || return 1
+    offline_voice_baseline_directory_safe || return 1
+    [ "$(stat -c '%u:%a:%h' -- "$record")" = "$EUID:600:1" ] || return 1
+    offline_voice_baseline_contents | cmp -s - "$record"
+}
+
+record_offline_voice_baseline() {
+    local record="$PROVISION_OFFLINE_VOICE_BASELINE" temp
+    [ "$OFFLINE_VOICE_ONLY" = 1 ] && [ "$INSTALL_VOICE_MODEL" = 1 ] \
+        && [ "$PROVISION_VOICE_CENSUS_TAKEN" = 1 ] \
+        || die "offline voice preparation requires a verified model census"
+    if [ -e "$record" ] || [ -L "$record" ]; then
+        offline_voice_baseline_matches || die "inconsistent offline voice record"
+        return 0
+    fi
+    [ "${#PROVISION_VOICE_ASSETS_BEFORE[@]}" -eq 0 ] \
+        || die "offline voice preparation found existing dictation assets"
+    offline_voice_baseline_directory_safe || die "unsafe offline voice record directory"
+    temp="$(mktemp "$record.XXXXXX")" || die "cannot stage offline voice record"
+    if ! offline_voice_baseline_contents > "$temp" || ! mv -T -- "$temp" "$record"; then
+        rm -f -- "$temp"
+        die "cannot save offline voice record"
+    fi
+    offline_voice_baseline_matches || die "cannot verify offline voice record"
+}
+
 first_use_dictation_is_the_users() {
     [ "$PROVISION_VOICE_CENSUS_TAKEN" = 1 ] || return 1
-    machine_already_provisioned
+    machine_already_provisioned || offline_voice_baseline_matches
 }
 
 # The firstboot functional smoke is read-aloud only, and deliberately so.
@@ -8192,7 +8242,8 @@ install_packaged_voice() {
 
 verify_kilix_voice_install() {
     local tool path stamp stt_report="" model_catalog="" library_root
-    local models_root asset stamp_value carried_is_the_users=0
+    local models_root asset stamp_value generation carried_is_the_users=0
+    local -a stamp_lines=()
     local voice_source="" voice_head="" voice_version="" version_report=""
     local -a problems=() weight_paths=() carried_paths=() new_paths=()
     stamp="$KILIX_STATE_DIRECTORY/kilix-voice-install.refs"
@@ -8261,10 +8312,8 @@ verify_kilix_voice_install() {
         fi
     fi
 
-    # OD-S, enforced rather than described: provisioning installs no
-    # speech-model weights, and an image ships none. Every dictation asset on
-    # the machine is classified against the census taken before `pleb install`
-    # ran, because presence alone cannot say who put it there.
+    # Classify every optional dictation asset against the census taken
+    # before the package or checkout installation began.
     while IFS= read -r asset; do
         [ -n "$asset" ] || continue
         # 0.2.2.1 supplies these two assets from the checksummed default
@@ -8290,13 +8339,10 @@ verify_kilix_voice_install() {
     fi
     if [ "${#carried_paths[@]}" -gt 0 ]; then
         if first_use_dictation_is_the_users; then
-            # A re-provision of a machine that has already completed firstboot.
-            # These are the user's, from the first-use flow, and the contract
-            # is that a re-run reconciles the machine rather than refusing it.
+            # The earlier verification and the census permit these paths.
             carried_is_the_users=1
         else
-            # No completed provisioning behind this run, so the image is the
-            # only thing that can have shipped these.
+            # Without a prior verification we cannot exclude shipped assets.
             for asset in "${carried_paths[@]}"; do
                 if [ "$asset" = "$library_root" ]; then
                     problems+=("provisioning installed the Vosk dictation library at $library_root; the dictation leg must not run during provisioning")
@@ -8321,17 +8367,9 @@ verify_kilix_voice_install() {
         return 0
     fi
 
-    # The stamp is the same in both policies, because provisioning takes the
-    # same leg in both: read-aloud installed, dictation assets skipped.
-    # `skipped` is the installer's own word for "this run fetched neither the
-    # Vosk wheel nor the model", so it is the signed record that no weights
-    # were downloaded here. The one exception is a machine carrying the user's
-    # own accepted install: at KILIX_VOICE_REF a `--without-dictation` run
-    # accepts an existing full stamp instead of rewriting it
-    # (install-kilix-voice.sh:242, full_stamp_satisfies_runtime), so the stamp
-    # still names what the user installed. It may name that and nothing else —
-    # each entry has to be backed by an asset that was already here.
-    if [ ! -f "$stamp" ] || [ -L "$stamp" ]; then
+    # Bound the user-owned record before reading its lines.
+    if [ ! -f "$stamp" ] || [ -L "$stamp" ] \
+            || ! [ "$(stat -c %s -- "$stamp" 2>/dev/null)" -le 1024 ]; then
         problems+=("missing or unsafe install stamp $stamp")
     else
         if [ "$INSTALL_VOICE_MODEL" = 1 ]; then
@@ -8345,28 +8383,36 @@ verify_kilix_voice_install() {
                     || problems+=("Kilix Voice install stamp differs from the image ref")
             fi
         fi
-        if [ "$carried_is_the_users" = 1 ]; then
-            stamp_value="$(sed -n 's/^model-small-en-us=//p' -- "$stamp" | head -1)"
-            if [ "$stamp_value" != skipped ]; then
-                [ -n "$stamp_value" ] \
-                    && voice_asset_predates_this_run \
-                        "$models_root/vosk-model-small-en-us-0.15-$stamp_value" \
-                    && { [ -e "$models_root/vosk-model-small-en-us-0.15-$stamp_value" ] \
-                        || [ -L "$models_root/vosk-model-small-en-us-0.15-$stamp_value" ]; } \
-                    || problems+=("the install stamp records a Vosk model no carried-over generation holds; provisioning must fetch no model weights")
-            fi
-            stamp_value="$(sed -n 's/^libvosk=//p' -- "$stamp" | head -1)"
-            if [ "$stamp_value" != skipped ]; then
-                [ -n "$stamp_value" ] \
-                    && voice_asset_predates_this_run "$library_root" \
-                    && [ "$(readlink -- "$library_root" 2>/dev/null)" \
-                        = "vosk-${stamp_value/+/-}" ] \
-                    || problems+=("the install stamp records a Vosk library no carried-over generation holds; the dictation leg must not run during provisioning")
-            fi
+        # Accept exactly the three lines the installer emits. A full stamp
+        # can survive --without-dictation for either Vosk model. Check the
+        # recorded generation, even when the promoted model has changed.
+        mapfile -t stamp_lines < "$stamp"
+        if [ "${#stamp_lines[@]}" -ne 3 ] \
+                || [[ "${stamp_lines[0]}" != kilix-voice=* ]] \
+                || ! printf '%s\n' "${stamp_lines[@]}" | cmp -s - "$stamp"; then
+            problems+=("unexpected Kilix Voice install stamp format")
+        elif [ "$carried_is_the_users" = 1 ] && [ "${stamp_lines[1]}" != libvosk=skipped ]; then
+            stamp_value="${stamp_lines[2]#*=}"
+            case "${stamp_lines[2]}" in
+                model-small-en-us=*) generation="vosk-model-small-en-us-0.15-${stamp_value,,}" ;;
+                model-lgraph-en-us=*) generation="vosk-model-en-us-0.22-lgraph-${stamp_value,,}" ;;
+                *) generation="" ;;
+            esac
+            [ -n "$generation" ] && [[ "$stamp_value" =~ ^[0-9a-fA-F]{64}$ ]] \
+                && voice_asset_predates_this_run "$models_root/$generation" \
+                && [ -d "$models_root/$generation" ] && [ ! -L "$models_root/$generation" ] \
+                || problems+=("the install stamp records a Vosk model no carried-over generation holds; provisioning must fetch no model weights")
+            generation="vosk-$KILIX_VOICE_LIB_VERSION-${KILIX_VOICE_LIB_SHA256,,}"
+            [ "${stamp_lines[1]}" = "libvosk=$KILIX_VOICE_LIB_VERSION+$KILIX_VOICE_LIB_SHA256" ] \
+                && voice_asset_predates_this_run "$library_root" \
+                && [ "$(readlink -- "$library_root" 2>/dev/null)" = "$generation" ] \
+                && voice_asset_predates_this_run "${library_root%/*}/$generation" \
+                && [ -d "${library_root%/*}/$generation" ] && [ ! -L "${library_root%/*}/$generation" ] \
+                || problems+=("the install stamp records a Vosk library no carried-over generation holds; the dictation leg must not run during provisioning")
         else
-            grep -Fqx -- 'libvosk=skipped' "$stamp" \
+            [ "${stamp_lines[1]}" = libvosk=skipped ] && grep -Fqx -- 'libvosk=skipped' "$stamp" \
                 || problems+=("provisioning did not record the skipped Vosk library")
-            grep -Fqx -- 'model-small-en-us=skipped' "$stamp" \
+            [ "${stamp_lines[2]}" = model-small-en-us=skipped ] && grep -Fqx -- 'model-small-en-us=skipped' "$stamp" \
                 || problems+=("provisioning did not record the skipped Vosk model; the image must fetch no model weights")
         fi
     fi
@@ -8379,7 +8425,7 @@ verify_kilix_voice_install() {
         return 0
     fi
     if [ "$carried_is_the_users" = 1 ]; then
-        log "voice: read-aloud is ready; verified the release default bundle and left other existing dictation assets alone (${carried_paths[*]})"
+        log "voice: read-aloud is ready; left existing dictation assets alone (${carried_paths[*]})"
     elif [ "$INSTALL_VOICE_MODEL" = 1 ] && [ "$PROVISION_DEFAULT_MODELS_VERIFIED" != 1 ]; then
         log "voice: read-aloud is ready. The default Content models await provisioning."
     elif [ "$INSTALL_VOICE_MODEL" = 1 ]; then
@@ -9033,6 +9079,7 @@ if [ "$OFFLINE_VOICE_ONLY" = 1 ]; then
     record_voice_dictation_census
     install_packaged_voice
     verify_kilix_voice_install
+    record_offline_voice_baseline
     exit 0
 fi
 

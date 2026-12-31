@@ -1916,6 +1916,38 @@ class ClosureSelectionTests(unittest.TestCase):
         "operator-only": "# operator choices\nPLEB_RESPAWN=0\nKILIX_DESKTOP_FLAVOR=xp\n",
     }
 
+    def test_024_fresh_install_stops_before_selection(self):
+        for mode in ("image", "old-image", "standalone"):
+            for tag in ([], ["--release-tag", "v0.2.4"],
+                        ["--release-tag", "v0.2.4-rc1"]):
+                for flags in ([], ["--dry-run"]):
+                    with self.subTest(mode=mode, tag=tag, flags=flags), \
+                            tempfile.TemporaryDirectory() as td:
+                        base = Path(td)
+                        self._machine(base)
+                        env = {"PLEBIAN_OS_SELECTOR_MODE": mode}
+                        if mode == "standalone":
+                            env.update(PLEBIAN_OS_SELECTOR_DST="", PLEBIAN_OS_UPDATER_DST="")
+                        if mode == "old-image":
+                            # 0.2.3 sends its installed paths to the new selector.
+                            env.update(
+                                PLEBIAN_OS_SELECTOR_MODE="image",
+                                PLEBIAN_OS_CLOSURE_TEST_ROOT="",
+                                PLEBIAN_OS_SESSION_ENV=str(base / "root/etc/pleb/session.env"),
+                                PLEBIAN_OS_SELECTOR_DST="/usr/local/bin/plebian-os-select-closure",
+                                PLEBIAN_OS_UPDATER_DST="/usr/local/bin/plebian-os-update")
+
+                        def snapshot():
+                            return {p: p.read_bytes() if p.is_file() else None
+                                    for p in base.rglob("*")}
+
+                        before = snapshot()
+                        result = self._run(base, "0.2.4", "--offline", *tag, *flags,
+                                           env_extra=env)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("0.2.4 requires a fresh install", result.stderr)
+                        self.assertEqual(snapshot(), before)
+
     def _unselected_standalone(self, base, session_text):
         user_env = base / "home/.local/gpu_terminal/pleb/config/session.env"
         user_env.parent.mkdir(parents=True)
