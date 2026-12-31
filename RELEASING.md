@@ -633,6 +633,11 @@ release upgrade, physical or human acceptance gate. Retain the report and
    user with no auxiliary source or voice overrides. Confirm that Install
    keeps the source origin and pin. Check that an incorrect speech
    setting or an altered bundle stops Install before APT changes.
+   On a disposable copy, move the managed voice checkout aside while
+   leaving the working runtime in place. Repeat offline voice setup and
+   verify the restored revision and origin. Test an edited file and a
+   changed origin separately. Each must stop setup and preserve the
+   change. Restore the clean checkout and verify that setup succeeds.
 
    In an installed guest, complete these distribution-asset checks:
 

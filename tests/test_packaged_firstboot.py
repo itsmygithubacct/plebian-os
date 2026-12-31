@@ -241,10 +241,10 @@ as_user() { "$@"; }
 cat >"$KILIX_LAUNCHER" <<'END'
 #!/bin/bash
 set -eu
-test "$*" = "voice install --without-dictation"
 test "$GIT_ALLOW_PROTOCOL" = file
 d="$GPU_TERMINAL_SOURCE_HOME/.kilix-voice-sources/kilix-voice-$KILIX_VOICE_REF"
 if [ ! -d "$d" ]; then
+    test "$*" = "voice install --without-dictation --force"
     git clone --no-checkout -- "$KILIX_VOICE_REPO" "$d"
     git -C "$d" checkout -q --detach "$KILIX_VOICE_REF"
 fi
@@ -253,17 +253,31 @@ test "$(git -C "$d" rev-list --all --count)" = 1
 test -z "$(git -C "$d" tag)"
 test "$(git -C "$d" config --get remote.origin.url)" = "$KILIX_VOICE_REPO"
 if [ "$GIT_CONFIG_COUNT" = 0 ]; then
+    test "$*" = "voice install --without-dictation"
     test "$(git -C "$d" remote get-url origin)" = "$KILIX_VOICE_REPO"
     echo repaired
 fi
 END
 install_packaged_voice
 install_packaged_voice
+d="$GPU_TERMINAL_SOURCE_HOME/.kilix-voice-sources/kilix-voice-$KILIX_VOICE_REF"
+mv "$d" "$2/original"
+install_packaged_voice
+cmp "$2/original/.git/HEAD" "$d/.git/HEAD"
+git -C "$d" remote set-url origin https://example.invalid/other.git
+if (install_packaged_voice); then exit 1; fi
+test "$(git -C "$d" remote get-url origin)" = https://example.invalid/other.git
+git -C "$d" remote set-url origin "$url"
+echo changed >>"$d/LICENSE"
+if (install_packaged_voice); then exit 1; fi
+grep -qx changed "$d/LICENSE"
 printf '%s' "$KILIX_VOICE_REF" >"$2/pin"
 '''
         result = self.shell(setup)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("repaired", result.stdout)
+        self.assertIn("unexpected origin", result.stderr)
+        self.assertIn("cannot verify a clean", result.stderr)
         pin = (self.root / "pin").read_text()
         settings = self.voice_settings(REF=pin)
         info = self.root / "etc/plebian-os/build-info.env"

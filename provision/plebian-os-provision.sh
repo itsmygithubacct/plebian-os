@@ -8157,18 +8157,36 @@ install_packaged_voice() {
     [ "$PACKAGED_PLEB" = 1 ] && [ -n "$PACKAGED_VOICE_BUNDLE" ] || return 0
     local url=https://github.com/itsmygithubacct/kilix-voice.git
     local checkout="$GPU_TERMINAL_SOURCE_HOME/.kilix-voice-sources/kilix-voice-$KILIX_VOICE_REF"
-    local -a transport=(GIT_CONFIG_COUNT=0)
+    local -a transport=(GIT_CONFIG_COUNT=0) options=(--without-dictation)
     # Rewrite just the initial clone. Keep the canonical origin on disk so
     # Kilix can check an existing checkout on repair and on later first use.
     if [ ! -e "$checkout" ] && [ ! -L "$checkout" ]; then
         transport=(GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.$PACKAGED_VOICE_BUNDLE.insteadOf"
                    "GIT_CONFIG_VALUE_0=$url")
+        # Kilix can reuse a working runtime without checking its sources.
+        # Restore a lost checkout even when its install stamp still matches.
+        options+=(--force)
+    else
+        # Enforce the same source checks on the runtime reuse path as on a
+        # rebuild. Never replace a local edit or redirect an existing origin.
+        local origin changes
+        local -a inspect=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+                          GIT_CONFIG_COUNT=0 GIT_ALLOW_PROTOCOL=file
+                          git --no-optional-locks -C "$checkout")
+        [ ! -L "$checkout" ] && [ -d "$checkout/.git" ] && [ ! -L "$checkout/.git" ] \
+            || die "missing or unsafe pinned Kilix Voice checkout $checkout"
+        origin="$(as_user "${inspect[@]}" config --local --get-all remote.origin.url)" \
+            && [ "$origin" = "$url" ] \
+            || die "unexpected origin for the pinned Kilix Voice checkout $checkout"
+        changes="$(as_user "${inspect[@]}" status --porcelain --untracked-files=normal)" \
+            && [ -z "$changes" ] \
+            || die "cannot verify a clean pinned Kilix Voice checkout $checkout"
     fi
     log "Installing pinned Kilix Voice read-aloud tools from the image"
     as_user env "${install_env[@]}" "KILIX_HOME=$PACKAGED_KILIX_HOME" \
         "KILIX_VOICE_REPO=$url" "KILIX_VOICE_PREFIX=$USER_HOME/.local" \
         GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
-        GIT_ALLOW_PROTOCOL=file "${transport[@]}" "$KILIX_LAUNCHER" voice install --without-dictation \
+        GIT_ALLOW_PROTOCOL=file "${transport[@]}" "$KILIX_LAUNCHER" voice install "${options[@]}" \
         || die "could not install Kilix Voice read-aloud tools from the image"
 }
 
