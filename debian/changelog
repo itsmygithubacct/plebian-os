@@ -1,5 +1,6 @@
 plebian-os (0.2.4+packaging1) UNRELEASED; urgency=medium
 
+  * Give recovery instructions for packaged systems and missing settings.
   * Preview the packaged installation without trying to update checkouts.
   * Preserve the six first-use dictation settings on new offline installs.
     Report missing settings before changing packages.

@@ -9,7 +9,7 @@ from pathlib import Path
 
 UPDATER = Path(__file__).resolve().parents[1] / "provision/plebian-os-update.sh"
 PACKAGES = ("task-pleb-desktop", "pleb-desktop", "pleb", "kilix")
-RECOVERY = "dpkg --configure -a"
+RECOVERY = "After an interruption, wait for APT to exit, then run sudo dpkg --configure -a. Repair files with sudo apt install --reinstall PACKAGE from the signed repository. The apt remove command uninstalls packages. Restore lost data from a verified backup."
 STUB = r"""#!/bin/sh
 set -eu
 name=${0##*/}
@@ -103,7 +103,10 @@ class PackagedAptUpdateTests(unittest.TestCase):
                 self.assertEqual(self.recorded_calls(), calls)
                 for package in installed:
                     self.assertIn(f"{package}:\n  Installed: 0.2.4-1\n  Candidate: 0.2.5-1", result.stdout)
-                self.assertIn("apt remove", result.stdout)
+                self.assertIn("sudo apt install --reinstall PACKAGE", result.stdout)
+                self.assertIn("apt remove command uninstalls packages", result.stdout)
+                self.assertIn("Restore lost data from a verified backup", result.stdout)
+                self.assertNotIn("Recovery is apt remove", result.stdout)
                 self.assertIn(RECOVERY, result.stdout)
                 self.assertNotIn("frozen suite", result.stdout)
                 self.assertFalse(self.data.exists())
@@ -137,6 +140,7 @@ class PackagedAptUpdateTests(unittest.TestCase):
                 result = self.update("--restart", FAIL_APT=step, TEST_UID="0")
                 self.assertEqual(result.returncode, 42, result.stderr)
                 self.assertNotIn(RECOVERY, result.stdout)
+                self.assertNotIn("dpkg --configure -a", result.stdout)
                 self.assertNotIn("frozen suite", result.stdout)
                 command = "apt-cache" if step == "policy" else "apt-get"
                 self.assertEqual(self.recorded_calls()[-1].split()[:2], [command, step])

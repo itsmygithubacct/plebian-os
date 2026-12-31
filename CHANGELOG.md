@@ -6,6 +6,8 @@ shared version across all four repositories (see [RELEASING.md](RELEASING.md)).
 
 ## [0.2.4] — 2026-12-25
 
+- Update explains how to repair packages and recover data from backup.
+  For missing settings, check the manifest for the installed release.
 - Preview on an installed desktop now reports the packaged setup and
   automatic login plan. The installer includes `startx` and records the
   first-use dictation settings. Install checks them before changing

@@ -489,6 +489,9 @@ class ReprovisionPinIntegrityTests(unittest.TestCase):
                 + self._report(["PLEBIAN_OS_KILIX_GO_VERSION", "KILIX_VOICE_REF"]))
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("records no value for 2 key(s)", result.stderr)
+            self.assertIn("matching release manifest", result.stderr)
+            self.assertIn("restore lost settings from a verified backup", result.stderr)
+            self.assertNotIn("select the release closure again", result.stderr)
             self.assertIn("PLEBIAN_OS_KILIX_GO_VERSION", result.stderr)
             self.assertIn("KILIX_VOICE_MODEL_SHA256", result.stderr)
             # Reported, and the rest of the closure still restored.

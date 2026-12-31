@@ -1262,7 +1262,7 @@ restore_installed_closure() {
     # built-in fallback would be written back over the pin as if it were one.
     if [ "${#missing[@]}" -gt 0 ]; then
         warn "${configs[*]} records no value for ${#missing[@]} key(s) this run must otherwise default: ${missing[*]}"
-        warn "this run will use its built-in defaults for them; select the release closure again to restore the pins"
+        warn "Defaults can apply to unrecorded values. Check the matching release manifest and restore lost settings from a verified backup."
     fi
 }
 

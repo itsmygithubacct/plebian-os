@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # plebian-os-update.sh — refresh the whole Plebian-OS software stack.
 #
-# With task-pleb-desktop installed, apt updates the packaged stack. Recovery
-# is apt remove and apt install --reinstall. An interrupted install is
-# recovered with dpkg --configure -a.
+# With task-pleb-desktop installed, APT updates the packaged stack.
+# Reinstall damaged packages and restore lost data from backup.
+# After an interrupted install, wait for APT to exit before completing
+# package configuration with dpkg --configure -a.
 #
 # On a checkout installation, this script pulls or pins kilix, the optional
 # desktop provider, and pleb, then re-runs `pleb install`. It updates the pleb
@@ -196,7 +197,7 @@ package_is_installed() {
 }
 
 packaged_os_update() {
-    local recovery="Recovery is apt remove and apt install --reinstall. An interrupted install is recovered with dpkg --configure -a."
+    local recovery="After an interruption, wait for APT to exit, then run sudo dpkg --configure -a. Repair files with sudo apt install --reinstall PACKAGE from the signed repository. The apt remove command uninstalls packages. Restore lost data from a verified backup."
     local package restart=0
     local -a installed_packages=() elevate=()
 

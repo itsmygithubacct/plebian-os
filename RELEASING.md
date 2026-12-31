@@ -741,9 +741,11 @@ release upgrade, physical or human acceptance gate. Retain the report and
    - open **Start > Help > Pleb Recovery Guide**, confirm it displays the
      installed `/usr/share/pleb/RECOVERY.md` on 0.2.4 or
      `/usr/local/share/doc/pleb/RECOVERY.md` on source installations.
-     Verify the guide
-     includes both the full Plebian-OS dependency helper and the
-     `libxxhash-dev` fallback;
+     On 0.2.4, verify the guide describes APT repair, restoring a
+     backup and repeating offline read-aloud setup. Check that it limits
+     source selection and rollback to source installations. In the source
+     instructions, verify both the full Plebian-OS dependency helper and
+     the `libxxhash-dev` fallback;
    - verify a fresh Kilix desktop selects that stable wallpaper path, while an
      existing `.state.json` (including a custom wallpaper choice) remains
      byte-for-byte unchanged across reprovisioning and update;
@@ -782,7 +784,12 @@ release upgrade, physical or human acceptance gate. Retain the report and
 
    **For 0.2.4**, record the fresh BIOS and UEFI installs, packaged login,
    package versions and recovery from backup. Save a verified backup
-   before changing the disposable guest. Reinstall an exact package
+   before changing the disposable guest. Check `pleb update --help` and
+   `plebian-os-update --help` for the interrupted installation and
+   package repair instructions. Neither should recommend uninstalling
+   packages to repair them. Check that Preview refers to the release
+   manifest for missing settings and does not suggest running the
+   checkout selector. Reinstall an exact package
    from the signed repository and check its files, the user settings,
    `dpkg --audit` and `apt-get check`. Restore the backup to a separate
    disk and verify its contents. Record any earlier 0.2.4 package trial
