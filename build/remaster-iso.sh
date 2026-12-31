@@ -37,7 +37,9 @@ for tool in python3 gzip cpio; do
         exit 1
     }
 done
-LC_ALL=C cpio --help 2>&1 | grep -q -- '--reproducible' || {
+# Drain the help text. An early grep exit can give cpio SIGPIPE, which
+# pipefail would report as a missing option even after a match.
+LC_ALL=C cpio --help 2>&1 | grep -- '--reproducible' >/dev/null || {
     echo "GNU cpio with --reproducible support is required" >&2
     exit 1
 }

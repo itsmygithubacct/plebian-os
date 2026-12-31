@@ -625,10 +625,35 @@ class RemasterContractTests(unittest.TestCase):
         ):
             self.assertIn(flag, archive_command)
         self.assertIn('gzip -n -9 -c "$overlay_cpio" >> "$combined"', graphical)
-        self.assertIn(
-            "LC_ALL=C cpio --help 2>&1 | grep -q -- '--reproducible'",
-            self.source,
-        )
+
+    def test_cpio_help_probe_reads_past_an_early_match_and_checks_status(self):
+        probe = self.source_section("LC_ALL=C cpio --help", "\n}\n") + "\n}\n"
+        # Write enough after the option to exceed the pipe buffer.
+        harness = r"""
+set -euo pipefail
+option=$1
+status=$2
+cpio() {
+    [ "$1" = --help ] || return 3
+    printf '%s\n' "$option"
+    printf '%1048576s\n' ''
+    return "$status"
+}
+""" + probe
+        for flag, status, expected in (
+            ("--reproducible", 0, 0),
+            ("--other", 0, 1),
+            ("--reproducible", 2, 1),
+        ):
+            with self.subTest(flag=flag, status=status):
+                result = subprocess.run(
+                    ["bash", "-c", harness, "cpio-test", flag, str(status)],
+                    text=True, capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertEqual(result.stdout, "")
+                if expected:
+                    self.assertIn("GNU cpio", result.stderr)
 
     def test_both_installer_modes_overlay_the_plebian_main_menu_title(self):
         menu = self.source_section(
