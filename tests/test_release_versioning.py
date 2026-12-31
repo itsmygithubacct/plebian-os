@@ -562,7 +562,13 @@ class ReleaseVersioningTests(unittest.TestCase):
         self.assertTrue(policy["release_gate"]["injected_failure_and_rollback"])
         self.assertIn("fresh-install baseline", _read("releases", "0.2.4-notes.md"))
         self.assertIn("fresh-install baseline", _read("UPGRADING.md"))
-        self.assertIn("0.2.3 converter is best effort", _read("RELEASING.md"))
+        checklist = " ".join(_read("RELEASING.md").split())
+        self.assertIn("0.2.3 converter is best effort", checklist)
+        self.assertIn("0.2.4 is a fresh-install baseline", checklist)
+        self.assertNotIn("Every release after it must pass the adjacent", checklist)
+        self.assertIn("For a supported source upgrade, validate", checklist)
+        self.assertIn("Reinstall an exact package", checklist)
+        self.assertIn("/usr/share/pleb/RECOVERY.md", checklist)
 
     def test_upgrade_docs_retire_the_pre_baseline_bridge(self):
         readme = _readme_and_docs()

@@ -171,9 +171,9 @@ The first publishable version is **0.1.1**. The existing `v0.1.0` tags identify
 an incomplete candidate and must never be moved or used for a published image.
 The last published coordinated release is **0.2.3**, following nine release
 candidates. Its tags and artifacts remain immutable. The next planned release is
-**0.2.4**. Its development media install the desktop and Kilix Ask from signed
-Debian packages. The development manifest is marked with
-`PLEBIAN_OS_RELEASE_MODE=0`. Release builds require a qualified manifest.
+**0.2.4**. Its media install the desktop and Kilix Ask from signed
+Debian packages. The candidate manifest selects `PLEBIAN_OS_RELEASE_MODE=1`.
+Publication still requires qualification of the exact candidate.
 
 A maintenance release may append one positive decimal component without leading
 zeroes: `MAJOR.MINOR.PATCH.MAINTENANCE`. Thus `0.2.2 < 0.2.2.1 < 0.2.3`.
@@ -199,10 +199,11 @@ which bind every release after it:
   and no commit can contain its own SHA, so **a release-candidate commit is never
   promotable to the release tag** — finalizing always requires a new commit that
   sets this field.
-0.1.7 is the fresh-install upgrade baseline: no pre-0.1.7 in-place path is
-supported. Every release after it must pass the adjacent published-release
-upgrade gate in [UPGRADING.md](UPGRADING.md) as well as fresh-install
-acceptance.
+
+Every release requires fresh-install acceptance. The source upgrade path
+began at 0.1.7. **0.2.4 is a fresh-install baseline** for Debian packages.
+Use the [package recovery checks](UPGRADING.md#release-gates) for this
+target. The adjacent-release gate covers supported upgrade paths.
 
 ### Tags are created only by this procedure
 
@@ -460,9 +461,13 @@ together.
    immutable release ref has been published at this point.
 4. Create **local, annotated** `v<x.y.z>` candidate tags on the reviewed
    commits. Do not push the tags yet. This lets `PLEBIAN_OS_REF=v<x.y.z>` resolve
-   while the strict release-image checkout guard is active. The candidate tag is
-   also the first point at which this release's closure can be *selected*, so
-   prove it now: on a machine installed from the previous release, run this
+   while the strict release-image checkout guard is active.
+   For 0.2.4, verify the manifest, the signed APT indexes and the
+   package locks against the selected inputs. Check both architectures
+   when staging the repository. Proceed to the fresh image build.
+
+   For a supported source upgrade, validate the candidate selector on
+   a machine installed from the previous release. Run this
    release's own `provision/plebian-os-select-closure.sh <x.y.z> --dry-run` out
    of the candidate tag and confirm it validates the closure and lists the
    release-controlled keys that move. A release whose own selector refuses its
@@ -547,15 +552,20 @@ release upgrade, physical or human acceptance gate. Retain the report and
    for an ordinary run. If a same-candidate rerun must replace evidence, inspect
    it first and opt in explicitly (or select new name/output/report overrides).
 
+   Record which checks the wrapper actually performed. For 0.2.4, verify
+   package ownership, the signed package set, a real APT update and
+   recovery in a disposable guest. Keep any failing or unsupported
+   wrapper checks visible in the report. A source checkout test cannot
+   qualify a package transaction.
+
    The automated gate checks exact embedded build provenance, firstboot,
    component/session/storage contracts, live Debian security sources
    (`plebian-os-debian.sources`) with no global `Acquire::Check-Valid-Until`
    or `Acquire::Check-Date` override and the security-upgrade policy file, the
-   installed closure
-   selector, voice, a real induced OS-layer update failure with byte-exact
-   rollback, a successful whole-stack update/restart, and clean builds of every
-   installable catalog pin, one entry at a time. Guest exit status—not output text—decides each
-   check. The wrapper
+   voice setup, update/restart and clean builds of each installable
+   catalog pin. For source installations it also checks the closure
+   selector and byte-exact rollback after an induced OS-layer failure.
+   Use each guest check's exit status to determine its result. The wrapper
    inherits the builder's 120-minute combined Debian-install and firstboot
    ceiling; pass a larger `--timeout` on a slower host or mirror. Retain the
    generated JSON and `.sha256`; only `status: "passed"` satisfies this lane.
@@ -627,8 +637,10 @@ release upgrade, physical or human acceptance gate. Retain the report and
      sizes, and the shared explicit install-and-default argv. This listing must
      not open the network or change installed/default state. Require the
      device-free acceptance smoke to synthesize a phrase with real espeak.
-     **Include speech-model weights as needed.** `small-en-us` and `whistle`
-     are bundled in the content store. Fresh provisioning leaves Vosk's
+     **Include speech-model weights as needed.** Check `small-en-us`
+     and `whistle` in the default Content bundle.
+     After Install, verify both in the content store. Keep the read-aloud
+     source bundle free of model weights. Fresh provisioning leaves Vosk's
      active model and library uninstalled; its stamp records
      `libvosk=skipped` and `model-small-en-us=skipped`.
      `lgraph-en-us`, `vibevoice-asr-bitnet`, `whisper-small-en`, and
@@ -667,14 +679,17 @@ release upgrade, physical or human acceptance gate. Retain the report and
      Restore the release default before recording acceptance. Do not download
      the 1.6 GiB VibeVoice weights solely for this check; require the truthful
      runtime-support label and its explicit install/default action instead;
-   - verify the Kilix engine is one physically contained
+   - on 0.2.4 verify the installed `kilix-engine` package and its
+     launchers against the signed index. On source installations,
+     verify the Kilix engine is one physically contained
      `generations/build.*` directory selected by a relative `current`
      symlink, with regular executable `kitty` and `kitten` launchers,
      byte-exact `source-id`, and the single canonical
      `$KILIX_STATE_DIRECTORY/fork-built-ref`; reject any legacy Pleb-owned
      duplicate stamp;
    - exercise direct Kilix, Pleb, firstboot/provision, and whole-stack lock
-     contention; inject a failure after a same-source promotion and verify the
+     contention. On source installations, inject a failure after a
+     same-source promotion and verify the
      exact prior `current`, `previous`, and stamp are restored while failed
      and otherwise unreferenced generations are safely collected;
    - verify `/usr/share/plebian-os/wallpapers/plebian-os.png` is
@@ -684,13 +699,16 @@ release upgrade, physical or human acceptance gate. Retain the report and
      wallpaper with `user-background=false`, and shows Plebian branding in both
      the normal greeter and the exhausted-firstboot recovery path;
    - open **Start > Help > Pleb Recovery Guide**, confirm it displays the
-     installed `/usr/local/share/doc/pleb/RECOVERY.md`, and verify the guide
+     installed `/usr/share/pleb/RECOVERY.md` on 0.2.4 or
+     `/usr/local/share/doc/pleb/RECOVERY.md` on source installations.
+     Verify the guide
      includes both the full Plebian-OS dependency helper and the
      `libxxhash-dev` fallback;
    - verify a fresh Kilix desktop selects that stable wallpaper path, while an
      existing `.state.json` (including a custom wallpaper choice) remains
      byte-for-byte unchanged across reprovisioning and update;
-   - verify firstboot records
+   - for 0.2.4 verify the installed desktop package paths, versions
+     and user data root. For source installations, verify firstboot records
      `~/.local/gpu_terminal/sources/{plebian-os,pleb,kilix}` plus
      `~/.local/gpu_terminal/sources/kilix-desktops/kilix-95` as the coordinated
      source layout and `~/.local/gpu_terminal/` as the data root in build info,
@@ -709,8 +727,9 @@ release upgrade, physical or human acceptance gate. Retain the report and
      under a conventional umask, confirm its categories remain private, verify
      an external desktop override is not chmodded, and confirm a root invocation
      of `plebian-os-update` fails immediately with “run without sudo” guidance;
-   - exercise an update of every staged OS-layer file and an induced failure,
-     confirming rollback restores the prior wallpaper, LightDM greeter
+   - on source installations, exercise an update of every staged
+     OS-layer file and an induced failure. Confirm rollback restores
+     the prior wallpaper, LightDM greeter
      override, attribution, license, scripts, Pleb recovery guide (or removes
      newly introduced files/directories), and state;
    - verify the installed
@@ -720,8 +739,12 @@ release upgrade, physical or human acceptance gate. Retain the report and
      relative `../COPYING.GPL-2` reference.
 
    **For 0.2.4**, record the fresh BIOS and UEFI installs, packaged login,
-   package versions and recovery from backup. Record any earlier 0.2.4
-   package trial separately and identify any manual repair. Do not claim a
+   package versions and recovery from backup. Save a verified backup
+   before changing the disposable guest. Reinstall an exact package
+   from the signed repository and check its files, the user settings,
+   `dpkg --audit` and `apt-get check`. Restore the backup to a separate
+   disk and verify its contents. Record any earlier 0.2.4 package trial
+   separately and identify any manual repair. Do not claim a
    0.2.3 upgrade or rollback. The selector and two-VM upgrade tests below
    apply to supported source upgrades. Neither 0.1.7 nor 0.2.4 has a
    supported upgrade source.
@@ -739,7 +762,7 @@ release upgrade, physical or human acceptance gate. Retain the report and
    unpublished developer checkout. A failed or missing upgrade run blocks
    publication.
 
-   Run F109's two-VM controller after preparing two public-key-SSH guests: an
+   For that source upgrade, run F109's two-VM controller with an
    image guest installed from the immediately previous published ISO and a
    standalone Debian guest pinned to that ISO's exact Pleb and Kilix commits.
    Both guests must permit non-interactive reboot through the qualification
