@@ -1862,11 +1862,15 @@ class VoiceReleaseContractTests(unittest.TestCase):
         install = provision.index('"$PLEB_DIR/bin/pleb" install')
         # Check the installer's offline-only path separately. Its early
         # exit must not mask a missing check after the main installation.
-        offline = provision[provision.index('\nacquire_kilix_provision_lock\n'):census]
+        locked = provision.index("\nacquire_kilix_provision_lock\n")
+        self.assertLess(data_home, locked)
+        offline = provision[locked:census]
         self.assertIn("\n    record_voice_dictation_census\n    install_packaged_voice\n"
                       "    verify_kilix_voice_install\n    exit 0\n", offline)
         verify = provision.index("\n    verify_kilix_voice_install\n", install)
-        self.assertLess(install, provision.index("\n    install_packaged_voice\n", install, verify))
+        packaged = provision.index("\n    install_packaged_voice\n", install)
+        self.assertLess(install, packaged)
+        self.assertLess(packaged, verify)
         self.assertLess(
             data_home, census,
             "KILIX_DATA_HOME must be resolved before the census is taken, or "
