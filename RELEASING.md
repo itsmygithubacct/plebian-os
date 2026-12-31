@@ -84,7 +84,7 @@ selected manifest and carrier with root ownership and mode 0644, and performs
 no carrier download. `--dry-run` prints the verification and staging plan.
 
 The `build/acceptance-release-iso.sh` lane consumes an already-built ISO and
-reports the embedded carrier size and digest; it does not remaster the ISO.
+reports the carrier input from the verified release manifest. It leaves the ISO unchanged.
 
 The carrier is a deterministic archive of the verified Kilix Ollama source
 closure and includes that closure's notices. Its 0.2.2 pin is **20,689,764
@@ -500,9 +500,18 @@ together.
    `PLEBIAN_OS_COMMAND_MODEL_BUNDLE`. Keep each bundle's
    SHA-256 in the build evidence; the provenance record names them.
 
-   From 0.2.2, set `PLEBIAN_OS_OLLAMA_CARRIER` to the local
-   `ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz` release asset before building.
-   The manifest requires exactly 20,689,764 bytes with SHA-256
+   Set `PLEBIAN_OS_OLLAMA_CARRIER` to the local release asset specified
+   by the selected manifest. **For 0.2.4**, use
+   `ollama-0.40.16-kilix-unix-vulkan-amd64-r1.tar.xz`, exactly
+   21,591,140 bytes with SHA-256
+   `36da0d917dbbc7ae8751dc5ed181b5b3cc5c35c90a542e7138e9479084758101`.
+   Check the name, size and digest in the strict ISO report. The image
+   package contains the extracted runtime and notices. Keep the original
+   archive beside the ISO and include both files in `SHA256SUMS`.
+
+   For 0.2.2 and 0.2.3, the carrier is
+   `ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz`.
+   Those manifests require exactly 20,689,764 bytes with SHA-256
    `47cdb94ae64351242aee2e4391e87de1c7ff7f8cb579006b8dfd56353aaa6914`.
    The carrier is built from the verified Kilix Ollama source closure and
    carries its notices. Keep it next to the ISO for publication; it is an
@@ -514,8 +523,9 @@ together.
        "ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz" > SHA256SUMS
    ```
 
-   `SHA256SUMS` covers both the ISO and carrier. The tagged source checkout plus
-   the published carrier asset is sufficient to reproduce the ISO.
+   Rebuild from a clean tagged source checkout using all inputs for the
+   selected release. For 0.2.4 these include the locked packages and the
+   model archives above.
 
 Before the VM lanes, the bounded source controls can be recorded separately:
 

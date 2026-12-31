@@ -183,13 +183,48 @@ class OllamaCarrierWrapperTests(unittest.TestCase):
         self.assertNotIn("unset PLEBIAN_OS_OLLAMA_CARRIER", acceptance_vm)
 
         acceptance_iso = (ROOT / "build" / "acceptance-release-iso.sh").read_text()
-        self.assertIn(
-            "embedded Ollama carrier ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz",
-            acceptance_iso,
-        )
+        self.assertIn("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL", acceptance_iso)
         self.assertIn("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES", acceptance_iso)
         self.assertIn("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256", acceptance_iso)
         self.assertNotIn('"$HERE/remaster-iso.sh"', acceptance_iso)
+
+    def test_iso_report_names_the_archive_from_the_selected_manifest(self):
+        source = (ROOT / "build" / "acceptance-release-iso.sh").read_text()
+        start = source.index('if [ -n "${release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256]-}" ]')
+        report = source[start:source.index("\nfi\n", start) + 4]
+        harness = (
+            "set -euo pipefail\n"
+            "RELEASE=$1\n"
+            "declare -A release_manifest\n"
+            "release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES]=$2\n"
+            "release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256]=$3\n"
+            'if [ -n "$4" ]; then\n'
+            "    release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL]=$4\n"
+            "fi\n" + report
+        )
+        legacy = "ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz"
+        current = "ollama-0.40.16-kilix-unix-vulkan-amd64-r1.tar.xz"
+        for release, filename in (("0.2.2", legacy), ("0.2.3", legacy), ("0.2.4", current)):
+            with self.subTest(release=release):
+                manifest = (ROOT / "releases" / f"{release}.env").read_text()
+                pins = dict(line.split("=", 1) for line in manifest.splitlines()
+                            if line.startswith("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_"))
+                size = pins["PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES"]
+                digest = pins["PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256"]
+                url = pins.get("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL", "")
+                result = subprocess.run(
+                    ["bash", "-c", harness, "report", release, size, digest, url],
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout,
+                                 f"acceptance-release-iso: Ollama carrier input {filename} "
+                                 f"{size} bytes sha256 {digest}\n")
+                if release == "0.2.4":
+                    self.assertTrue(url.endswith("/" + filename))
+                    docs = (ROOT / "RELEASING.md").read_text()
+                    for pin in (filename, f"{int(size):,}", digest):
+                        self.assertIn(pin, docs)
 
     def test_release_docs_pin_and_publish_the_carrier_asset(self):
         docs = (ROOT / "RELEASING.md").read_text()

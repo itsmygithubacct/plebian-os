@@ -682,7 +682,8 @@ class ReleaseVersioningTests(unittest.TestCase):
         self.assertIn('--report "$report"', source)
         self.assertNotIn("--password plebian", source)
         self.assertIn("manifest must omit retired key", source)
-        self.assertIn('embedded Ollama carrier ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz', source)
+        self.assertIn('release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL]', source)
+        self.assertIn('acceptance-release-iso: Ollama carrier input', source)
 
 
 if __name__ == "__main__":

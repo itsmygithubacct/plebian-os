@@ -240,7 +240,17 @@ volume_id="$(xorriso -indev "$ISO" -pvd_info 2>&1 \
 [ "$(build_value PLEBIAN_OS_ISO_VOLUME_ID)" = "$expected_volume_id" ] \
     || { echo "acceptance-release-iso: build-info volume ID does not match the ISO" >&2; exit 1; }
 if [ -n "${release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256]-}" ]; then
-    echo "acceptance-release-iso: embedded Ollama carrier ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz ${release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES]} bytes sha256 ${release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256]}"
+    # The image contains the unpacked runtime. Report the input archive
+    # selected by the checked manifest. Only 0.2.2 predates the asset URL.
+    carrier_url="${release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL]-}"
+    carrier_file="${carrier_url##*/}"
+    if [ "$RELEASE" = 0.2.2 ] && [ -z "$carrier_file" ]; then
+        carrier_file=ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz
+    fi
+    printf 'acceptance-release-iso: Ollama carrier input%s %s bytes sha256 %s\n' \
+        "${carrier_file:+ $carrier_file}" \
+        "${release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_BYTES]}" \
+        "${release_manifest[PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_SHA256]}"
 fi
 
 iso_sha256="$(sha256sum "$ISO" | awk '{print $1}')"
