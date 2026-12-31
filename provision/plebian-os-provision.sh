@@ -1004,7 +1004,14 @@ preflight_ollama_carrier() {
         carrier_source="$carrier_target"
     else
         if ! ollama_installed_runtime_matches_manifest "$manifest_source"; then
-            die "$PLEBIAN_OS_VERSION Ollama carrier is missing; supply the offline $PLEBIAN_OS_VERSION release asset ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz with --ollama-carrier PATH or PLEBIAN_OS_OLLAMA_CARRIER=PATH${OLLAMA_PREFLIGHT_RETRY_REASON:+; carrier-free retry rejected: $OLLAMA_PREFLIGHT_RETRY_REASON}"
+            local carrier_url carrier_file=""
+            if carrier_url="$(ollama_carrier_url_from_manifest "$manifest_source")"; then
+                carrier_file="${carrier_url##*/}"
+            elif [ "$PLEBIAN_OS_VERSION" = 0.2.2 ]; then
+                # The original 0.2.2 manifest predates the carrier URL.
+                carrier_file=ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz
+            fi
+            die "$PLEBIAN_OS_VERSION Ollama carrier is missing; supply the offline $PLEBIAN_OS_VERSION release asset${carrier_file:+ $carrier_file} with --ollama-carrier PATH or PLEBIAN_OS_OLLAMA_CARRIER=PATH${OLLAMA_PREFLIGHT_RETRY_REASON:+; carrier-free retry rejected: $OLLAMA_PREFLIGHT_RETRY_REASON}"
         fi
     fi
     if [ -n "$carrier_source" ]; then

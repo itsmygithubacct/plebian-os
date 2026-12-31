@@ -583,7 +583,10 @@ class OllamaCarrierPreflightTests(unittest.TestCase):
             fixture["carrier"].unlink()
             result = self.run_preflight(fixture)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("offline 0.2.2 release asset", result.stderr)
+            self.assertIn(
+                "offline 0.2.2 release asset ollama-0.32.14-kilix-unix-vulkan-r1.tar.xz",
+                result.stderr,
+            )
             self.assertIn("--ollama-carrier PATH", result.stderr)
             self.assertFalse(fixture["marker"].exists())
             self.assertFalse(fixture["stage_root"].exists())
@@ -658,9 +661,25 @@ class OllamaCarrierPreflightTests(unittest.TestCase):
             result = self.run_real_entry_prefix(fixture, follow_install=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("0.2.4 Ollama carrier is missing", result.stderr)
+            self.assertIn(
+                "offline 0.2.4 release asset ollama-0.40.16-kilix-unix-vulkan-amd64-r1.tar.xz",
+                result.stderr,
+            )
+            self.assertNotIn("ollama-0.32.14", result.stderr)
             self.assertNotIn("entry-prefix-complete", result.stdout)
             calls = Path(fixture["env"]["FIXTURE_CALLS"]).read_text().splitlines()
             self.assertEqual(calls, ["verify-package", "verify"])
+
+    def test_ambiguous_carrier_url_does_not_suggest_an_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.make_first_boot_from_the_image_package(directory)
+            with fixture["manifest"].open("a") as stream:
+                stream.write("PLEBIAN_OS_OLLAMA_RUNTIME_CARRIER_URL=other.tar.xz\n")
+            result = self.run_real_entry_prefix(fixture, follow_install=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("offline 0.2.4 release asset with --ollama-carrier PATH", result.stderr)
+            self.assertNotIn(".tar.xz", result.stderr)
+            self.assertFalse(fixture["stage_root"].exists())
 
     def test_carrier_free_retry_without_python_is_reported_as_unverified(self):
         with tempfile.TemporaryDirectory() as directory:
