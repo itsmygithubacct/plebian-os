@@ -26,3 +26,24 @@ binds the exact published package; partial selections are refused by the image,
 selector, provisioner and updater. Installation verifies the archive and payload,
 retains the prior package for outer-transaction rollback, and records installed
 file hashes. `plebian-os-mpv-runtime --verify` checks that installed selection.
+
+## Selecting the default model archive
+
+The 0.2.5 requirements pair the tuned Needle 2 panes weights with the
+existing runtime. The nine previous model manifests stay the same.
+With `VERSION` set to `0.2.5`, the image build, carrier generator, source
+updater and Debian package build use `provision/default-models-0.2.5.json`.
+The 0.2.4 inventory stays in `provision/default-models.json`. The installed
+package carries just the selected inventory under the name `default-models.json`.
+
+Run `python3 provision/install-default-models.py --print-pin` in the source
+tree to find the inventory for the checkout. For 0.2.5, set
+`PLEBIAN_OS_DEFAULT_MODELS_BUNDLE` to the local
+`default-models-025-needle-v1.tar.xz`. The URL in the inventory is the
+publication target. Verify the published download before releasing an image.
+
+When cutting 0.2.5, advance the Kilix and Kilix 95 versions together and
+refresh the desktop test pin. The release needs the corresponding project
+packages and disc lock, apt sources, complete manifest and reviewed model
+carrier. The installer checks that Kilix reports the same model inventory
+as the image. Packaged systems continue to use apt for upgrades.

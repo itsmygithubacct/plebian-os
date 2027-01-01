@@ -3,6 +3,7 @@
 # The converter, archive key, Qt pin, desktop drop-ins, tasksel descriptor,
 # image-model pins, espeak notices, Zell helper and offline network unit are package-only files.
 # @VERSION@ is the content of the top-level VERSION file.
+# @DEFAULT_MODELS@ is the inventory selected by install-default-models.py.
 
 plebian-os-release   0644 VERSION                                             /usr/share/plebian-os/VERSION
 plebian-os-release   0644 debian/plebian-@VERSION@.sources                    /etc/apt/sources.list.d/plebian.sources
@@ -50,7 +51,7 @@ plebian-os-tools     0644 provision/waydroid-closure.sha256                   /u
 plebian-os-tools     0644 provision/install-neuronte.py                       /usr/libexec/plebian-os/neuronte/install-neuronte.py
 plebian-os-tools     0644 provision/neuronte-payload.json                     /usr/libexec/plebian-os/neuronte/neuronte-payload.json
 plebian-os-tools     0644 provision/install-default-models.py                 /usr/libexec/plebian-os/image-models/install-default-models.py
-plebian-os-tools     0644 provision/default-models.json                        /usr/libexec/plebian-os/image-models/default-models.json
+plebian-os-tools     0644 @DEFAULT_MODELS@                                     /usr/libexec/plebian-os/image-models/default-models.json
 plebian-os-tools     0644 provision/install-image-models.py                   /usr/libexec/plebian-os/image-models/install-image-models.py
 plebian-os-tools     0644 provision/basic-pitch-model.json                    /usr/libexec/plebian-os/image-models/basic-pitch-model.json
 plebian-os-tools     0644 provision/command-model.json                        /usr/libexec/plebian-os/image-models/command-model.json

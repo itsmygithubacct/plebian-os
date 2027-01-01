@@ -9,6 +9,9 @@ VERSION := $(shell cat VERSION)
 override_dh_auto_install:
 	set -e; sed -e '/^#/d' -e '/^$$/d' -e 's/@VERSION@/$(VERSION)/' debian/install-map | \
 	while read -r package mode source destination; do \
+	    if [ "$$source" = '@DEFAULT_MODELS@' ]; then \
+	        source=$$(python3 provision/install-default-models.py --print-pin); \
+	    fi; \
 	    install -D -m "$$mode" "$$source" "debian/$$package$$destination"; \
 	done
 

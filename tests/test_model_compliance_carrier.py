@@ -284,7 +284,8 @@ def delivery_gaps(provision: str, root: Path = CARRIER) -> list[str]:
         gaps.append("provisioning may install model weights")
     carrier = json.loads((root / "CARRIER.json").read_bytes())
     voice_ref = carrier["voice_ref"]
-    bundle = json.loads((ROOT / "provision/default-models.json").read_bytes())
+    inventory = "default-models-0.2.5.json" if VERSION == "0.2.5" else "default-models.json"
+    bundle = json.loads((ROOT / "provision" / inventory).read_bytes())
     if json.loads((root / "DEFAULT-MODELS.json").read_bytes()) != bundle:
         gaps.append("carried default inventory differs from provisioning")
     command_path = ROOT / 'provision/command-model.json'

@@ -329,6 +329,9 @@ class DebianPackagingTests(unittest.TestCase):
     def test_every_source_is_a_tracked_regular_file(self):
         version = (ROOT / "VERSION").read_text().strip()
         for _, _, source, _ in install_map():
+            if source == "@DEFAULT_MODELS@":
+                source = ("provision/default-models-0.2.5.json" if version == "0.2.5"
+                          else "provision/default-models.json")
             path = ROOT / source.replace("@VERSION@", version)
             self.assertTrue(path.is_file(), source)
             self.assertFalse(path.is_symlink(), source)

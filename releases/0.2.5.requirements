@@ -1,0 +1,6 @@
+# Plebian-OS 0.2.5 component pins for the tuned Needle panes model.
+# The host and desktop pins follow when their coordinated versions are set.
+KILIX_CONTENT_REF=374676e8abe9fe1e1aec0fdbc47c3ba34f4e4a9d
+KILIX_NEEDLE_REF=a6139afde47071f27983bbdf4b2693af99fe6c68
+KILIX_LICENSE_REF=38c8b7abab8d7661c806bfd19bdf6be0b0728a1c
+PLEBIAN_OS_VOICE_CARRIER_CONTENT_REF=374676e8abe9fe1e1aec0fdbc47c3ba34f4e4a9d

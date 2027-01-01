@@ -313,8 +313,10 @@ def build(args) -> dict[str, bytes]:
         model, _, path = item.partition("=")
         determinations.setdefault(model, []).append(Path(path))
     files: dict[str, bytes] = {}
-    bundle_path = ROOT / "provision" / "default-models.json"
-    bundle = json.loads(bundle_path.read_bytes()) if bundle_path.exists() else None
+    bundle_path = subprocess.check_output(
+        [sys.executable, str(ROOT / "provision/install-default-models.py"), "--print-pin"],
+        text=True).strip()
+    bundle = json.loads(Path(bundle_path).read_bytes())
     command_path = ROOT / "provision" / "command-model.json"
     command = json.loads(command_path.read_bytes()) if command_path.exists() else None
     if command is not None:

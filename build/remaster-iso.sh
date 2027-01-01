@@ -461,7 +461,10 @@ validate_voice_compliance_carrier() {
         || { carrier_refuse "unknown carrier schema"; return 1; }
     [ "${cv[release_id]:-}" = "${PLEBIAN_OS_VERSION:-}" ] \
         || { carrier_refuse "carrier is for release ${cv[release_id]:-unknown}, not ${PLEBIAN_OS_VERSION:-unknown}"; return 1; }
-    validate_model_delivery_inventory "$dir" "${HERE:-}/provision/default-models.json" \
+    local bundle_pin
+    bundle_pin="$(python3 "${HERE:-}/provision/install-default-models.py" --print-pin)" \
+        || { carrier_refuse "could not select the default model inventory"; return 1; }
+    validate_model_delivery_inventory "$dir" "$bundle_pin" \
         "${HERE:-}/provision/command-model.json" "${HERE:-}/provision/playalong-models.json" || return 1
     for model in $models; do
         prefix="m_${model//[^a-z0-9]/_}_"
